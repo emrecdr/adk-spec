@@ -459,9 +459,9 @@ class Source:
         # this machine's or adk-spec's policy, and another tool would read it, so the graph is not the commit's. Nor
         # is one narrower, which is labelled as none (an outside audit of 636b166: it was labelled the commit's).
         withheld = [path for path in python if isinstance(why := here.lines(path), str) and why != HOLDS_A_KEY]
-        exact = held is not None and not withheld and sorted(held[1]) == sorted(python)
-        graph = built(python, here.lines, commit=held[0] if held and exact else "working tree")
-        if exact:
+        commit = held[0] if held and not withheld and sorted(held[1]) == sorted(python) else None
+        graph = built(python, here.lines, commit=commit or "working tree")
+        if commit:
             with contextlib.suppress(store.StoreError):
                 store.save(graph, here.root)
         return graph
@@ -469,7 +469,7 @@ class Source:
     def undefined(self, statements: Sequence[Statement]) -> list[tuple[int, str]]:
         """Each `Class.member` a statement names that the code may not define, with the statement's number: leads for
         the review, checked against this repository's files as the graph was built from them."""
-        return undefined(self.graph(), statements, self._here.lines)
+        return undefined(self.graph(), statements, self._here.lines, files=self._here.paths)
 
     def libraries(self) -> str:
         """The installed libraries as a stage is told of them, and how to read one: nothing where none are read."""

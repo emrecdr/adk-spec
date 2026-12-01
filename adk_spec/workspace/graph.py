@@ -121,10 +121,6 @@ _MADE = frozenset(
         "__annotate__",
     }
 )
-#: A file's suffix: `Config.toml` names a file, not a member of a class named `Config` (an outside audit of 636b166).
-_SUFFIXES = frozenset(
-    {"cfg", "csv", "html", "ini", "js", "json", "lock", "md", "py", "sh", "toml", "ts", "txt", "xml", "yaml", "yml"}
-)
 #: Each repository's graph, built once a command however many sources ask: by its root and its Python files.
 _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
@@ -203,14 +199,20 @@ def reach_text(graph: Graph, paths: Sequence[str]) -> str:
 
 
 def undefined(
-    graph: Graph, statements: Sequence[Statement], lines: Callable[[str], list[str] | str]
+    graph: Graph,
+    statements: Sequence[Statement],
+    lines: Callable[[str], list[str] | str],
+    *,
+    files: Iterable[str] = (),
 ) -> list[tuple[int, str]]:
     """Each `Class.member` a statement's note names where the class is this repository's and the code may truly not
     define the member, with the statement's number: a lead for the review, which may dispute it. Only that form:
     measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
     defined nowhere. A risk is left out, as it may name what is missing; so is what every class has or a decorator
-    makes (`__init__`, `__match_args__`), which no graph answers, and a file's name (`Config.toml`). `lines` gives a
-    file as the reading shows it."""
+    makes (`__init__`, `__match_args__`), which no graph answers, and the name of a file among `files`, in any case
+    (`Config.toml`; an outside audit of 636b166, and its cleanup review: a list of suffixes lost a real `Store.lock`).
+    `lines` gives a file as the reading shows it."""
+    named = {path.rsplit("/", 1)[-1].casefold() for path in files}
     classes: dict[str, list[Symbol]] = {}
     for symbol in graph.symbols:
         if symbol.kind == "class":
@@ -218,7 +220,9 @@ def undefined(
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if cls not in classes or member in vars(builtins) or hasattr(object, member) or member in _MADE | _SUFFIXES:
+            if cls not in classes or member in vars(builtins) or hasattr(object, member) or member in _MADE:
+                continue
+            if f"{cls}.{member}".casefold() in named:
                 continue
             if not any(_member_of(graph, held, member, lines) for held in classes[cls]):
                 found.append((number, f"{cls}.{member}"))

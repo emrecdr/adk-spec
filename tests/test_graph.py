@@ -136,10 +136,12 @@ def test_what_every_class_has_or_a_decorator_makes_names_no_lead() -> None:
     files = {"app/plain.py": "from dataclasses import dataclass\n\n@dataclass\nclass Plain:\n    x: int\n"}
     note = "`Plain.__init__`, `Plain.__eq__`, `Plain.__match_args__`, `Plain.x`, `Plain.__enter__` and `Plain.y`"
     # An outside audit of 636b166: what Python gives a dataclass since 3.13 and any class since 3.14, and a file's
-    # name, which reads as a member of a class named as the file is.
+    # name, which reads as a member of a class named as the file is; its cleanup review: a file the repository lists,
+    # as `json` or `lock` is a member's name too.
     note += ", `Plain.__replace__`, `Plain.__annotations__`, `Plain.__annotate__`, `Plain.toml` and `Plain.json`"
     statements = [Statement(kind="exists", path="app/plain.py", line=1, quote="x", note=note)]
-    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Plain.__enter__"), (1, "Plain.y")]
+    found = undefined(build(files, commit="c"), statements, _lines_of(files), files=["app/plain.py", "conf/plain.toml"])
+    assert found == [(1, "Plain.__enter__"), (1, "Plain.y"), (1, "Plain.json")]
 
 
 def test_what_codegraph_cannot_see_a_class_set_or_take_is_no_lead() -> None:

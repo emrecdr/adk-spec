@@ -15,11 +15,12 @@ or `change.json` field.
    such a fence was read as a requirement of its own (`REQ-AUTH-009` in the probe), and a quoted marker as one that
    asks. Four spaces make an indented code line, no fence.
 3. **What Python gives a class names no lead in the review**: `__replace__` (a dataclass's since 3.13),
-   `__annotations__` and `__annotate__`; nor does a file's name, `Config.toml`, which read as a member of a class
-   named `Config`.
-4. **The scrub fails closed on a part it does not read**: a function's response, inline data, a file, a code run's
-   result. No stage has a tool or an attachment today, and the whole suite passes with the refusal; a token in a
-   function's response went to the model before.
+   `__annotations__` and `__annotate__`; nor does the name of a file the repository lists, `Config.toml`, which read
+   as a member of a class named `Config`.
+4. **The scrub fails closed on a part it does not read**: anything but a text and a thought's flag and signature,
+   a function's response, inline data, a file or a code run's result among them. No stage has a tool or an
+   attachment today, and the whole suite passes with the refusal; a token in a function's response went to the model
+   before.
 5. **`path::name` is split at its last `::`**: a name never holds one, a path may.
 6. **A graph narrower than its commit's is labelled as no commit's** (`working tree`): it was labelled by the commit,
    which a reader takes for the commit's whole graph. No code read the label; it is kept honest before one does.
@@ -41,3 +42,17 @@ or `change.json` field.
   first; JavaScript and an incremental cache, codegraph's roadmap.
 - **Not worth it**: the member rule's regex reading a comment or a docstring (a lead lost in a rare case; tokenizing
   a slice of a class's lines is fragile); `cli.py`'s arguments bundled into a dataclass (a refactor for little).
+
+## After the cleanup review
+
+One cleanup review, four angles, applied in one pass, each tested:
+
+- **The scrub names what it reads**, the text and a thought's flag and signature, and refuses any other field a part
+  holds: a list of what it refuses missed a tool's response, code, a call's arguments and a part's metadata, and a
+  kind a later google-genai adds.
+- **A file's name is one the repository lists**, in any case, not one with a known suffix: `json` and `lock` are
+  members' names too, and a list of suffixes lost a real lead.
+- **A task's files are read for a marker too.**
+- **Smaller**: one label for the graph decided before it is built; the test of a purpose's marker made from the
+  sample delta.
+- **Left**: nothing the efficiency review measured is material (microseconds a command).

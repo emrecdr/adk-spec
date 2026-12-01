@@ -129,16 +129,15 @@ CASES: dict[str, Callable[[], list[Finding]]] = {
 def test_a_marker_in_a_purpose_a_groups_title_or_malformed_is_found_too() -> None:
     """An outside audit of 636b166: a new capability's purpose, a group's title and a marker written with no colon
     passed every check and the approval, and the first reached the living spec's purpose at archive."""
-    from adk_spec.domain.model import Delta, Requirement, Scenario
     from adk_spec.domain.validate import validate_delta, validate_tasks
 
     marker = "[NEEDS CLARIFICATION: include SSO?]"
-    signed = Scenario(name="Signed in", steps=("WHEN a user signs in", "THEN a session starts"))
-    req = Requirement(id="REQ-SSO-001", name="Sign in", statement="The system SHALL sign in.", scenarios=(signed,))
-    new = Delta(capability="sso", purpose=f"Single sign-on. {marker}", added=(req,))
+    new = parse_delta(SEARCH.replace("# Delta: search\n", f"# Delta: search\n\n## Purpose\n\nSearch. {marker}\n"))
     assert [f.code for f in validate_delta(new, None, {})] == ["delta.marker"]
     titled = parse_tasks(TASKS.replace("## 1. Passkey sign-in", f"## 1. Passkey sign-in {marker}"))
     assert [f.code for f in validate_tasks(titled)] == ["tasks.marker"]
+    filed = parse_tasks(TASKS.replace("  - files: tests/test_passkey.py\n", f"  - files: {marker}\n"))
+    assert [f.code for f in validate_tasks(filed)] == ["tasks.marker"], "its cleanup review: a task's files too"
     unclosed = DELTA.replace("with a passkey.\n", "with a passkey. [NEEDS CLARIFICATION which browsers?]\n", 1)
     assert "delta.marker" in {f.code for f in _change(delta=unclosed)}
 

@@ -335,7 +335,7 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
     return found + [
         finding("tasks.marker", f"{task.id} {_MARKED}")
         for task in tasks
-        if asks(f"{task.description}\n{task.verify or ''}")
+        if asks("\n".join((task.description, *task.files, task.verify or "")))
     ]
 
 

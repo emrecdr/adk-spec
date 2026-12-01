@@ -124,9 +124,11 @@ async def test_an_answer_in_a_json_fence_is_taken_as_adk_takes_it(fake_provider)
 
 
 @pytest.mark.asyncio
-async def test_a_part_the_scrub_cannot_read_is_never_sent() -> None:
+@pytest.mark.parametrize("kind", ["function_response", "executable_code", "part_metadata"])
+async def test_a_part_the_scrub_cannot_read_is_never_sent(kind: str) -> None:
     """An outside audit of 636b166: a function's response, a file or inline data went to the model unread by the scrub.
-    No stage has a tool today; the scrub fails closed on them, as on an instruction it cannot read."""
+    No stage has a tool today; the scrub fails closed on them, as on an instruction it cannot read. Its cleanup review:
+    on every field but those it reads, a kind a later google-genai adds too."""
     from types import SimpleNamespace
 
     from google.adk.models.llm_request import LlmRequest
@@ -135,7 +137,11 @@ async def test_a_part_the_scrub_cannot_read_is_never_sent() -> None:
     from adk_spec.orchestration.plugins import REDACTION
 
     token = "ghp_" + "a" * 36
-    part = types.Part.from_function_response(name="tool", response={"out": token})
+    part = {
+        "function_response": types.Part.from_function_response(name="tool", response={"out": token}),
+        "executable_code": types.Part(executable_code=types.ExecutableCode(code=f"key = '{token}'", language="PYTHON")),
+        "part_metadata": types.Part(part_metadata={"key": token}),
+    }[kind]
     request = LlmRequest(contents=[types.Content(role="user", parts=[part])])
     context = SimpleNamespace(state={})
     said = await Scrub().before_model_callback(callback_context=context, llm_request=request)
