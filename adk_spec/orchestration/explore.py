@@ -24,7 +24,7 @@ from ..domain.drafts import ReviewDraft, ScoutDraft, SurveyDraft
 from ..domain.model import Statement
 from ..domain.text import counted, plain
 from ..workspace.context import graph_text
-from ..workspace.graph import ranked, ranked_text
+from ..workspace.graph import ranked, ranked_text, undefined
 from ..workspace.source import Source, merged
 from .gate import AGAIN, GIVE_UP, OK, checked, tries_key
 from .graph import NONE, SOME, _app, _ended
@@ -305,7 +305,7 @@ def _leads(state: Mapping[str, Any], statements: Sequence[Statement], source: So
     graph = source.graph()
     floor = sum(1 for one in graph.unparsed() if one.why != "not Python")
     at_least = f" (of the files that parsed: {counted(floor, 'Python file')} did not)" if floor else ""
-    for number, name in source.undefined(statements):
+    for number, name in undefined(graph, statements):
         lines.append(f"- Statement {number} names `{name}`, which the code defines nowhere{at_least}")
     return "\n".join(lines)
 

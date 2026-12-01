@@ -1,5 +1,5 @@
 """The code graph a reading has beside the code: codegraph's (shared with adk-review), built from this repository's
-Python files as a reading may be shown them, scrubbed, a key's file withheld.
+Python files as a reading may be shown them, scrubbed, a key's file listed unread and never read.
 
 The owner, 27 November 2026: use it to cross-check, to validate and to improve the output, never as the only source of
 truth about the code. So what it ranks is a hint beside the tree of paths, and what it finds is a lead a stage confirms
@@ -17,7 +17,7 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from codegraph import Graph, Symbol, build
+from codegraph import Graph, build
 from codegraph.extract import PYTHON
 from codegraph.model import stem_of
 from codegraph.words import words_of
@@ -115,13 +115,18 @@ _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
 def built(paths: Iterable[str], lines: Callable[[str], list[str] | str], *, commit: str) -> Graph:
     """The graph of the Python files among `paths`, each as `lines` gives it, which is how a reading may show it: a file
-    `lines` will not give (a key's, a link, past what a reading reads) is no part of it. `commit` labels what it was
-    built from."""
+    `lines` will not give (a key's, a link, past what a reading reads) is listed unread with `lines`' why, and never
+    read: imports of it still reach it, and the graph's "at least" counts it (codegraph 0.2.6). `commit` labels what it
+    was built from."""
     sources: dict[str, str] = {}
+    unread: dict[str, str] = {}
     for path in paths:
-        if path.endswith(PYTHON) and isinstance(held := lines(path), list):
-            sources[path] = "\n".join(held)
-    return build(sources, commit=commit)
+        if path.endswith(PYTHON):
+            if isinstance(held := lines(path), list):
+                sources[path] = "\n".join(held)
+            else:
+                unread[path] = held
+    return build(sources, commit=commit, unread=unread)
 
 
 def shared(root: str, paths: Sequence[str], make: Callable[[], Graph]) -> Graph:
@@ -173,24 +178,21 @@ def reach_text(graph: Graph, paths: Sequence[str]) -> str:
     lines = []
     for path in [one for one in dict.fromkeys(paths) if one in known][:REACH_FILES]:
         said = []
-        if users := graph.importers(path):
+        if users := graph.users(path):
             said.append(f"imported by {first_of(users, REACH_NAMED)}")
-        if testing := [one for one in graph.importers(path, tests=True) if one in tests]:
+        if testing := [one for one in graph.users(path, tests=True) if one in tests]:
             said.append(f"tested by {first_of(testing, REACH_NAMED)}")
         if said:
             lines.append(f"- {path}: {'; '.join(said)}")
     return "\n".join(lines)
 
 
-def undefined(
-    graph: Graph, statements: Sequence[Statement], lines: Callable[[str], list[str] | str]
-) -> list[tuple[int, str]]:
+def undefined(graph: Graph, statements: Sequence[Statement]) -> list[tuple[int, str]]:
     """Each `Class.member` a statement's note names where the class is this repository's and the code may truly not
     define the member, with the statement's number: a lead for the review, which may dispute it. Only that form:
     measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
-    defined nowhere. A risk is left out, as it may name what is missing. `lines` gives a file as a reading shows
-    it."""
-    symbols = {one.id: one for one in graph.symbols}
+    defined nowhere. A risk is left out, as it may name what is missing; so is a dunder, Python's, which every class
+    has or a decorator makes (`@dataclass`'s `__init__`)."""
     classes: dict[str, list[str]] = {}
     for symbol in graph.symbols:
         if symbol.kind == "class":
@@ -198,45 +200,21 @@ def undefined(
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if (
-                cls in classes
-                and member not in vars(builtins)
-                and not _member_of(graph, symbols, classes[cls], member, lines)
-            ):
+            if cls not in classes or member in vars(builtins) or _dunder(member):
+                continue
+            if not any(_member_of(graph, held, member) for held in classes[cls]):
                 found.append((number, f"{cls}.{member}"))
     return found[:UNDEFINED_SAID]
 
 
-def _member_of(
-    graph: Graph,
-    symbols: Mapping[str, Symbol],
-    held: Sequence[str],
-    member: str,
-    lines: Callable[[str], list[str] | str],
-) -> bool:
-    """Whether a class of that name, or a base it inherits, may define `member` (the outside audit of 1805963 found 8
-    of 11 real members named defined nowhere): the graph holds it; the class sets it through `self.` or `cls.`, which
-    the graph does not hold; or a base outside the repository may define it, as pydantic's `BaseModel` does, or one the
-    repository makes some other way than a class (`Base = declarative_base()`). Python's own bases, `object`,
-    `Exception`, `ABC`, are asked. A class whose lines the reading cannot give is not checked."""
-    todo, seen = list(held), set()
-    said = re.compile(rf"\b(?:self|cls)\.{re.escape(member)}\b")
-    while todo:
-        if (cls := todo.pop()) in seen:
-            continue
-        seen.add(cls)
-        if f"{cls}.{member}" in symbols:
-            return True
-        symbol = symbols[cls]
-        text = lines(symbol.path)
-        if not isinstance(text, list) or said.search("\n".join(text[symbol.first - 1 : symbol.last])):
-            return True
-        for base in graph.parents(cls):
-            if base in symbols and symbols[base].kind == "class":
-                todo.append(base)
-            elif base in symbols or base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member):
-                return True  # made otherwise, or outside, where any member may be defined; or Python's own has it
-    return False
+def _member_of(graph: Graph, cls: str, member: str) -> bool:
+    """Whether the class `cls` may define `member` (the outside audit of 1805963 found 8 of 11 real members named
+    defined nowhere): codegraph finds it, on the class, an attribute a method sets, or a base here (`lookup`); or a
+    base no class here may define it (`open_bases`), as pydantic's `BaseModel` does, or one the repository makes some
+    other way (`Base = declarative_base()`). Python's own bases, `Exception`, `ABC`, are asked."""
+    if graph.lookup(cls, member):
+        return True
+    return any(base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member) for base in graph.open_bases(cls))
 
 
 def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[float, str]]]:

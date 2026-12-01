@@ -155,3 +155,10 @@ Checked in `docs/superpowers/specs/2026-12-01-outside-audit-1805963-design.md`, 
 - **A caller through a re-export** (`from pkg import Engine`, defined in `pkg/core.py`) is no importer of
   `pkg/core.py` in codegraph's `importers` and `tests_for`, so the plan's reach misses it: a change request to
   codegraph's session (amb #740), which takes it to adk-review's first, as it changes their blast radius.
+
+## codegraph 0.2.6 (phase 33)
+
+The owner asked whether adk-spec uses codegraph properly and fully; codegraph's session checked
+(`docs/superpowers/specs/2026-12-01-codegraph-026-design.md`). The re-export gap above is closed by `users`, and the
+member rule now asks `lookup` and `open_bases`. A file the reading withholds is listed unread in the graph, never read,
+so a repository holding a key-bearing Python file keeps a graph too, which lifts the limit adk-review noted (amb #738).
