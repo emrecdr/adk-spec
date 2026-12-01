@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import pytest
 
@@ -37,6 +38,29 @@ def test_on_windows_a_held_file_is_waited_for_about_five_seconds(tmp_path, monke
     with pytest.raises(PermissionError):
         files.write_all({tmp_path / "a.md": "text\n"})
     assert 4.5 < sum(waited) < 6
+
+
+def test_on_windows_a_file_put_back_is_waited_for_too(tmp_path, monkeypatch) -> None:
+    """Found by the code review of phase 36: the move was tried again, but putting a replaced file back was tried
+    once, though the file just replaced is the one an antivirus scans, and the set was left half written."""
+    from conftest import held_open_from
+
+    (tmp_path / "a.md").write_text("old\n", encoding="utf-8")
+    held_open_from(monkeypatch, nth=2)
+    real, refused = Path.write_bytes, []
+
+    def scanned(path, data):
+        if not refused:
+            refused.append(path)
+            raise PermissionError("held by an antivirus")
+        return real(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", scanned)
+    monkeypatch.setattr(files, "WINDOWS", True)
+    monkeypatch.setattr(files.time, "sleep", lambda _seconds: None)
+    with pytest.raises(PermissionError):
+        files.write_all({tmp_path / "a.md": "new\n", tmp_path / "b.md": "new\n"})
+    assert refused and (tmp_path / "a.md").read_text(encoding="utf-8") == "old\n"
 
 
 def test_elsewhere_a_permission_error_is_not_retried(tmp_path, monkeypatch) -> None:

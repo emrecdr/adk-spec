@@ -25,7 +25,7 @@ from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.workflow import Workflow
 from google.genai import types
 
-from ..domain.brief_md import MARKER_BUDGET, markers, open_markers, parse_brief, render_brief
+from ..domain.brief_md import MARKER_BUDGET, markers, parse_brief, render_brief
 from ..domain.check import coverage
 from ..domain.convert import DESIGN_SECTIONS, questions_of, render_design, to_brief, to_deltas, to_tasks
 from ..domain.delta_md import parse_delta, render_delta
@@ -85,9 +85,16 @@ class Drafted:
     needs_design: bool
 
 
+#: What a drafting gate sends back though the validator rates it a warning, which holds an approval: an open point
+#: outside the brief, which a stage that drafts can settle at once.
+_SENT_BACK = frozenset({"delta.marker", "tasks.marker"})
+
+
 def _errors(findings: list[Finding]) -> list[str]:
-    """Each ERROR as the validator words it, for a stage to put right."""
-    return [coded(found.code, found.message) for found in findings if found.severity == "ERROR"]
+    """Each ERROR as the validator words it, and each open point outside the brief, for a stage to put right."""
+    return [
+        coded(found.code, found.message) for found in findings if found.severity == "ERROR" or found.code in _SENT_BACK
+    ]
 
 
 def _brief(state: Mapping[str, Any]) -> Brief:
@@ -242,12 +249,6 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
         read = parse_delta(text)
     except GrammarError as exc:
         return [coded("delta.unwritable", f"the delta of `{capability}` cannot be written as its file: {exc.message}.")]
-    # Phase 36, from Spec Kit: a marker blocked nothing, and reached the living spec. What the model wrote is read: a
-    # removal's name is the living spec's, copied by code, which the model cannot change (the code review of phase
-    # 36), so its reason alone is.
-    written = render_delta(delta.model_copy(update={"removed": ()}))
-    if open_markers(written) or any(open_markers(gone.reason) for gone in delta.removed):
-        return [_marked("delta.marker", f"the delta of `{capability}`")]
     before, after = (*delta.added, *delta.modified), (*read.added, *read.modified)
     for wrote, back in zip(before, after, strict=False):
         if wrote != back:
@@ -267,15 +268,6 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
             )
         ]
     return []
-
-
-def _marked(code: str, what: str) -> str:
-    """The send-back of a delta or a task holding an open point's marker, which only the brief's asks and holds."""
-    return coded(
-        code,
-        f"{what} holds a [NEEDS CLARIFICATION] marker, which only the brief's open points are asked. Write it as "
-        "decided, on what the brief says or what you assume; where it names the marker's syntax, quote it as code.",
-    )
 
 
 def _check_design(state: Mapping[str, Any]) -> list[str]:
@@ -307,8 +299,6 @@ def _tasks_check(owed: frozenset[str], nameable: frozenset[str]) -> Callable[[Ma
             same = parse_tasks(text) == groups
         except GrammarError as exc:
             return [coded("tasks.unwritable", f"the tasks cannot be written as their file: {exc.message}.")]
-        if open_markers(text):
-            return [_marked("tasks.marker", "a task")]
         if same:
             return []
         sentence = "the tasks do not read back as written: keep each description and check on one line."

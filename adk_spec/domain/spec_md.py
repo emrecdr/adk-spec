@@ -45,7 +45,11 @@ def fenced_lines(lines: list[str]) -> list[bool]:
             held.append(False)
     if fence:
         kind = "backticks" if fence[0] == "`" else "tildes"
-        raise GrammarError(opened + 1, f"this code fence is never closed: end it with a line of {len(fence)} {kind}")
+        raise GrammarError(  # a fence written before phase 36 meets this too: the rule it breaks is said
+            opened + 1,
+            f"this code fence is never closed: end it with a line of {len(fence)} {kind} and nothing else; a fence "
+            f"that holds another needs more {kind} than it",
+        )
     return held
 
 

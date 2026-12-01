@@ -17,9 +17,8 @@ Only verbs that read are used here, and `GIT_OPTIONAL_LOCKS=0` keeps even those 
 from __future__ import annotations
 
 import functools
-import itertools
 import os
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 
 from ..domain.verify import parts_of_diff
@@ -301,14 +300,32 @@ def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", tr
 
 def _binary(root: Path, paths: list[str], *, trust: bool) -> list[str]:
     """Which of `paths` the repository's own `.gitattributes` makes binary, `binary` or `-diff`, so that a diff shows
-    each on one line: asked of git where the bytes alone were past the limit (the code review of phase 24), 100
-    paths at a time, as 500 long ones passed Windows' limit on a command line (phase 36). `binary` unsets `diff`, so
-    `diff` alone is asked."""
+    each on one line: asked of git where the bytes alone were past the limit (the code review of phase 24), in
+    command lines Windows holds (phase 36). `binary` unsets `diff`, so `diff` alone is asked."""
     found: list[str] = []
-    for some in itertools.batched(paths, 100, strict=False):
+    for some in _within_a_command_line(paths):
         said = git(root, "check-attr", "-z", "diff", "--", *some, trust=trust).split("\0")
         found += [path for path, value in zip(said[0::3], said[2::3], strict=False) if value == "unset"]
     return found
+
+
+#: The characters of paths one command line is given: Windows holds 32,767 in all, and git's own settings and each
+#: path's quotes and space take a part (phase 36: 500 long paths passed it; its code review: 100 long ones did too).
+PATHS_MAX_CHARS = 24_000
+
+
+def _within_a_command_line(paths: Sequence[str]) -> Iterator[list[str]]:
+    """`paths` in runs whose command line Windows holds, however long each path is."""
+    some: list[str] = []
+    size = 0
+    for path in paths:
+        if some and size + len(path) + 3 > PATHS_MAX_CHARS:
+            yield some
+            some, size = [], 0
+        some.append(path)
+        size += len(path) + 3
+    if some:
+        yield some
 
 
 def _size(path: Path) -> int:

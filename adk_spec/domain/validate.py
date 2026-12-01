@@ -11,10 +11,10 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
-from .brief_md import MARKER_BUDGET, malformed, markers
+from .brief_md import MARKER_BUDGET, malformed, markers, open_markers
 from .ids import REQ_ID, capability_of, slug_problem
 from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup
-from .spec_md import fingerprint
+from .spec_md import fingerprint, render_requirement
 
 #: The code of a file whose text was not read, one that would not open or is no UTF-8: no command writes over it.
 #: Found by the code review: a task list not read was taken for one with no box ticked, and drafted again.
@@ -59,6 +59,8 @@ SEVERITY: dict[str, Severity] = {
     "brief.markers-over-budget": "ERROR",
     "brief.marker-malformed": "ERROR",
     "brief.marker-unresolved": "WARNING",
+    "delta.marker": "WARNING",
+    "tasks.marker": "WARNING",
     "change.unreadable": "ERROR",
     "change.unread": "WARNING",
     "spec.unread": "WARNING",
@@ -210,7 +212,31 @@ def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str], 
         for gone in delta.removed
         if not gone.reason
     ]
-    return found
+    return found + _marked(delta)
+
+
+#: What a marker outside the brief is told: an open point there is asked of no one, and holds nothing.
+_MARKED = (
+    "holds a [NEEDS CLARIFICATION] marker, which only the brief's open points are asked. Write it as decided, on "
+    "what the brief says or what you assume; where it names the marker's syntax, quote it as code."
+)
+
+
+def _marked(delta: Delta) -> list[Finding]:
+    """Each requirement of a delta that holds an open point's marker, and each removal whose reason does. A
+    removal's name is the living spec's, copied, and none of the delta's (phase 36, from Spec Kit, whose spec
+    template puts markers in requirements: one in a delta reached the living spec at archive; and its code review:
+    one a person wrote passed every check, and the drafting gate raised on a reason read alone)."""
+    found = [
+        finding("delta.marker", f"{req.id} {_MARKED}")
+        for req in (*delta.added, *delta.modified)
+        if open_markers(render_requirement(req))
+    ]
+    return found + [
+        finding("delta.marker", f"The reason {gone.id} is removed {_MARKED}")
+        for gone in delta.removed
+        if open_markers(gone.reason)
+    ]
 
 
 def _of_purpose(delta: Delta, living: Spec | None) -> list[Finding]:
@@ -301,7 +327,11 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
         for task in tasks
         if task.verify is None
     ]
-    return found
+    return found + [
+        finding("tasks.marker", f"{task.id} {_MARKED}")
+        for task in tasks
+        if open_markers(f"{task.description}\n{task.verify or ''}")
+    ]
 
 
 def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[Finding]:

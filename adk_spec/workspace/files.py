@@ -8,10 +8,11 @@ reader never sees half a file.
 from __future__ import annotations
 
 import contextlib
+import functools
 import os
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from ..domain.text import normalise
@@ -99,22 +100,28 @@ def write_all(files: Mapping[Path, str]) -> None:
     except BaseException:
         for temporary, _path in staged:
             temporary.unlink(missing_ok=True)
-        for path, before in reversed(replaced):
+        for path, before in reversed(replaced):  # held a moment as a file just replaced is: waited for too
             with contextlib.suppress(OSError):
                 if before is None:
-                    path.unlink(missing_ok=True)
+                    _retried(functools.partial(path.unlink, missing_ok=True))
                 else:
-                    path.write_bytes(before)
+                    _retried(functools.partial(path.write_bytes, before))
         raise
 
 
 def _replace(temporary: Path, path: Path) -> None:
-    """`temporary` moved over `path`. On Windows a PermissionError is tried again for about 5 s, each wait doubling:
-    a file another program holds a moment is free a moment later. One that never frees, a read-only `path` say, is
-    refused after the last try. Elsewhere it is a refusal, said at once."""
+    """`temporary` moved over `path`, held a moment or not: `_retried`."""
+    _retried(functools.partial(os.replace, temporary, path))
+
+
+def _retried(act: Callable[[], object]) -> None:
+    """`act` done. On Windows a PermissionError is tried again for about 5 s, each wait doubling: a file another
+    program holds a moment is free a moment later. One that never frees, a read-only file say, is refused after the
+    last try. Elsewhere it is a refusal, said at once (the code review of phase 36: a file put back was not waited
+    for, and the set was left half written)."""
     for attempt in range(REPLACE_TRIES if WINDOWS else 1):
         try:
-            os.replace(temporary, path)
+            act()
             return
         except PermissionError:
             if attempt == REPLACE_TRIES - 1 or not WINDOWS:

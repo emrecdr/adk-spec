@@ -263,7 +263,8 @@ While a model works, a terminal is told what it does and how long the command ha
 
 Answering a question: type your answer, `=` (or `yes` where the suggestion is a yes) to take the suggestion, or an
 empty line to leave the point open. A point left open stays in `brief.md` as `[NEEDS CLARIFICATION: …]`, and the
-tasks wait until you settle it there and run `adk-spec plan <id>`.
+tasks wait until you settle it there and run `adk-spec plan <id>`. One written into a delta or `tasks.md` is asked of
+no one: `validate` names it, and the approval waits until it is written as decided.
 
 The change's name comes from the brief's title; `--id passkeys` names it yourself. `--no-input` asks nothing and
 prints each open point with its suggestion instead.
