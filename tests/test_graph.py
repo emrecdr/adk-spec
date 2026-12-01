@@ -137,30 +137,18 @@ def test_what_every_class_has_or_a_decorator_makes_names_no_lead() -> None:
 
 
 def test_what_codegraph_cannot_see_a_class_set_or_take_is_no_lead() -> None:
-    """Phase 33's code review: a base that is a call (`namedtuple(...)`) is recorded by no graph, nor an attribute set
-    in a closure or through `__new__`'s own `self`; the class's own `self.`/`cls.` stays the check after codegraph's.
-    A class with `__getattr__` may have any member."""
+    """Phase 33's code review: no graph sees an attribute set in a closure or through `__new__`'s own `self`, so the
+    class's own `self.`/`cls.` stays the check after codegraph's; a class with `__getattr__` may have any member. A
+    base that is a call (`namedtuple(...)`) is an open base since codegraph 0.2.8, so a member its fields give is no
+    lead though the class's lines never set it (adk-review counted 17 such classes in the standard library)."""
     files = {
-        "app/point.py": (
-            "from collections import namedtuple\n\nclass Point(namedtuple('Point', 'x y')):\n"
-            "    def norm(self):\n        return self.x + self.y\n"
-        ),
+        "app/point.py": "from collections import namedtuple\n\nclass Point(namedtuple('Point', 'x y')):\n    pass\n",
         "app/conn.py": "class Conn:\n    def open(self):\n        def later():\n            self.sock = 1\n",
         "app/proxy.py": "class Proxy:\n    def __getattr__(self, name):\n        return name\n",
     }
     note = "`Point.x`, `Conn.sock`, `Proxy.fetch` and `Conn.port`"
     statements = [Statement(kind="exists", path="app/conn.py", line=1, quote="x", note=note)]
     assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Conn.port")]
-
-
-def test_a_member_of_a_class_on_a_call_base_is_no_lead_though_its_lines_never_set_it() -> None:
-    """codegraph 0.2.8 writes a base that is a call (`namedtuple()`) as an open base, so a member its fields give, which
-    the class's own lines never set, is no lead; adk-review counted 17 such classes in the standard library."""
-    files = {
-        "app/point.py": "from collections import namedtuple\n\nclass Point(namedtuple('Point', 'x y')):\n    pass\n"
-    }
-    statements = [Statement(kind="exists", path="app/point.py", line=1, quote="x", note="`Point.y`")]
-    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == []
 
 
 def test_a_file_the_reading_withholds_is_never_ranked_to_be_read() -> None:

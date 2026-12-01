@@ -213,10 +213,9 @@ def _member_of(graph: Graph, cls: Symbol, member: str, lines: Callable[[str], li
     """Whether the class `cls` may define `member` (the outside audit of 1805963 found 8 of 11 real members named
     defined nowhere): codegraph finds it, on the class, an attribute a method sets, or a base here (`lookup`), or the
     class answers any name (`__getattr__`); a base no class here may define it (`open_bases`), as pydantic's
-    `BaseModel` does, or one the repository makes otherwise (`Base = declarative_base()`), Python's own asked; or the
-    class's own lines set it through `self.` or `cls.`, which no graph sees in a closure or `__new__`, nor under a base
-    that is a call (`namedtuple(...)`) (phase 33's code review). A class whose lines the reading cannot give is not
-    checked."""
+    `BaseModel` does, one the repository makes otherwise (`Base = declarative_base()`) or a call (`namedtuple(...)`),
+    Python's own asked; or the class's own lines set it through `self.` or `cls.`, which no graph sees in a closure or
+    `__new__` (phase 33's code review). A class whose lines the reading cannot give is not checked."""
     if any(graph.lookup(cls.id, name) for name in (member, "__getattr__", "__getattribute__")):
         return True
     if any(base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member) for base in graph.open_bases(cls.id)):
