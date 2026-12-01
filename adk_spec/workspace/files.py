@@ -44,7 +44,7 @@ def _mode_for(path: Path) -> int:
     A temporary file is made owner-only, and moved into place it would narrow what it replaced."""
     if path.exists():
         return path.stat().st_mode & 0o777
-    mask = os.umask(0)
+    mask = os.umask(0o077)  # found by the fourth audit: asked with 0, a file made meanwhile was anyone's to write
     os.umask(mask)
     return 0o666 & ~mask
 
@@ -57,6 +57,8 @@ def _staged(path: Path, text: str) -> Path:
     try:
         with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
             out.write(normalise(text))
+            out.flush()
+            os.fsync(out.fileno())  # on disk before it replaces the file: a crash leaves the old text or the new
         if os.name != "nt":  # a Windows file has no owner, group and other modes
             staged.chmod(_mode_for(path))
     except BaseException:
@@ -69,6 +71,13 @@ def write_text(path: Path, text: str) -> None:
     """`text` written to `path`: normalised, and moved into place whole. A write that fails leaves the old file and
     no temporary one."""
     write_all({path: text})
+
+
+def append_text(path: Path, text: str) -> None:
+    """`text` added at the end of the file at `path`, made where it is not there: a file another program reads as it
+    grows, such as a CI run's summary, and never one of adk-spec's own."""
+    with path.open("a", encoding="utf-8", newline="") as held:
+        held.write(text)
 
 
 def write_all(files: Mapping[Path, str]) -> None:

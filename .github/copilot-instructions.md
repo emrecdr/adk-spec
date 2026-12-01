@@ -40,8 +40,9 @@ uv run python scripts/dump_instructions.py                   # every stage's ins
 
 CI runs the four gate commands on Windows, Ubuntu and macOS with `PYTHONUTF8=1`. Ruff keeps complexity at 10 and lines
 at 120. Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at
-1.106.2 because `google-adk` 2.14.1 caps it; `login.py` also uses LiteLLM's private Copilot names. Do not raise either
-pin.
+1.106.2 because `google-adk` 2.15.0 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
+graph, shared with adk-review) is pinned by commit in the dependency itself (PyPI's `codegraph` is another author's): a
+bump is a reviewed change of the commit, decided with adk-review's session. Do not raise either pin.
 
 ## Architecture
 
@@ -54,16 +55,21 @@ without ADK; nothing builds at import except `adk_spec/agent.py`, the shape `adk
 - **domain**: pure. Pydantic models (`model.py`), the Markdown grammars each rendered and parsed back (`*_md.py`; a
   draft that does not read back as written is refused), validation, the change's life (`lifecycle.py`), secret
   scrubbing (`secrets.py`), conversion of model drafts (`drafts.py` → `convert.py`).
-- **workspace**: the `.spec/` tree (`layout.py`), atomic writes (`files.py`), the writer lock (`lock.py`), git and
-  the set of repositories a change spans (`git.py`, `source.py`), the project's installed libraries a reading may
-  open offline as `python:`/`node:` paths (`installed.py`), config, what stages are given (`context.py`),
-  running the project's tests and other programs (`tests.py`, `process.py`).
+- **workspace**: the `.spec/` tree (`layout.py`), atomic writes (`files.py`), the writer lock (`lock.py`), git and the
+  set of repositories a change spans (`git.py`, `source.py`), the project's installed libraries a reading may open
+  offline as `python:`/`node:` paths (`installed.py`), the Agent Skill `init` writes into the repository (`skill.py`; a
+  refresh replaces one whose text is in `SHIPPED`), the MCP entry it adds to the root `.mcp.json` (`mcp_setup.py`), the
+  code graph beside the reading, a hint and leads a stage confirms, never the source of truth, kept in the root's
+  `.codegraph/` for every tool (`graph.py`), config, what
+  stages are given (`context.py`), running the project's tests and other programs, on Windows tied to the
+  adk-spec process by a job object so they end with it (`tests.py`, `process.py`).
 - **orchestration**: ADK `Workflow` graphs (`graph.py`), one schema-bound `LlmAgent` per stage (`stages/`), the gate
   after each stage (`gate.py`), the code reading (`explore.py`), plugins every app carries (`plugins.py`: schema
   mismatch, token ledger, scrub), the two provider arms (`models.py`, `settings.py`).
 - **interfaces**: `cli.py` (argparse, the commands and their printing), `login.py` (Copilot device flow),
   `mcp_server.py` (`adk-spec-mcp`: six commands as MCP tools, each running `python -P -m adk_spec` in its own process;
-  no tool approves, archives, overrides or names another repository, which stay the person's).
+  no tool approves, archives, overrides or names another repository, which stay the person's; the `verify` tool runs
+  only a committed test command, from the approval's base, as `SPEC_TOOL_CALL` tells the command).
 
 Rules that span files and are easy to break:
 
@@ -78,7 +84,10 @@ Rules that span files and are easy to break:
   a task box does not. `change.json` also records what adk-spec drafted, so `approve` can name a draft a person
   edited. An older adk-spec refuses a `change.json` with a field it does not know.
 - **Secrets never reach a model or a recording**: `secrets.scrub`/`scrub_lines` on everything sent, the `Scrub`
-  plugin on every app (fail closed), and files or test output holding a private key withheld whole.
+  plugin on every app (fail closed), and files or test output holding a private key withheld whole. A text is
+  scrubbed whole before anything is cut from it (`context._cut`, `source.py`), as a secret across a cut loses the
+  shape a pattern needs. A link under `.spec/` is refused once, where `Workspace.find` opens the tree
+  (`paths.refuse_links`), not at each read.
 - **`propose` reads before it drafts**: triage alone, then the reading (`explore.py`) aimed by the request, then the
   brief and deltas from its `context.md` and the profile; the plan reuses that `context.md`. A brief's open points
   name what they wait on (`depends_on`), and a round asks only those answerable now.
@@ -86,8 +95,11 @@ Rules that span files and are easy to break:
   `stages/__init__.py` (`instruction()`, shared sections, the retry findings just before the ending).
 
 `.spec/` in a repository using adk-spec: `config.toml`, `constitution.md`, `profile.md` (written by `init`),
-`lessons.md`, `specs/<capability>/spec.md` (living specs), `changes/<id>/` (`brief.md`, `specs/<capability>/spec.md`
-deltas, `design.md`, `tasks.md`, `context.md`, `reports/`, `change.json`), `runs/` (recordings, git-ignored).
+`lessons.md`, `changelog.md` (an entry per archive), `specs/<capability>/spec.md` (living specs) and `evidence.md`
+beside it (the lines `verify` proved each requirement with, one entry a line, folded in at archive), `changes/<id>/`
+(`brief.md`, `specs/<capability>/spec.md` deltas, `design.md`, `tasks.md`, `context.md`, `evidence.md`, `reports/`
+with `review.md`, `verify.md`, `remaining.md`, `summary.md`, `change.json`), `runs/` (recordings, git-ignored). None
+of the evidence, changelog or report files enters an approval's fingerprints.
 
 ## Working conventions
 

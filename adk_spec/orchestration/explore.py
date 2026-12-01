@@ -22,12 +22,14 @@ from google.adk.plugins.base_plugin import BasePlugin
 from ..domain.convert import to_statements
 from ..domain.drafts import ReviewDraft, ScoutDraft, SurveyDraft
 from ..domain.model import Statement
-from ..domain.text import plain
+from ..domain.text import counted, plain
+from ..workspace.context import graph_text
+from ..workspace.graph import ranked, ranked_text
 from ..workspace.source import Source, merged
 from .gate import AGAIN, GIVE_UP, OK, checked, tries_key
 from .graph import NONE, SOME, _app, _ended
 from .plugins import UsageLedger
-from .stages import LIBRARIES
+from .stages import BRIEF_TEXT, DELTAS_TEXT, LIBRARIES, RANKED
 from .stages import review as review_stage
 from .stages import scout as scout_stage
 from .stages import survey as survey_stage
@@ -74,8 +76,17 @@ LOOKS = "looks"
 _READ_LIST = "read_list"
 _REACHED = "reached"
 _ASKED = "asked"
+#: Each definition or range a round cut, as it was asked, and the range that reads on from where it stopped.
+_CUT = "cut_reads"
+#: Phase 18: the searches and folder listings made, and how many statements and unknowns went past their budgets.
+_LOOKED_LIST = "looked_list"
+_OVER = "over"
+_UNKNOWN_OVER = "unknown_over"
 #: What the review leaves: what is still unknown, how many statements it disputed, and how often it ran.
 UNKNOWN = "unknown"
+#: The files the code graph ranked first, by path, and whether they are the most imported, as for `init`.
+_RANKED = "ranked_paths"
+_HUBS = "ranked_hubs"
 DISPUTED = "disputed"
 REVIEWS = "reviews"
 
@@ -95,6 +106,11 @@ class Explored:
     unknown: tuple[tuple[str, str], ...] = ()
     #: How many statements a review left out for a quote that does not bear out their note.
     disputed: int = 0
+    #: Each search made and folder listed, with what it found.
+    looked: tuple[str, ...] = ()
+    #: How many statements went past the budget, and how many unknowns past theirs.
+    over: int = 0
+    unknown_over: int = 0
 
 
 def explored(state: Mapping[str, Any]) -> Explored:
@@ -102,7 +118,17 @@ def explored(state: Mapping[str, Any]) -> Explored:
     statements = [Statement.model_validate(one) for one in state.get(KEPT) or ()]
     unknown = tuple((question, where) for question, where in state.get(UNKNOWN) or ())
     read, left_out = tuple(state.get(_READ_LIST) or ()), tuple(state.get(LEFT_OUT) or ())
-    return Explored(statements, read, left_out, state.get(DROPPED) or 0, unknown, state.get(DISPUTED) or 0)
+    return Explored(
+        statements,
+        read,
+        left_out,
+        state.get(DROPPED) or 0,
+        unknown,
+        state.get(DISPUTED) or 0,
+        looked=tuple(state.get(_LOOKED_LIST) or ()),
+        over=state.get(_OVER) or 0,
+        unknown_over=state.get(_UNKNOWN_OVER) or 0,
+    )
 
 
 def _said(statements: Sequence[Statement]) -> str:
@@ -132,8 +158,10 @@ def _new(state: Mapping[str, Any], files: Sequence[str], folders: Sequence[str],
     """What of a request has not been answered yet, each piece with the key it is remembered by. A file read to its
     end and a request answered before are left out: the same text shown again would be paid for with a model call
     and tell it nothing. A file read from its top and cut there is read on from where it stopped, which is what
-    asking for it again by its path means."""
+    asking for it again by its path means; so is a definition or a range cut, asked for again as it was (an outside
+    audit of 1805963: it was taken as answered, and the reading ended a round early)."""
     reached, asked = state.get(_REACHED) or {}, set(state.get(_ASKED) or ())
+    cut = state.get(_CUT) or {}
     wanted: list[tuple[str, str]] = []
     for one in files:
         path = one.strip()
@@ -141,6 +169,7 @@ def _new(state: Mapping[str, Any], files: Sequence[str], folders: Sequence[str],
             upto, total = reached[path]
             wanted += [(f"{path}:{upto + 1}-{total}", f"file {path}:{upto + 1}")] if upto < total else []
         else:
+            path = cut.get(path, path)
             wanted.append((path, f"file {path}"))
     listed = [(one, f"folder {one.strip().strip('/')}") for one in folders]
     sought = [(one, f"search {one.strip()}") for one in searches]
@@ -166,16 +195,22 @@ def _look(
     for path, text in got.texts.items():
         seen[path] = merged(seen.get(path, ""), text)
     reached = dict(state.get(_REACHED) or {})
+    # Each points at where its last read stopped: a read on cut again moves on what it read on from.
+    cut = {asked: got.cut.get(onward, onward) for asked, onward in (state.get(_CUT) or {}).items()} | got.cut
     for path, (first, upto, total) in got.reached.items():
         if first == 1 or (path in reached and first == reached[path][0] + 1):  # read on from its top
             reached[path] = [upto, total]
     read = list(state.get(_READ_LIST) or ())
     read += [note for note in got.read if note not in read]
+    looked = list(state.get(_LOOKED_LIST) or ())
+    looked += [note for note in got.looked if note not in looked]
     update = {
         SEEN: seen,
         _REACHED: reached,
+        _CUT: cut,
         _ASKED: [*(state.get(_ASKED) or ()), *answered],
         _READ_LIST: read,
+        _LOOKED_LIST: looked,
         READ: "\n".join(read),
         LEFT_OUT: [*(state.get(LEFT_OUT) or ()), *got.left_out],
     }
@@ -221,23 +256,58 @@ def _grounded(ctx: Context, source: Source) -> Event:
     before = explored(state)
     held = {(one.path, one.line, one.kind) for one in before.statements}
     kept = [*before.statements, *(one for one in fresh if (one.path, one.line, one.kind) not in held)]
+    over = max(0, len(kept) - STATEMENT_BUDGET)
     kept = kept[:STATEMENT_BUDGET]
-    update = {**_holding(kept), DROPPED: before.dropped + dropped}
+    update = {**_holding(kept), DROPPED: before.dropped + dropped, _OVER: before.over + over}
     more = any((answer.more_files, answer.more_folders, answer.more_searches))
     on = more and (state.get(LOOKS) or 0) < LOOK_BUDGET and len(kept) < STATEMENT_BUDGET
     return Event(route=SOME if on else NONE, state=update)
 
 
-def _to_review(ctx: Context) -> Event:
-    """The review started anew on what was kept, numbered: its own tries, and no answer of the review before. No
-    review where nothing was kept, or where the reviews of the budget ran."""
+def _ranking(source: Source) -> Callable[[Context], Event]:
+    def rank(ctx: Context) -> Event:
+        """What the scout is shown beside the tree: the files the code graph ranks first for what is asked, or, where
+        the repository is described as `init` asks, the most imported. A hint, never in the tree's place."""
+        state = ctx.state.to_dict()
+        brief = state.get(BRIEF_TEXT) or ""
+        hubs = brief == DESCRIBE
+        found = ranked(source.graph(), "" if hubs else f"{brief}\n{state.get(DELTAS_TEXT) or ''}")
+        listed = [path for path, _reason in found]
+        return Event(state={RANKED: graph_text(ranked_text(found), "the ranked files"), _RANKED: listed, _HUBS: hubs})
+
+    return rank
+
+
+def _to_review(ctx: Context, source: Source) -> Event:
+    """The review started anew on what was kept, numbered, with what the code graph suggests checking: its own tries,
+    and no answer of the review before. No review where nothing was kept, or where the reviews of the budget ran."""
     state = ctx.state.to_dict()
     found, reviews = explored(state), state.get(REVIEWS) or 0
     if not found.statements or reviews >= REVIEW_BUDGET:
         return Event(route=NONE)
     anew = {review_stage.KEY: None, tries_key(review_stage.KEY): 0, REVIEWS: reviews + 1}
-    numbered = {review_stage.NUMBERED: _numbered(found.statements), review_stage.NOT_READ: "\n".join(found.left_out)}
+    numbered = {
+        review_stage.NUMBERED: _numbered(found.statements),
+        review_stage.NOT_READ: "\n".join(found.left_out),
+        review_stage.LEADS: graph_text(_leads(state, found.statements, source), "what the code graph suggests"),
+    }
     return Event(route=SOME, state={**anew, **numbered})
+
+
+def _leads(state: Mapping[str, Any], statements: Sequence[Statement], source: Source) -> str:
+    """What the code graph suggests the review check: the files it ranked first that no round read, and each member a
+    statement names that its class defines nowhere. Leads the review weighs by what it read: the graph reads names and
+    imports, never the code; and where a Python file did not parse, it knows "at least"."""
+    seen = set(state.get(SEEN) or {})
+    unread = [path for path in state.get(_RANKED) or () if path not in seen]
+    why = "Most imported" if state.get(_HUBS) else "Ranked first for this change"
+    lines = [f"- {why}, and not read: {', '.join(unread)}"] if unread else []
+    graph = source.graph()
+    floor = sum(1 for one in graph.unparsed() if one.why != "not Python")
+    at_least = f" (of the files that parsed: {counted(floor, 'Python file')} did not)" if floor else ""
+    for number, name in source.undefined(statements):
+        lines.append(f"- Statement {number} names `{name}`, which the code defines nowhere{at_least}")
+    return "\n".join(lines)
 
 
 def _weighed(ctx: Context) -> Event:
@@ -250,8 +320,15 @@ def _weighed(ctx: Context) -> Event:
     numbers = {one.statement for one in answer.disputed}
     kept = [one for number, one in enumerate(found.statements, 1) if number not in numbers]
     asked = ((plain(one.question)[:QUESTION_MAX_CHARS], plain(one.where)[:WHERE_MAX_CHARS]) for one in answer.unknown)
-    unknown = [[question, where] for question, where in asked if question][:UNKNOWN_BUDGET]
-    update = {**_holding(kept), DISPUTED: found.disputed + len(found.statements) - len(kept), UNKNOWN: unknown}
+    # The last review's unknowns stand, as it read what the first asked for. Phase 18: those past the budget counted.
+    once: dict[str, str] = {}  # each question once, where first named, with the first place it may be answered
+    for question, where in asked:
+        if question and not once.get(question):
+            once[question] = where
+    unknown = [[question, where] for question, where in once.items()]
+    disputed = found.disputed + len(found.statements) - len(kept)
+    over = max(0, len(unknown) - UNKNOWN_BUDGET)
+    update = {**_holding(kept), DISPUTED: disputed, UNKNOWN: unknown[:UNKNOWN_BUDGET], _UNKNOWN_OVER: over}
     more = any((answer.more_files, answer.more_folders, answer.more_searches))
     on = more and (state.get(REVIEWS) or 0) < REVIEW_BUDGET and len(kept) < STATEMENT_BUDGET
     return Event(route=SOME if on else NONE, state=update)
@@ -263,18 +340,22 @@ def build_explore_app(*, source: Source, ledger: UsageLedger, recorder: BasePlug
     then asked once more. At most seven model calls: one scout, four surveys, two reviews. Every way out ends the
     run: what was kept is read from its state by `explored`."""
     first_look, next_look, review_look, grounded = _looking(source)
+
+    def to_review(ctx: Context) -> Event:
+        return _to_review(ctx, source)
+
     scout, scout_gate = scout_stage.build_scout(), checked(scout_stage.KEY, lambda _state: [])
     survey, survey_gate = survey_stage.build_survey(), checked(survey_stage.KEY, lambda _state: [])
     review, review_gate = review_stage.build_review(), checked(review_stage.KEY, lambda _state: [])
     edges: list[Any] = [
-        ("START", scout, scout_gate),
+        ("START", _ranking(source), scout, scout_gate),
         (scout_gate, {OK: first_look, AGAIN: scout, GIVE_UP: _ended}),
         (first_look, {SOME: survey, NONE: _ended}),
         (survey, survey_gate),
         (survey_gate, {OK: grounded, AGAIN: survey, GIVE_UP: _ended}),
-        (grounded, {SOME: next_look, NONE: _to_review}),
-        (next_look, {SOME: survey, NONE: _to_review}),
-        (_to_review, {SOME: review, NONE: _ended}),
+        (grounded, {SOME: next_look, NONE: to_review}),
+        (next_look, {SOME: survey, NONE: to_review}),
+        (to_review, {SOME: review, NONE: _ended}),
         (review, review_gate),
         (review_gate, {OK: _weighed, AGAIN: review, GIVE_UP: _ended}),
         (_weighed, {SOME: review_look, NONE: _ended}),

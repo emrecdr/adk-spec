@@ -16,6 +16,10 @@ DEFAULT = """\
 [project]
 # The tier a new change gets where none is named: lean, standard or strict.
 default_tier = "standard"
+
+# The command `verify` runs the project's tests with: none is run until one is named here.
+# [verify]
+# test = ["uv", "run", "pytest", "-q"]
 """
 
 
@@ -48,10 +52,11 @@ KNOWN = {
 }
 
 
-def load_config(path: Path) -> Config:
-    """The settings `path` holds. `ConfigError` names what is unknown, missing or wrong."""
+def load_config(path: Path, text: str | None = None) -> Config:
+    """The settings `path` holds, or `text` read as that file, as a commit holds it. `ConfigError` names what is
+    unknown, missing or wrong."""
     try:
-        held = tomllib.loads(read_text(path))
+        held = tomllib.loads(read_text(path) if text is None else text)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
     for table, keys in held.items():
@@ -106,9 +111,11 @@ def _verifying(path: Path, verify: object) -> tuple[tuple[str, ...], int]:
 def _pattern(one: str) -> bool:
     """Whether `one` is a pattern git takes for a path under the workspace's root: some text on one line, with no
     colon at its start, which git reads as an instruction of its own, and no way out of the root, which git refuses,
-    so that every file would then be listed and read with nothing said."""
-    inside = not one.startswith(("/", ":")) and ".." not in one.split("/")
-    return bool(one.strip()) and one.isprintable() and one == one.strip() and inside
+    so that every file would then be listed and read with nothing said, and no backslash: found by the fourth audit,
+    `config\\secrets\\**`, as Windows writes a path, kept nothing out, and before `*` a separator cannot be told
+    from git's escape, which the installed libraries' match does not read. A glob character is written in brackets."""
+    inside = not one.startswith(("//", ":")) and ".." not in one.split("/")  # one slash anchors it, as in .gitignore
+    return bool(one.strip()) and one.isprintable() and one == one.strip() and inside and "\\" not in one
 
 
 def _excluded(path: Path, held: dict[str, object]) -> tuple[str, ...]:
@@ -120,7 +127,8 @@ def _excluded(path: Path, held: dict[str, object]) -> tuple[str, ...]:
     if not good:
         raise ConfigError(
             f"{path} sets exclude to `{value}`: a list of patterns, each a path from the workspace's root as git "
-            'reads one, such as ["vendor/**", "**/*.pem"]'
+            'reads one, with `/` between folders and a glob character in brackets, such as ["vendor/**", "**/*.pem", '
+            '"logs/run[[]1[]].txt"]'
         )
     return tuple(value)
 

@@ -17,6 +17,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from ..domain.text import counted
 from .files import NotTextError, read_text
 from .git import as_globs
 
@@ -68,7 +69,13 @@ def _excluded(path: str, globs: Sequence[str]) -> bool:
 
 def _folder(path: Path) -> bool:
     """Whether `path` is a folder reached through no link."""
-    return path.is_dir() and not path.is_symlink() and not path.is_junction()
+    return path.is_dir() and not _linked(path)
+
+
+def _linked(path: Path) -> bool:
+    """Whether `path` is itself a link, to a file or a folder: read through, it is another's (an outside audit of
+    171f1c4 for a folder; the code review of phase 25 for a package's METADATA, RECORD or `package.json`)."""
+    return path.is_symlink() or path.is_junction()
 
 
 def _site(root: Path) -> tuple[str, Path] | None:
@@ -77,10 +84,12 @@ def _site(root: Path) -> tuple[str, Path] | None:
         venv = root / where
         if not _folder(venv):
             continue
-        if _folder(windows := venv / "Lib" / "site-packages"):
+        # Each folder on the way reached through no link: found by an outside audit, a `lib` linked out of the
+        # repository was read as its own environment.
+        if _folder(venv / "Lib") and _folder(windows := venv / "Lib" / "site-packages"):
             return where, windows
-        for site in sorted((venv / "lib").glob("python3*/site-packages")):
-            if _folder(site):
+        for site in sorted((venv / "lib").glob("python3*/site-packages")) if _folder(venv / "lib") else ():
+            if _folder(site.parent) and _folder(site):
                 return where, site
     return None
 
@@ -94,21 +103,37 @@ class _Gathering:
         self.packages: list[tuple[str, str, tuple[str, ...]]] = []
         self.paths: list[str] = []
         self.unread: list[str] = []
+        #: The packages found once the cap was full: counted, never read, and not named, as one excluded is not.
+        self.past = 0
+        self._turned_away = False
+
+    @property
+    def full(self) -> bool:
+        """Whether the cap is spent: filled, or a package turned away for it. Found by the code review: filled
+        exactly alone, the walk went on past every package that overflowed it."""
+        return self._turned_away or len(self.paths) >= LIBRARY_MAX_PATHS
 
     def add(self, name: str, version: str, tops: tuple[str, ...], files: Sequence[str]) -> None:
         kept = [path for path in files if not _excluded(f"{self.base}/{path}", self.globs)]
         if not kept and files:
             return  # excluded whole: not even named
         if len(self.paths) + len(kept) > LIBRARY_MAX_PATHS:
-            self.unread.append(f"{name}: past the {LIBRARY_MAX_PATHS:,} files an environment lists")
+            self.unread.append(f"{name}: {_past_the_cap()}")
+            self._turned_away = True
             return
         self.packages.append((name, version, tops))
         self.paths += kept
 
     def made(self, scheme: str, where: str, root: Path) -> Environment:
+        if self.past:
+            self.unread.append(f"{counted(self.past, 'more package')}: {_past_the_cap()}")
         return Environment(
             scheme, where, root, tuple(self.packages), tuple(sorted(set(self.paths))), tuple(self.unread)
         )
+
+
+def _past_the_cap() -> str:
+    return f"past the {LIBRARY_MAX_PATHS:,} files an environment lists"
 
 
 def _python(root: Path, globs: Sequence[str]) -> Environment | None:
@@ -118,6 +143,11 @@ def _python(root: Path, globs: Sequence[str]) -> Environment | None:
     where, site = found
     held = _Gathering(site.relative_to(root).as_posix(), globs)
     for info in sorted(site.glob("*.dist-info")):
+        if not _folder(info) or any(_linked(info / one) for one in ("METADATA", "RECORD")):  # another's, through a link
+            continue
+        if held.full:  # past the cap: counted, never read
+            held.past += 1
+            continue
         name, version = _metadata(info / "METADATA")
         if not name:
             continue
@@ -172,6 +202,10 @@ def _node(root: Path, globs: Sequence[str]) -> Environment | None:
         return None
     held = _Gathering("node_modules", globs)
     for name, folder in _packages(modules):
+        if held.full:  # found by the third audit: each package after the cap was walked whole, for nothing
+            excluded = _excluded(f"node_modules/{name}", globs) or _excluded(f"node_modules/{name}/package.json", globs)
+            held.past += not excluded
+            continue
         try:
             files = [f"{name}/{path}" for path in _walked(folder)]
         except OSError as exc:
@@ -196,7 +230,7 @@ def _packages(modules: Path) -> list[tuple[str, Path]]:
         found += [
             (folder.relative_to(modules).as_posix(), folder)
             for folder in inside
-            if _folder(folder) and (folder / "package.json").is_file()
+            if _folder(folder) and (folder / "package.json").is_file() and not _linked(folder / "package.json")
         ]
     return found
 

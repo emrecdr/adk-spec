@@ -52,7 +52,7 @@ def test_plan_writes_tasks_a_person_can_then_approve(tmp_path, capsys, fake_prov
     assert not any(task.done for group in loaded.change.tasks for task in group.tasks)
     assert openings(fake_provider) == [TASKS]
     out = capsys.readouterr().out
-    assert ".spec/changes/passkeys/tasks.md" in out and "120 total" in out and "approve passkeys" in out
+    assert ".spec/changes/passkeys/tasks.md" in out and "tokens    120 in 1 call\n" in out and "approve passkeys" in out
     approved(tmp_path)
 
 
@@ -79,8 +79,11 @@ def test_plan_refuses_a_change_that_is_no_draft_and_spends_nothing(tmp_path, cap
     seeded(tmp_path)
     approved(tmp_path)
     capsys.readouterr()
-    assert run(tmp_path, "plan", "passkeys", "--replace") == 1 and "approved" in capsys.readouterr().err
-    assert fake_provider.requests == []
+    assert run(tmp_path, "plan", "passkeys", "--replace") == 1
+    said = capsys.readouterr().err
+    assert "approved" in said and fake_provider.requests == []
+    # Found by the fourth audit: the refusal named no way to change what an approved change asks.
+    assert 'adk-spec propose "<what changes>" --id passkeys' in said and "tasks.md" in said
 
 
 def test_plan_refuses_a_change_whose_brief_or_deltas_have_an_error(tmp_path, capsys, fake_provider) -> None:
@@ -233,7 +236,8 @@ def test_the_fakes_default_tasks_serve_what_the_requests_deltas_owe() -> None:
     assert tasks_serving(shown(DELTA)) is CANNED_TASKS, "the sample change owes what the canned tasks name"
     other = "# Delta: billing-export\n\n## ADDED Requirements\n\n### REQ-BILLING-EXPORT-007: Export\n\n"
     other += "## MODIFIED Requirements\n\n### REQ-AUTH-002: Lock\n\n## REMOVED Requirements\n\n### REQ-AUTH-001: Old\n"
-    assert named(tasks_serving(shown(other))) == {"REQ-BILLING-EXPORT-007", "REQ-AUTH-002"}, "what is removed owes none"
+    owed = {"REQ-BILLING-EXPORT-007", "REQ-AUTH-002", "REQ-AUTH-001"}
+    assert named(tasks_serving(shown(other))) == owed, "what is removed is owed the task that takes it out"
     assert tasks_serving("no deltas are shown here") is CANNED_TASKS
 
 
@@ -272,10 +276,7 @@ def test_plan_reads_the_code_and_the_tasks_are_shown_what_it_found(tmp_path, cap
     assert shown == context.rstrip("\n"), "the tasks stage reads the file as it was written"
     out = capsys.readouterr().out
     assert "explored  1 file: 1 statement kept" in out and CONTEXT in out
-    assert (
-        "tokens    scout 120 in 1 call, survey 120 in 1 call, review 120 in 1 call, tasks 120 in 1 call: 480 total"
-        in out
-    )
+    assert "tokens    480 in 4 calls\n" in out
 
 
 def test_a_context_that_is_there_is_kept_and_read(tmp_path, fake_provider) -> None:
@@ -324,14 +325,16 @@ def test_a_scout_that_finds_nothing_to_read_says_so_and_the_plan_is_drafted(tmp_
     assert stages(fake_provider) == ["scout", "tasks"] and not (tmp_path / CONTEXT).exists()
 
 
-def test_a_ceiling_spent_by_the_reading_leaves_what_it_kept(tmp_path, capsys, fake_provider) -> None:
+def test_a_ceiling_holds_the_reading_to_half_and_keeps_what_it_read(tmp_path, capsys, fake_provider) -> None:
+    """The reading spends at most half of what is left, keeps what it read by then, and the plan is drafted."""
     seeded(tmp_path)
     repository(tmp_path)
-    write_text(tmp_path / ".spec/config.toml", '[project]\ndefault_tier = "lean"\n\n[limits]\nmax_tokens = 240\n')
+    write_text(tmp_path / ".spec/config.toml", '[project]\ndefault_tier = "lean"\n\n[limits]\nmax_tokens = 480\n')
     capsys.readouterr()
-    assert run(tmp_path, "plan", "passkeys", "--replace") == 3, "the scout and the survey spent it: no tasks call"
-    assert STATED in read_text(tmp_path / CONTEXT), "what was read is kept for the next plan"
-    assert stages(fake_provider) == ["scout", "survey"] and "CEILING" in capsys.readouterr().err
+    assert run(tmp_path, "plan", "passkeys", "--replace") == 0, "the scout and the survey spent its half"
+    assert STATED in read_text(tmp_path / CONTEXT), "what was read is kept"
+    assert stages(fake_provider) == ["scout", "survey", "tasks"]
+    assert "the reading's share of the run's token ceiling of 480" in capsys.readouterr().out
 
 
 def test_a_secret_in_a_tracked_file_reaches_no_request_no_recording_and_no_context(tmp_path, fake_provider) -> None:
@@ -609,4 +612,34 @@ def test_the_plan_command_after_a_stop_reads_the_code_where_no_context_was_writt
     assert _plan_command(ws, "passkeys", None, False) == "`adk-spec plan passkeys`"
     assert _plan_command(ws, "passkeys", None, True) == "`adk-spec plan passkeys --no-explore`"
     (tmp_path / ".spec/changes/passkeys/context.md").write_text("# Context: passkeys\n", encoding="utf-8")
-    assert _plan_command(ws, "passkeys", None, False) == "`adk-spec plan passkeys --no-explore`"
+    # A context.md there makes `plan` skip the reading: the flag would say it twice (the audit of 25 November, U9).
+    assert _plan_command(ws, "passkeys", None, False) == "`adk-spec plan passkeys`"
+    assert _plan_command(ws, "passkeys", None, True) == "`adk-spec plan passkeys`"
+
+
+def test_plan_on_a_verified_change_names_a_new_change_not_a_revision(tmp_path, capsys, fake_provider) -> None:
+    """Found by the code review: the refusal named `propose --id`, which refuses a verified change in its turn."""
+    ws = seeded(tmp_path)
+    ws.save_state(ws.load_change("passkeys").change.state.model_copy(update={"status": "verified"}))
+    capsys.readouterr()
+    assert run(tmp_path, "plan", "passkeys") == 1
+    said = capsys.readouterr().err
+    assert "--id" not in said and "Propose a new change" in said and fake_provider.requests == []
+
+
+def test_the_plan_is_told_what_imports_and_tests_the_files_the_reading_found(tmp_path, fake_provider) -> None:
+    """A lead from the code graph, which the tasks stage weighs: it reads names and imports, not the code."""
+    from adk_spec.domain.context_md import render_context
+    from adk_spec.domain.model import Statement
+
+    seeded(tmp_path)
+    repository(
+        tmp_path,
+        {"src/app.py": "def login():\n    return password()\n", "tests/test_app.py": "from src.app import login\n"},
+    )
+    found = Statement(kind="touches", path="src/app.py", line=2, quote="return password()", note="Sign-in.")
+    context = render_context("Context: passkeys", at="today", commit=None, statements=[found], read=["src/app.py"])
+    write_text(tmp_path / ".spec/changes/passkeys/context.md", context)
+    assert run(tmp_path, "plan", "passkeys", "--replace", "--no-explore") == 0
+    tasks = sent_to(fake_provider, "You break a change")
+    assert between(tasks, "reach") == "- src/app.py: tested by tests/test_app.py"

@@ -90,7 +90,10 @@ def test_a_strict_propose_stops_after_the_brief_and_the_specs(tmp_path, capsys, 
     assert not (folder / "tasks.md").exists() and not (folder / "design.md").exists()
     assert asked(fake_provider, TASKS) == 0 and asked(fake_provider, DESIGN) == 0
     out = capsys.readouterr().out
-    assert "plan      waits: a strict change is read first" in out and "run `adk-spec plan ledger`" in out
+    assert "plan      waits: the change is read before it is planned" in out
+    # Found by the cleanup review: the sentence was said twice, and the `next` line dropped the command's flags.
+    assert "next      read brief.md and the specs, then run `adk-spec plan ledger" in out
+    assert out.count("read brief.md and the specs") == 1
 
 
 def test_plan_goes_on_after_the_stop_and_drafts_a_design(tmp_path, fake_provider) -> None:
@@ -109,9 +112,14 @@ def test_a_strict_revision_stops_before_the_plan_as_a_new_one_does(tmp_path, fak
     assert asked(fake_provider, TASKS) == 0
 
 
-def planned(root, fake_provider) -> None:
-    """A strict change, `ledger`, proposed and planned: ready to be approved, its check finding nothing."""
-    fake_provider.answers_when(CHECK, {"findings": []})
+def planned(root, fake_provider, *, check_asked: bool = True) -> None:
+    """A strict change, `ledger`, proposed and planned: ready to be approved, its check finding nothing; a default
+    where the test's approval stops before the check is asked (the code review of phase 21: excused for every test,
+    a reworded opening went unnamed in the seven that ask it)."""
+    if check_asked:
+        fake_provider.answers_when(CHECK, {"findings": []})
+    else:
+        fake_provider.answers_if_asked(CHECK, {"findings": []})
     seeded(root)
     assert strict_proposed(root) == 0
     assert run(root, "plan", "ledger", "--no-explore") == 0
@@ -124,15 +132,13 @@ def test_two_different_names_approve_a_strict_change(tmp_path, capsys, fake_prov
     held = state_of(tmp_path, "ledger")
     assert (held["status"], held["approval"]["by"]) == ("draft", "ana")
     out = capsys.readouterr().out
-    assert (
-        "approved `ledger` once, by ana" in out and "have someone other than ana run `adk-spec approve ledger`" in out
-    )
+    assert "approved  ledger once, by ana" in out and "have someone other than ana run `adk-spec approve ledger`" in out
     assert run(tmp_path, "approve", "ledger", "--by", "ana") != 0
     assert "another name" in capsys.readouterr().err
     assert run(tmp_path, "approve", "ledger", "--by", "ben") == 0
     held = state_of(tmp_path, "ledger")
     assert (held["status"], held["approval"]["by"], held["approval"]["second"]["by"]) == ("approved", "ana", "ben")
-    assert "approved `ledger` by ben, after ana" in capsys.readouterr().out
+    assert "approved  ledger by ben, after ana" in capsys.readouterr().out
 
 
 def test_an_edit_between_the_two_approvals_voids_the_first(tmp_path, fake_provider) -> None:
@@ -155,7 +161,7 @@ def test_a_strict_change_approved_once_is_not_verified(tmp_path, capsys, fake_pr
 
 
 def test_a_warning_blocks_a_strict_approval_and_no_override_sets_it_aside(tmp_path, capsys, fake_provider) -> None:
-    planned(tmp_path, fake_provider)
+    planned(tmp_path, fake_provider, check_asked=False)
     tasks = tmp_path / FOLDER / "tasks.md"
     write_text(tasks, "\n".join(line for line in read_text(tasks).splitlines() if "verify:" not in line) + "\n")
     capsys.readouterr()
@@ -209,7 +215,7 @@ def test_the_stop_names_plan_with_no_explore_where_the_person_gave_it(tmp_path, 
     seeded(tmp_path)
     capsys.readouterr()
     assert strict_proposed(tmp_path) == 0
-    assert "then `adk-spec plan ledger --no-explore`" in capsys.readouterr().out
+    assert "then run `adk-spec plan ledger --no-explore`" in capsys.readouterr().out
 
 
 def test_approving_again_a_strict_change_two_names_approved_changes_nothing(tmp_path, capsys, fake_provider) -> None:
@@ -242,9 +248,11 @@ def test_an_open_point_or_an_error_comes_before_the_design_a_plan_drafts() -> No
 
     state = ChangeState(id="c", tier="strict", needs_design=True)
     design = held("change.missing-design")
-    assert next_step(state, [design, held("brief.marker-unresolved")], []).phrase == "settle the open point in brief.md"
+    settled = next_step(state, [design, held("brief.marker-unresolved")], []).phrase
+    read_first = "read brief.md and the specs, then run `adk-spec plan c`"
+    assert settled == f"settle the open point in brief.md, then {read_first}"
     assert next_step(state, [design, held("delta.empty", "ERROR")], []).phrase == "fix what `adk-spec validate c` lists"
-    assert next_step(state, [design], []).phrase == "run `adk-spec plan c`"
+    assert next_step(state, [design], []).phrase == "read brief.md and the specs, then run `adk-spec plan c`"
 
 
 def test_a_strict_check_report_counts_a_warning_as_blocking() -> None:
@@ -274,11 +282,34 @@ def test_plan_keeps_a_design_a_person_wrote_on_a_strict_change(tmp_path, fake_pr
     assert read_text(folder / "design.md") == mine and asked(fake_provider, DESIGN) == 0
 
 
+def test_an_approved_strict_change_revised_as_it_stands_names_the_step_that_changes_it(
+    tmp_path, capsys, fake_provider
+) -> None:
+    """Found by the code review: revised as it stood, an approved strict change was said to wait for a plan, which
+    refuses an approved change, beside a next line to implement it; and its kept line named no step."""
+    planned(tmp_path, fake_provider)
+    assert run(tmp_path, "approve", "ledger", "--by", "ana") == 0
+    assert run(tmp_path, "approve", "ledger", "--by", "ben") == 0
+    tasks = tmp_path / FOLDER / "tasks.md"
+    write_text(tasks, read_text(tasks).replace("- [ ]", "- [x]", 1))
+    capsys.readouterr()
+    assert run(tmp_path, "propose", "Keep it as it is.", "--id", "ledger", "--no-input") == 0
+    out = capsys.readouterr().out
+    assert state_of(tmp_path, "ledger")["status"] == "approved" and "plan      waits" not in out
+    step = "a task is ticked: to change it, edit tasks.md, then run `adk-spec approve ledger` again"
+    assert f"kept      tasks.md: {step}" in out
+
+
 def test_a_strict_revision_with_a_ticked_task_names_the_plan_that_goes_on(tmp_path, capsys, fake_provider) -> None:
     """Found by the review: the stop named a `plan` that a ticked task refuses, and one that reads the code."""
-    planned(tmp_path, fake_provider)
+    planned(tmp_path, fake_provider, check_asked=False)
     tasks = tmp_path / FOLDER / "tasks.md"
     write_text(tasks, read_text(tasks).replace("- [ ]", "- [x]", 1))
     capsys.readouterr()
     assert run(tmp_path, "propose", "Also keep the old invoice numbers.", "--id", "ledger", "--no-input") == 0
-    assert "then `adk-spec plan ledger --replace --no-explore`" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "kept      tasks.md: a task is ticked. `adk-spec plan ledger --replace" in out
+    # Found by the code review: the next line named `plan --replace`, which throws ticked work away, where `status`
+    # named another step.
+    (step,) = [line for line in out.splitlines() if line.startswith("next ")]
+    assert "--replace" not in step

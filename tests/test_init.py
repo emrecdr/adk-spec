@@ -10,6 +10,7 @@ from adk_spec.domain.secrets import scrub_lines
 from adk_spec.orchestration.explore import MAX_CALLS
 from adk_spec.workspace.files import read_text, write_text
 from adk_spec.workspace.layout import CONSTITUTION_TEXT
+from adk_spec.workspace.skill import SKILL_PARTS
 
 SCOUT, SURVEY = "You choose what to read", "You read parts of a repository's code"
 REVIEW = "You review what a reading of a repository's code found"
@@ -40,12 +41,19 @@ def reads_the_tests(fake_provider) -> None:
     fake_provider.answers_when(SURVEY, survey(CONVENTION))
 
 
-def test_init_reads_the_code_writes_the_profile_and_drafts_the_rules(tmp_path, capsys, fake_provider) -> None:
+def test_init_reads_the_code_writes_the_profile_and_drafts_the_rules(
+    tmp_path, capsys, fake_provider, monkeypatch
+) -> None:
+    from adk_spec.interfaces import cli
+
+    monkeypatch.setattr(cli, "on_path", lambda name, *_: f"/elsewhere/{name}")  # an editor finds it: no PATH hint
     repository(tmp_path, FILES)
     reads_the_tests(fake_provider)
     assert run(tmp_path, "init") == 0
     out = capsys.readouterr().out
-    assert [line.split()[0] for line in out.splitlines()] == ["made", "reading", "explored", "wrote", "drafted", "next"]
+    said = [line.split()[0] for line in out.splitlines()]
+    # The skill, then the reading; the unset test command said before the next step (U8).
+    assert said == ["made", "wrote", "wrote", "reading", "explored", "wrote", "drafted", "tests", "next"], out
     assert "wrote     .spec/profile.md\n" in out
     assert "drafted   1 rule into .spec/constitution.md: keep, edit or delete each\n" in out
     assert read_text(tmp_path / PROFILE).startswith("# This repository\n\nRead from the repository at commit ")
@@ -160,12 +168,16 @@ def test_a_refresh_drafts_while_the_constitution_is_still_the_template(tmp_path,
     assert "\n## Drafted from the code\n" in read_text(tmp_path / RULES)
 
 
-@pytest.mark.usefixtures("fake_provider")
-def test_refresh_with_no_explore_is_refused(tmp_path, capsys) -> None:
+def test_refresh_with_no_explore_writes_what_needs_no_model_and_reads_nothing(tmp_path, capsys, fake_provider) -> None:
+    """Found by the fourth audit and the skill's code review: a workspace made before the skill could be given it
+    only by a reading, which called a model and rewrote the profile."""
     repository(tmp_path, FILES)
     assert run(tmp_path, "init", "--no-explore") == 0
-    assert run(tmp_path, "init", "--refresh", "--no-explore") == 2
-    assert "--refresh" in capsys.readouterr().err
+    (tmp_path / SKILL).unlink()
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    said = capsys.readouterr().out
+    assert f"wrote     {SKILL}" in said and "reading" not in said and fake_provider.requests == []
 
 
 def test_init_asks_for_the_whole_repository_and_for_conventions_as_rules(tmp_path, fake_provider) -> None:
@@ -182,3 +194,173 @@ def test_init_asks_for_the_whole_repository_and_for_conventions_as_rules(tmp_pat
     brief = " ".join(between(scout, "brief").split())
     assert "the whole repository, not one feature of it" in brief
     assert "as a rule new code must follow" in brief and "one sentence" in brief
+
+
+# The Agent Skill: how an assistant uses adk-spec, read by GitHub Copilot and Claude Code from the repository.
+SKILL = "/".join(SKILL_PARTS)
+
+
+def test_init_writes_a_skill_an_assistant_reads_in_the_form_the_standard_asks(tmp_path, capsys) -> None:
+    """The owner's choice, 23 November 2026, after the third audit: `init` writes an Agent Skill, which both GitHub
+    Copilot and Claude Code read from `.claude/skills/`, so an assistant knows how to use adk-spec with nothing set up.
+    The form is agentskills.io's: a name that is its folder's, lowercase and hyphens, and a description of 1,024
+    characters at most."""
+    repository(tmp_path, FILES)
+    assert run(tmp_path, "init", "--no-explore") == 0
+    assert f"wrote     {SKILL}" in capsys.readouterr().out
+    text = read_text(tmp_path / SKILL)
+    head, _, body = text.removeprefix("---\n").partition("\n---\n")
+    fields = dict(line.split(": ", 1) for line in head.splitlines())
+    assert fields["name"] == SKILL_PARTS[2] == "adk-spec"
+    assert 0 < len(fields["description"]) <= 1024
+    for said in ("adk-spec status", "--no-input", "tasks.md", "- [x]", "adk-spec approve", "--override"):
+        assert said in body, said
+
+
+def test_a_refresh_keeps_a_skill_a_person_edited_and_says_so(tmp_path, capsys) -> None:
+    """The skill is the person's once they edit it: a refresh keeps it, in one line (the audit of 25 November, C3)."""
+    assert run(tmp_path, "init", "--no-explore") == 0
+    write_text(tmp_path / SKILL, read_text(tmp_path / SKILL) + "Mine.\n")
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert read_text(tmp_path / SKILL).endswith("Mine.\n")
+    assert f"kept      {SKILL}: not the text adk-spec wrote" in capsys.readouterr().out
+
+
+def test_a_refresh_replaces_a_skill_adk_spec_wrote_with_its_text_now(tmp_path, capsys, monkeypatch) -> None:
+    """The audit of 25 November (C3): written once, an install never had a better skill. A text adk-spec shipped is
+    known by its hash, and replaced; nothing is written into the file to know it by."""
+    from adk_spec.domain.text import sha256_of
+    from adk_spec.workspace import skill
+
+    older = "---\nname: adk-spec\ndescription: an older text\n---\n"
+    monkeypatch.setattr(skill, "SHIPPED", skill.SHIPPED | {sha256_of(older)})
+    assert run(tmp_path, "init", "--no-explore") == 0
+    write_text(tmp_path / SKILL, older)
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert read_text(tmp_path / SKILL) == skill.SKILL_TEXT and f"replaced  {SKILL}" in capsys.readouterr().out
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert SKILL not in capsys.readouterr().out, "the text it has now is said no more"
+
+
+def test_every_skill_text_adk_spec_wrote_is_known_by_its_fingerprint() -> None:
+    """Change the skill's text and add its fingerprint: every one shipped stays, so a refresh knows each as its own."""
+    from adk_spec.domain.text import sha256_of
+    from adk_spec.workspace.skill import SHIPPED, SKILL_TEXT
+
+    now = sha256_of(SKILL_TEXT)
+    assert now in SHIPPED, f"add {now} to SHIPPED, and keep every other"
+    shipped = {  # 18f9839, 83bd317, a22a99c: whole, as a truncated or wrong one would keep every such skill as edited
+        "sha256:47e9424dde775d1682a9dbb08b956f3f933c792782f0caada80e61998adde8c9",
+        "sha256:ed51f2d572f68659c5618cc99be09ad981ef2c0863dca489a948e22ec9d278f0",
+        "sha256:b581cfcb44924462d53add2a3e76ada3efaa4db63aae9dcbf8bba4a6d7ffc33d",
+    }
+    assert shipped <= SHIPPED
+
+
+def test_the_skill_says_what_to_run_for_what_the_person_asks() -> None:
+    """The audit of 25 November (C1): the skill listed the commands, not which to run for a plain request."""
+    from adk_spec.workspace.skill import SKILL_TEXT
+
+    for asked in ('"what is next?"', "a feature, a fix", '"is it done?"', '"implement <id>"'):
+        assert asked in SKILL_TEXT, asked
+
+
+@pytest.mark.parametrize("held", [".claude", ".Claude/"], ids=["a-file", "a-case-twin"])
+def test_a_skill_that_cannot_be_written_is_a_line_and_init_ends_well(tmp_path, capsys, held) -> None:
+    """Found by the code review: where `.claude` was a file, a link or a folder named but for case, writing the skill
+    failed `init` after the tree was made, and every refresh after it failed at the same line, before the profile."""
+    repository(tmp_path, FILES)
+    if held.endswith("/"):
+        (tmp_path / held).mkdir()
+    else:
+        (tmp_path / held).write_text("mine\n", encoding="utf-8")
+    assert run(tmp_path, "init", "--no-explore") == 0
+    said = capsys.readouterr().out
+    assert f"skipped   {SKILL}: " in said and "next" in said and (tmp_path / ".spec").is_dir()
+
+
+def test_a_skill_that_is_no_text_is_a_line_and_a_refresh_ends_well(tmp_path, capsys) -> None:
+    """Read to be known, a skill saved as UTF-16 is a short line, never a failed refresh."""
+    assert run(tmp_path, "init", "--no-explore") == 0
+    (tmp_path / SKILL).write_bytes("Mine".encode("utf-16"))
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert f"skipped   {SKILL}: not UTF-8; save it as UTF-8\n" in capsys.readouterr().out
+
+
+def test_a_first_init_keeps_a_skill_the_repository_has_and_says_so_plainly(tmp_path, capsys) -> None:
+    """Found by the code review of phase 23: a skill of the repository's own was said to be edited."""
+    repository(tmp_path, FILES)
+    write_text(tmp_path / SKILL, "---\nname: adk-spec\ndescription: mine\n---\n\nMine.\n")
+    assert run(tmp_path, "init", "--no-explore") == 0
+    assert read_text(tmp_path / SKILL).endswith("Mine.\n")
+    assert f"kept      {SKILL}: not the text adk-spec wrote" in capsys.readouterr().out
+
+
+def test_the_skill_is_no_part_of_the_code_a_reading_or_verify_sees(tmp_path) -> None:
+    """Found by the code review: written untracked, the skill was listed with the repository's code, so a reading
+    could take its rules for the code's own, and `verify` judged it as new work. A skill of the person's still is."""
+    from adk_spec.workspace.git import diff, files
+
+    base = repository(tmp_path, FILES)
+    assert run(tmp_path, "init", "--no-explore") == 0
+    write_text(tmp_path / ".claude/skills/release/SKILL.md", "---\nname: release\ndescription: mine\n---\n")
+    listed = files(tmp_path, exclude=())
+    assert SKILL not in listed and ".claude/skills/release/SKILL.md" in listed
+    assert "adk-spec/SKILL.md" not in diff(tmp_path, base, exclude=())
+
+
+def test_a_refresh_writes_the_skill_where_a_workspace_made_before_it_has_none(tmp_path, capsys, fake_provider) -> None:
+    repository(tmp_path, FILES)
+    reads_the_tests(fake_provider)
+    assert run(tmp_path, "init", "--no-explore") == 0
+    (tmp_path / SKILL).unlink()
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh") == 0
+    assert (tmp_path / SKILL).is_file() and f"wrote     {SKILL}" in capsys.readouterr().out
+
+
+def test_init_says_no_test_command_is_set_until_one_is(tmp_path, capsys) -> None:
+    """The audit of 25 November (U8): `verify` said so only after the work was done, its verdicts then resting on the
+    diff alone."""
+    assert run(tmp_path, "init", "--no-explore") == 0
+    assert "tests     none named: set [verify] test in .spec/config.toml\n" in capsys.readouterr().out
+
+
+def test_init_says_nothing_of_the_test_command_once_one_is_set(tmp_path, capsys) -> None:
+    """Found by the code review of phase 22: only the unset case was held."""
+    assert run(tmp_path, "init", "--no-explore") == 0
+    config = tmp_path / ".spec/config.toml"
+    config.write_text(config.read_text(encoding="utf-8") + '\n[verify]\ntest = ["pytest"]\n', encoding="utf-8")
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert "tests     none named" not in capsys.readouterr().out
+
+
+def test_init_with_a_config_that_does_not_read_still_ends_with_its_next_step(tmp_path, capsys) -> None:
+    """Found by the code review of phase 22: asking the config for its test command stopped a refresh at its end."""
+    assert run(tmp_path, "init", "--no-explore") == 0
+    config = tmp_path / ".spec/config.toml"
+    config.write_text(config.read_text(encoding="utf-8").replace("[project]", "[project]\nbogus = 1"), encoding="utf-8")
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert "next      " in capsys.readouterr().out
+
+
+def test_init_shows_the_reading_the_most_imported_files(tmp_path, fake_provider) -> None:
+    """With no request to rank for, the hubs: a hint for the profile, which the model checks against what it read."""
+    from conftest import between, sent_to
+
+    files = {
+        "lib/core.py": "def run():\n    pass\n",
+        "lib/a.py": "from lib.core import run\n",
+        "lib/b.py": "from lib.core import run\n",
+    }
+    repository(tmp_path, {**FILES, **files})
+    reads_the_tests(fake_provider)
+    assert run(tmp_path, "init") == 0
+    scout = sent_to(fake_provider, SCOUT)
+    assert between(scout, "ranked") == "- lib/core.py: imported by 2 files"
+    assert between(sent_to(fake_provider, REVIEW), "leads") == "- Most imported, and not read: lib/core.py"

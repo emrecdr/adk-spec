@@ -4,6 +4,7 @@
 - **`[Built: Phases 1–13]`** — Implemented, reviewed and merged; every phase on the roadmap in [plans/README.md](superpowers/plans/README.md) is built. Brought up to date with the code on 22 November 2026.
 - **`[Built: Phase 15]`** — Research during planning: `propose` reads the code and the project's installed libraries offline before the brief, which asks only what the code cannot answer, in order of what depends on what; `yes` takes a suggestion.
 - **`[Built: Phase 14]`** — The second interface, decided by the owner on 22 November 2026 and built: `adk-spec-mcp`, an MCP server inside coding assistants.
+- **`[Built: Phases 16–31]`** — Each in the roadmap's table. In this guide: the approver's view, the reports and the evidence (P16–P18); the skill and `.mcp.json` that `init` writes for your coding assistant (P23, P28); the code graph beside the reading (P29–P30). Brought up to date on 1 December 2026.
 
 > **Core Thesis:** **Models draft, explore, clarify, and judge; Python owns the files, requirement IDs, structural checks, SHA-256 approvals, secret/key guards, and atomic spec merge.** Every capability—whether you run `adk-spec` today or after Phase 13—keeps human decisions cleanly separated from deterministic guardrails.
 
@@ -38,11 +39,11 @@ OpenSpec started with a sprawling multi-command workflow before simplifying, and
   1. PROPOSE          adk-spec propose "<request>" [--with ../other-repo] [--tier lean|standard|strict]
      (Decision 1:     ├─ Triage: the model sizes the request (Phase 10's rules were removed by the owner)
       What to build?) │   └─ tier == none ──▶ exits cleanly (no change folder for trivial typos)
-                      ├─ Clarify: <=3 open points/round, <=3 rounds, `=` takes suggestion (or --no-input)
-                      ├─ (Phase 13 [Built] strict: stops after brief.md and the specs; `plan` goes on)
-                      ├─ Write Brief + EARS/BDD Delta Specs (with stable REQ-<CAP>-NNN IDs, reading lessons.md)
-                      ├─ Explore Code [Built P6–P7]: Scout → Python Git Source (scrubbed, no keys) → Survey
+                      ├─ Explore Code first [Built P6–P7, P15]: Scout → Python Git Source (scrubbed, no keys) → Survey
                       │   └─ LLM Review checks quote attribution & names "## What is still unknown" → context.md
+                      ├─ Clarify: <=3 open points/round, <=3 rounds, `=` takes suggestion (or --no-input)
+                      ├─ Write Brief + EARS/BDD Delta Specs (with stable REQ-<CAP>-NNN IDs, reading lessons.md)
+                      ├─ (Phase 13 [Built] strict: stops after brief.md and the specs; `plan` goes on)
                       └─ Plan: Design (when owed / always in strict) + Tasks (T### [P] [REQ-...] + files + verify)
                              │
                       (Human reads & edits .spec/changes/<id>/*; Phase 11 [Built]: `propose "..." --id <id>` revises)
@@ -130,7 +131,9 @@ adk-spec models
 #        with the code it quotes; every later reading starts from it
 #      - rules already true of the code, drafted into .spec/constitution.md while it is the template, each marked
 #        as drafted with its evidence, for you to keep, edit or delete
-#    (--no-explore keeps init offline, with no model call; --refresh reads the code again later.)
+#      - .claude/skills/adk-spec/SKILL.md and .mcp.json: how your coding assistant uses adk-spec [Built: P23, P28]
+#    (--no-explore keeps init offline, with no model call; --refresh reads the code again later, and gives the
+#    skill adk-spec's text now where it holds one adk-spec wrote, keeping one you edited.)
 adk-spec init
 ```
 
@@ -141,7 +144,7 @@ Edit `.spec/config.toml` to harden exclusions, set token limits, and register yo
 default_tier = "standard"
 
 [limits]
-max_tokens = 30000
+max_tokens = 80000
 keep_runs = 20
 
 [repository]
@@ -151,7 +154,7 @@ exclude = ["vendor/**", "**/*.pem", "*.key", "config/production.yaml"]
 # Phase 9 [Built]: only a test command you write here is ever run by verify: a list, run with no shell
 [verify]
 test = ["uv", "run", "pytest", "-q"]
-timeout = 900"
+timeout = 900
 ```
 
 Review `.spec/constitution.md` (`[Built]`, keep concise under 16,000 chars so every stage reads crisp rules):
@@ -181,14 +184,13 @@ What happens inside `propose`:
 1. **Triage:** Picks `standard` (`--tier standard` skips triage `[Built]`).
 2. **Brief & Interactive Clarification `[Built]`:** If the request has open questions (up to 3 per round, max 3 rounds), `adk-spec` asks interactively:
    ```text
-   The brief leaves 2 points open. A line answers. `=` takes the suggestion.
-   An empty line leaves the point open.
+   2 points are open. Type an answer and press Enter; = takes the suggestion, and yes one that says yes; an empty line leaves it open in brief.md.
    1. Should enterprise SSO accounts be allowed to register passkeys?
       suggested: Allow passkeys as an optional second method unless SSO-enforced.
-   > =
+   answer> =
    2. How long should WebAuthn challenge nonces remain valid?
       suggested: Expire challenge nonces after 5 minutes.
-   > 3 minutes, single-use
+   answer> 3 minutes, single-use
    ```
 3. **Delta Specs `[Built]`:** Creates/updates capability specs with stable IDs (e.g., `REQ-AUTH-004: Passkey Sign-In`) and `GIVEN`/`WHEN`/`THEN` scenarios.
 4. **Brownfield Exploration & Review `[Built: P6–P7]`:** Reads tracked source files (`git grep` searches first, then folders, then files), rejects unquoted statements, attaches enclosing block signatures (`in: def start_session(...)`), and lets the `review` LLM flag any remaining unknowns in `.spec/changes/<id>/context.md`. *(Every reading starts from `.spec/profile.md` `[Built: P8]`.)*
@@ -207,7 +209,16 @@ What happens inside `approve` `[Built]`:
 - Captures missing base SHA-256 fingerprints against `.spec/specs/` and records your starting Git commit (`base_commit`).
 - Runs deterministic structural + 100% requirement-to-task checks AND the LLM consistency `check` (dropping any LLM finding that doesn't quote real file text), writing `reports/check.md`.
 - Blocks cleanly if anything `ERROR`/blocking is found (never silently passing broken plans; you either fix the files or rerun with `--override "<reason>"` after seeing `reports/check.md`).
-- Records `by`, `at`, and SHA-256 hashes of every change file in `change.json`.
+- Records `by`, `at`, and SHA-256 hashes of every change file in `change.json`. An approval of other files than the last
+  one drops that verification: a change edited since is verified again. Approved again as it stands, a verified change
+  stays verified, and its `reports/summary.md` names the new approval.
+- Before you approve, read `reports/review.md` `[Built: P16]`: each requirement the change adds, whole; each it removes,
+  with its reason and as the living spec holds it; each it modifies, as a diff against the living spec. Each command that writes a change and leaves it
+  waiting on an approval writes the view again and names it on a `review` line, with the open changes that modify or
+  remove the same requirements; a command refused, and `status`, write nothing. Once a change is approved, `approve`
+  names those on a `note` line: whichever is archived second is stopped, to be reworked onto the first. A spec
+  edited by hand is in the view once a command writes it again: `check --no-model` does, and calls no model. A new
+  capability's view shows the purpose its living spec opens on.
 
 #### Step 4 — Implement with Your Coding Agent (VS Code Copilot / Claude Code / Cursor)
 Point your coding agent at `.spec/changes/let-users-sign-in-with-a-passkey/` (`brief.md`, `context.md`, `specs/`, `design.md`, `tasks.md`) and have it implement each task and tick boxes (`- [x] T001 ...`). **Ticking `- [x]` never voids approval** `[Built]`.
@@ -217,9 +228,14 @@ Point your coding agent at `.spec/changes/let-users-sign-in-with-a-passkey/` (`b
 adk-spec verify let-users-sign-in-with-a-passkey
 ```
 What happens inside `verify`:
-- **Phase 9 `[Built]`:** Runs your `[verify] test` command (`uv run pytest -q`) first, says what it runs, and shows the model and the report the end of its output, scrubbed. A failing run blocks "verified" whatever the verdicts, unless `--override "<reason>"`.
+- **Phase 9 `[Built]`:** Runs your `[verify] test` command (`uv run pytest -q`) first, says what it runs, and shows the model and the report the end of its output, scrubbed. A failing run blocks "verified" whatever the verdicts, unless `--override "<reason>"`. A change with nothing to judge and no test run (one set to change no spec, with no test command) is not verified either: its next step names the test command to set, or `--override` `[Built: P31]`.
 - **Phase 3 & 6 `[Built]`:** Computes the real diff (tracked + untracked non-ignored files, minus `.spec/`, `[repository] exclude`, and private-key files), scrubs secret shapes, asks the LLM for per-requirement verdicts (`met`/`unmet`/`unclear`) with exact line quotes, and **downgrades any `met` whose quote isn't literally in the diff to `unclear`**.
 - Writes `reports/verify.md`. Re-run `verify` as many times as you need while finishing code! Once all requirements read `met`, `next` says `run adk-spec archive ...`.
+- **Phase 16 `[Built]`:** also writes, as one set with the record, the change's `evidence.md`: each quote a `met` verdict of
+  a requirement the change adds or modifies was grounded on, one line each, a quote over a secret left out. Then
+  `reports/summary.md`, Markdown to paste into the pull request, and, where a requirement is not shown met,
+  `reports/remaining.md`: per requirement, what code found first (a task ticked yet unmet, files its tasks named that the
+  work never touched), then the model's reason. The `next` line names the unmet requirements and the file.
 
 #### Step 6 — `archive` (Fold Deltas into Canonical Living Truth)
 ```bash
@@ -227,6 +243,24 @@ adk-spec archive let-users-sign-in-with-a-passkey
 ```
 - Confirms approval is still valid, diff hasn't drifted since `verify`, and no concurrent change modified the same requirement base SHA-256.
 - Atomically merges `ADDED` / `MODIFIED` / `REMOVED` blocks into `.spec/specs/auth/spec.md` and marks the change `archived`.
+- **Phase 16 `[Built]`:** in the same write, folds the change's evidence into `.spec/specs/auth/evidence.md` (a requirement
+  it adds or modifies gets its lines, one it removes loses them) and puts an entry above the others in
+  `.spec/changelog.md`; one with a code fence never closed is left, and the archive says the entry was not added,
+  since where it goes is then a guess. Later, `validate` and `status` look for each kept quote in the code, in its
+  file and then across its repository: a requirement none of whose quotes is found is noted as suspect (INFO, never a
+  CI failure). Delete its lines in a reviewed commit, or verify a change that keeps it, to clear it.
+- **Phase 17 `[Built]`:** `status`, and `propose` before it spends anything, say on one line how many of
+  `.spec/profile.md`'s quotes are no longer in the code (a library's quote, or one git cannot look for, is not
+  counted): `init --refresh` reads it again. A drafted task keeps `[P]` only where it names its files and none is a
+  file of the task before or after it.
+- **Phase 18 `[Built]`:** `context.md` keeps the person's answers to `propose`'s questions (scrubbed), and puts them,
+  what is still unknown and what the reading left out above the statements, so the cut a stage is given takes the
+  statements' tail first. A reading says statements and unknowns past their budgets, and the searches and folder
+  listings it made. A folded file tree names the files at the
+  repository's top, and `verify` is told where a long test output was cut.
+- `validate` is also a merge gate `[Built: P16]`: `change.approval-void` (an approved change edited since) and
+  `change.work-drifted` (verified work that moved, where the tier owes a verification) are warnings that fail
+  `--strict`; under GitHub Actions each finding is also an annotation on its line, and a summary goes on the run's page.
 
 ---
 
@@ -269,9 +303,9 @@ What `adk-spec` does across repos `[Built: P7]`:
 adk-spec propose "Fix the crash when the export runs on an empty month."
 
 # Fast 3-command loop (no design, no check, no verify owed):
-adk-spec approve fix-jwt-refresh-grace
+adk-spec approve fix-the-crash-on-an-empty-month
 # ... fix bug + add unit test ...
-adk-spec archive fix-jwt-refresh-grace
+adk-spec archive fix-the-crash-on-an-empty-month
 ```
 
 **Scenario B — Typo / comment / throwaway tweak (`none`):**
@@ -383,10 +417,12 @@ What `strict` adds on top of `standard` `[Built: P13]`:
 ├── constitution.md                   # Short, versioned rules with reasons (rules drafted by init, P8)
 ├── profile.md                        # What the repository is and where things live, quoted [Built: P8]
 ├── lessons.md                        # People's corrections and what gates sent back, in git [Built: P12]
+├── changelog.md                      # An entry per archived change, newest first [Built: P16]
 ├── runs/                             # Auto-gitignored *.json scrubbed stage recordings (keep_runs=20) [Built]
 ├── specs/
 │   └── <capability>/
-│       └── spec.md                   # Living canonical truth (## Purpose, ## Requirements, ## Retired) [Built]
+│       ├── spec.md                   # Living canonical truth (## Purpose, ## Requirements, ## Retired) [Built]
+│       └── evidence.md               # The lines verify proved each requirement with, one a line [Built: P16]
 └── changes/
     └── <change-id>/
         ├── change.json               # Tier, status, base hashes, approval hashes, commit(s), verify state [Built]
@@ -395,7 +431,8 @@ What `strict` adds on top of `standard` `[Built: P13]`:
         ├── design.md                 # Context, goals, decisions, risks (when owed / always in strict) [Built]
         ├── tasks.md                  # Vertical T### [P] [REQ-...] checklist (`files` + `verify`) [Built]
         ├── specs/<cap>/spec.md       # Delta spec: ADDED / MODIFIED / REMOVED [Built]
-        └── reports/                  # check.md and verify.md [Built]
+        ├── evidence.md               # What its last verify proved, folded in at archive [Built: P16]
+        └── reports/                  # check.md, verify.md; review.md, summary.md, remaining.md [Built: P16]
 ```
 
 ### Quick Command Reference (Grouped Like `adk-spec --help`)
@@ -424,4 +461,8 @@ The owner decided on 23 November 2026, in grilling rounds, how a change is resea
 
 ### Phase 14: inside a coding assistant (`[Built]`)
 
-The owner decided on 22 November 2026 how `adk-spec` is used alongside the terminal: **inside coding assistants, as an MCP server**, and it is built. `adk-spec-mcp` serves `propose` (revising too), `plan`, `check`, `verify`, `status` and `validate` as tools to VS Code GitHub Copilot and Claude Code, each run as the terminal runs it, on adk-spec's own models, with the same files, checks and approvals; points a brief leaves open come back in the output for the assistant to put to you. Approving and archiving stay yours, in a terminal, and so does naming another repository: a change spanning several starts with `propose --with` in a terminal, and the tools keep them. The README shows the `.vscode/mcp.json` and `claude mcp add` setup. A standalone Web Workbench or TUI was not chosen.
+The owner decided on 22 November 2026 how `adk-spec` is used alongside the terminal: **inside coding assistants, as an MCP server**, and it is built. `adk-spec-mcp` serves `propose` (revising too), `plan`, `check`, `verify`, `status` and `validate` as tools to VS Code GitHub Copilot and Claude Code, each run as the terminal runs it, on adk-spec's own models, with the same files, checks and approvals; points a brief leaves open come back in the output for the assistant to put to you. Approving and archiving stay yours, in a terminal, and so does naming another repository: a change spanning several starts with `propose --with` in a terminal, and the tools keep them. `init` adds the server to the repository's `.mcp.json`, which both read, and writes the skill `.claude/skills/adk-spec/SKILL.md`, which tells an assistant in a terminal the same rules (Phases 23 and 28); the README shows the setup. A standalone Web Workbench or TUI was not chosen.
+
+### Phases 29–30: the code graph beside the reading (`[Built]`)
+
+The owner's: `codegraph`, a library of its own shared with adk-review and pinned by commit, maps the repository's Python files (their definitions, imports and tests) with no model. It checks the reading and never decides: the scout sees the files ranked for the request beside the tree, `init` the most imported; a stage may read one definition by `path::Name`; the review is told files ranked first that no round read, and a `Class.member` a statement names that the code may not define; the tasks stage is told what imports and tests the files found. A graph that is exactly a commit's is kept in `.codegraph/`, which ignores itself, for every tool. Nothing is printed, and no command was added.

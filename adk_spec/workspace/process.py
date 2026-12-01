@@ -16,7 +16,9 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -41,6 +43,25 @@ def on_path(name: str, path: str | None = None) -> str | None:
     return _found(name, os.environ.get("PATH", "") if path is None else path)
 
 
+def without_own(path: str) -> str:
+    """PATH less the folders of adk-spec's own virtual environment, which `uv run` or an installed tool puts first and
+    no other program's PATH holds: the project's tests and an editor look on without them. PATH as it is where adk-spec
+    runs in none."""
+    if sys.prefix == sys.base_prefix:
+        return path
+    own = Path(sys.prefix).resolve()
+    return os.pathsep.join(entry for entry in path.split(os.pathsep) if _not_own(entry, own))
+
+
+def _not_own(entry: str, own: Path) -> bool:
+    """Whether a PATH entry is not in adk-spec's own virtual environment. One that cannot be resolved, as an
+    unmounted drive on Windows, is kept as it was given: it is no folder of adk-spec's."""
+    try:
+        return Path(entry).resolve().parent != own
+    except OSError, ValueError:
+        return True
+
+
 @functools.cache
 def _found(name: str, path: str) -> str | None:
     """Once per PATH: on Windows each lookup tries every PATHEXT. An empty entry or a relative one names the
@@ -59,6 +80,8 @@ def run(
         return waited(process, timeout)
 
 
+#: Set by `adk-spec-mcp` in the environment of each command it starts: the command runs for a coding assistant's call.
+TOOL_CALL = "SPEC_TOOL_CALL"
 #: A program `started` returns, as one outside this module names it.
 type Started = subprocess.Popen[bytes]
 
@@ -84,23 +107,41 @@ def waited(process: subprocess.Popen[bytes], timeout: float) -> subprocess.Compl
     try:
         out, err = process.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
-        _stopped(process, WINDOWS)
+        _asked_to_stop([process])
         try:  # the output to its end, which Windows reads on threads, for as long as a stopped tree takes
             out, err = process.communicate(timeout=DRAIN_S)
         except subprocess.TimeoutExpired as late:  # a process that left the session holds it: what came is kept
             out, err = late.output or b"", late.stderr or b""
         raise subprocess.TimeoutExpired(argv, timeout, output=out, stderr=err) from None
     except BaseException:  # an interrupt: a session of its own hears none, so it is stopped here
-        _stopped(process, WINDOWS)
+        _asked_to_stop([process])
         raise
     return subprocess.CompletedProcess(argv, process.returncode, out, err)
 
 
-def stop(process: subprocess.Popen[bytes]) -> None:
-    """A started program and every process it started, stopped. One that ended and was waited for is not: its number
+def stop(*processes: subprocess.Popen[bytes]) -> None:
+    """Started programs and every process each started, stopped. One that ended and was waited for is not: its number
     may already be another process's."""
-    if process.poll() is None:
-        _stopped(process, WINDOWS)
+    _asked_to_stop([process for process in processes if process.poll() is None])
+
+
+def _asked_to_stop(processes: list[subprocess.Popen[bytes]]) -> None:
+    """Commands asked to stop, as a terminal asks, all at once, and given `DRAIN_S` together to stop what they
+    started; then each stopped whole, with what is left of its session. Found by the audit of 25 November: stopped
+    outright, a command left its tests running, in a session of their own. A project's tests are still stopped
+    outright (`run_kept`): a test tree that hears a signal may not end. Windows ends a process with no signal it could
+    hear."""
+    try:
+        if not WINDOWS:
+            for process in processes:
+                _signalled(process, signal.SIGTERM)
+            ends = time.monotonic() + DRAIN_S
+            for process in processes:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(timeout=max(0.0, ends - time.monotonic()))
+    finally:  # the code review of phase 20: an interrupt in the wait skipped this, and a deaf command ran on
+        for process in processes:
+            _stopped(process, WINDOWS)
 
 
 #: The job this process and all it starts run in, on Windows: held open for the process's life, and closed by the
@@ -259,8 +300,14 @@ def _stopped(process: subprocess.Popen[bytes], windows: bool) -> None:
     """A process and every process it started, stopped: where it ended already, what it left in its session."""
     if windows:
         taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-        subprocess.run([taskkill, "/F", "/T", "/PID", str(process.pid)], capture_output=True, check=False)
+        with contextlib.suppress(subprocess.TimeoutExpired):  # found by the fourth audit: the stop itself was unbounded
+            subprocess.run([taskkill, "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=DRAIN_S)
     else:
-        with contextlib.suppress(ProcessLookupError):  # it ended on its own meanwhile
-            os.killpg(process.pid, signal.SIGKILL)  # pyrefly: ignore[missing-attribute] - not on Windows, nor run there
+        _signalled(process, signal.SIGKILL)  # pyrefly: ignore[missing-attribute] - not on Windows, nor run there
     process.kill()
+
+
+def _signalled(process: subprocess.Popen[bytes], number: int) -> None:
+    """`number` sent to the session a process leads, outside Windows."""
+    with contextlib.suppress(ProcessLookupError):  # it ended on its own meanwhile
+        os.killpg(process.pid, number)  # pyrefly: ignore[missing-attribute] - not on Windows, nor run there

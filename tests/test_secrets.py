@@ -110,8 +110,13 @@ BODY = "MIIEow0BAAKCAQEA7x1yQ9"
     ],
 )
 def test_a_text_holds_a_key_where_a_line_begins_with_a_private_keys_first_line(text: str, held: bool) -> None:
-    """A key's own file has its first line at a line's start. Code that names that line in a string is still read."""
+    """A key's own file has its first line at a line's start. Code that names that line in a string is still read.
+    Every key it finds holds one of the words a large file is searched for first: found by the fourth audit, the two
+    were lists of their own, and a key a new pattern found would have been passed over by the search."""
+    from adk_spec.domain.secrets import KEY_WORDS
+
     assert holds_a_key(text) is held
+    assert not held or any(word in text.encode() for word in KEY_WORDS)
 
 
 #: A private key's lines, as a person pastes part of one: base64, sixty-four characters a line.
@@ -247,3 +252,161 @@ def test_code_after_a_header_only_named_keeps_its_comment_lines() -> None:
     for text, kept in ((named, ("#endif", "// TODO", " */", "# noqa")), (bare, ("+#\n", "+// ", "+ *", "+x = 1"))):
         for scrubbed, _count in (scrub(text), scrub_lines(text)):
             assert all(line in scrubbed for line in kept), scrubbed
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "//registry.npmjs.org/:_authToken=0b1c2d3e-4f5a-" + "6b7c-8d9e-0f1a2b3c4d5e",
+        "//npm.example.com/:_auth=dXNlcjpwYXNzMTIzNDU2Nzg=",
+        "//pkgs.dev.azure.com/org/_packaging/feed/npm/registry/:_password=cGFzczEyMzQ1Njc4OTA=",
+        "//registry.npmjs.org/:_password=aHVudGVyaHVudGVy",
+        '//x.example.com/:_auth="YWJjOmRlZjQ1Ng1234=="',
+    ],
+)
+def test_an_npmrc_registry_credential_is_hidden(secret: str) -> None:
+    """Found by an outside audit: a registry line of `.npmrc` matched no shape, and a tracked one reached a model.
+    Found by the code review: a value with no digit, or in quotes as npm reads them, still did; the key names a
+    credential, so no digit is asked of its value."""
+    hidden, count = scrub(f"+{secret}\n")
+    assert count == 1 and secret.split("=", 1)[1] not in hidden and "[REDACTED]" in hidden
+
+
+def test_an_npmrc_line_that_names_a_variable_is_kept() -> None:
+    line = "//registry.npmjs.org/:_authToken=${NPM_TOKEN}\n"
+    assert scrub(line) == (line, 0)
+
+
+#: A value as a `.env`, a compose file or a script holds one: eight characters or more, holding a digit.
+VALUE = "hunter2" + "pass9"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"DB_PASSWORD={VALUE} # prod",
+        f"password: {VALUE}  # rotate",
+        f"  - POSTGRES_PASSWORD={VALUE}",
+        f"+  - SECRET_KEY={VALUE}",
+        f"set API_TOKEN={VALUE}",
+        f'  - "POSTGRES_PASSWORD={VALUE}"',
+        f'set "API_TOKEN={VALUE}"',
+    ],
+)
+def test_a_credential_line_with_a_comment_or_a_list_mark_is_hidden(line: str) -> None:
+    """Found by the audit of 25 November: a value followed by a comment, on a compose file's list item or after
+    Windows' `set` matched no shape, and a tracked one reached a model and a committed report."""
+    hidden, count = scrub(f"{line}\n")
+    assert VALUE not in hidden and count == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"mysql --password={VALUE} -h db",
+        f"docker login --token {VALUE} registry",
+        f"mysql --password '{VALUE}' -h db",
+        f'mysql --password "{VALUE}" -h db',
+        f"docker run -e POSTGRES_PASSWORD={VALUE} postgres",
+        f"docker run --env POSTGRES_PASSWORD={VALUE} postgres",
+        f"docker build --build-arg NPM_TOKEN={VALUE} .",
+        f'docker run -e "POSTGRES_PASSWORD={VALUE}" postgres',
+        f"docker run -e 'POSTGRES_PASSWORD={VALUE}' postgres",
+        f"docker run --env=POSTGRES_PASSWORD={VALUE} postgres",
+        f'docker build --build-arg="NPM_TOKEN={VALUE}" .',
+    ],
+)
+def test_a_secret_option_of_a_command_is_hidden(line: str) -> None:
+    """Found by the audit of 25 November: an option of a command, in a script or a CI file, matched no shape."""
+    hidden, count = scrub(f"{line}\n")
+    assert VALUE not in hidden and count == 1 and hidden.startswith(line.split(VALUE)[0])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "curl --token $TOKEN https://x",
+        "login --password <pass>",
+        "serve --max-tokens 4096",
+        "token = get_token(request)  # why it is read here",
+        "API_TOKEN=  # set in CI",
+        "docker login --password-stdin --username=ci-bot2024 ghcr.io",
+    ],
+)
+def test_an_option_or_a_line_holding_no_value_is_kept(line: str) -> None:
+    assert scrub(f"{line}\n") == (f"{line}\n", 0)
+
+
+#: A key's last line, built from parts so that no line of this file is one.
+FOOTER = "-----END RSA " + "PRIVATE KEY-----"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'KEY = (\n    "{BEGINS}\\n"\n    "{KEY_BODY[0]}\\n"\n    "{FOOTER}\\n"\n)\n',  # concatenated literals
+        f'KEY = """{BEGINS}\n{KEY_BODY[0]}\n{FOOTER}"""\n',  # a triple-quoted string
+        f'deploy:\n  key: "{BEGINS}\\n{KEY_BODY[0]}\\n{FOOTER}"\n',  # a YAML value holding `\n`
+        f"const key = '{BEGINS}\\n' +\n  '{KEY_BODY[0]}\\n' +\n  '{FOOTER}';\n",  # JavaScript's `+`
+        f'+    "{BEGINS}\\n"\n+    "{KEY_BODY[0]}\\n"\n',  # the lines a diff adds of the first
+    ],
+)
+def test_a_key_held_in_a_string_is_withheld(text: str) -> None:
+    """Found by the audit of 25 November: a key a test holds in a string had its header hidden and its body sent, as
+    `holds_a_key` asked for the header at a line's start; the file is now shown in no piece."""
+    assert holds_a_key(text)
+
+
+def test_code_naming_a_header_then_a_long_path_is_read() -> None:
+    code = f'HEADER = "{BEGINS}"\nLOADER = "src/main/java/com/example/security/KeyLoader"\nFOOTER = "{FOOTER}"\n'
+    assert not holds_a_key(code)
+
+
+def test_a_scrubbed_lines_comment_and_line_end_are_kept() -> None:
+    """Found by the code review of phase 19: the comment after a hidden value, and the text's last line end, were
+    hidden with it."""
+    assert scrub(f"DB_PASSWORD={VALUE} # prod\n") == ("DB_PASSWORD=[REDACTED] # prod\n", 1)
+
+
+#: A PGP key's first and last lines, built from parts.
+PGP_HEADER, PGP_FOOTER = "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----", "-----END PGP " + "PRIVATE KEY BLOCK-----"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f'KEY = (\n    "{PGP_HEADER}\\n"\n    "\\n"\n    "{KEY_BODY[0]}\\n"\n    "{PGP_FOOTER}\\n"\n)\n',
+        f'KEY = """{PGP_HEADER}\nVersion: GnuPG v2\n\n{KEY_BODY[0]}\n{PGP_FOOTER}"""\n',
+        f'x = ("{BEGINS}\\n"\n{" " * 44}"{KEY_BODY[0]}\\n")\n',  # a continuation indented far
+        f'String key = "{BEGINS}" + System.getProperty("line.separator") +\n    "{KEY_BODY[0]}";\n',
+    ],
+)
+def test_a_key_in_a_string_after_armour_or_a_far_indent_is_withheld(text: str) -> None:
+    """Found by the code review of phase 19: a PGP key's blank line or `Version:` after its header, a continuation
+    indented forty columns, or more than forty characters after the header on its line hid the key's base64."""
+    assert holds_a_key(text)
+
+
+def test_a_line_of_key_headers_is_judged_quickly() -> None:
+    """Found by the second code review of phase 19: a line of 1,290 headers before four lines of letters took 1.9 s,
+    each header's search trying every start on each line; a run starts only where one can begin."""
+    import time
+
+    text = 'k = "' + BEGINS * 1290 + "\n" + ("a" * 250 + "\n") * 4
+    started = time.perf_counter()
+    assert not holds_a_key(text)
+    assert time.perf_counter() - started < 0.5
+
+
+def test_a_value_on_the_line_after_its_name_is_hidden_in_a_diff_as_in_a_file() -> None:
+    """Found by the code review of phase 25: a diff's `+` before the value's line broke the match, so the value went
+    to the verify and check models, and a quote of it no longer held in the file, scrubbed whole."""
+    cases = {
+        "tok9abcdefgh": "API_TOKEN=\n  tok9abcdefgh\n",
+        "hunter2abc": '{"password":\n  "hunter2abc"}\n',
+        "hunter2abc9": "db_password:\n\n  hunter2abc9\n",
+    }
+    for value, file in cases.items():
+        diff = "@@ -0,0 +1,3 @@\n" + "".join(f"+{line}\n" for line in file.splitlines())
+        for text in (file, diff):
+            assert value not in scrub_lines(text)[0], text

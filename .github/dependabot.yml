@@ -18,6 +18,8 @@ updates:
       # upgrade that rewrites the login, then look again at `requires-python`'s bound below 3.15.
       - dependency-name: "litellm"
         versions: [">=1.106.3"]
+      # The code graph is pinned by commit: a bump is a reviewed change of the commit, decided with adk-review.
+      - dependency-name: "codegraph"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

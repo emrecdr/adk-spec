@@ -28,22 +28,31 @@ What cannot be given is left out and named, and is never an error: a reading goe
 
 from __future__ import annotations
 
+import contextlib
+import mmap
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import zip_longest
 from pathlib import Path
+from typing import NamedTuple
 
-from ..domain.secrets import holds_a_key, scrub_lines
-from ..domain.text import lines_of, normalise, plain
+from codegraph import Graph, store
+from codegraph.extract import PYTHON
+
+from ..domain.model import Statement
+from ..domain.secrets import KEY_WORDS, holds_a_key, scrub_lines
+from ..domain.text import counted, lines_of, normalise, plain, sha256_of
 from ..domain.verify import parts_of_diff
-from .config import ConfigError, load_config
+from .config import Config, ConfigError, load_config
 from .context import tree_text
 from .files import NotTextError, read_text
-from .git import GitError, diff, grep, head, is_repository, top
+from .git import GitError, committed, diffs, grep, head, is_repository, top
 from .git import files as listed_by_git
+from .graph import GRAPH_MAX_BYTES, built, empty, shared, undefined
 from .installed import Environment, environments
 from .layout import CONFIG, ROOT_NAME
+from .paths import linked
 
 #: What one round of reading holds at most. Provisional, as the context limits are, until a live run measures them.
 FILES_A_ROUND = 12
@@ -56,11 +65,15 @@ FILE_MAX_CHARS = 12_000
 ROUND_MAX_CHARS = 40_000
 #: A file past this many bytes is not opened at all, and a word to search for past this many characters is none.
 FILE_MAX_BYTES = 2_000_000
+#: Past this a changed file that holds a key's first words is not read to tell, and its part of a diff is withheld.
+KEY_SEARCH_MAX_BYTES = 64_000_000
 TERM_MAX_CHARS = 100
 #: Why a file that holds a private key is left out, of a reading and of a diff alike.
 HOLDS_A_KEY = "holds a private key, which is never shown"
 #: A file asked for with a range of lines: `src/app.py:120-260`.
 _RANGE = re.compile(r"(?P<path>.+):(?P<first>[0-9]{1,9})-(?P<last>[0-9]{1,9})")
+#: What parts a file's path from a definition's name, where a stage asks for one alone: `src/app.py::Reader.read`.
+_DEFINED = "::"
 #: How much of the line that opens a statement's block is kept.
 WITHIN_MAX_CHARS = 120
 #: The name of another repository, which prefixes its paths: a short word.
@@ -69,11 +82,22 @@ NAME = re.compile(r"[a-z][a-z0-9-]{0,30}")
 LIBRARIES_SHOWN = 120
 #: Where an environment's own folder ends, in a library's path a model names through it.
 _THROUGH = {"python": "site-packages/", "node": "node_modules/"}
+#: How an installed library's path opens, as a reading names it: `python:httpx/_client.py`.
+LIBRARY_SCHEMES = tuple(f"{scheme}:" for scheme in _THROUGH)
 
 
 class SourceError(Exception):
     """A repository a change names that cannot stand beside this one, for a reason the person must fix: it is this
     repository by another path, or its name is no name, or is a folder here, so that its paths would mean two files."""
+
+
+class Work(NamedTuple):
+    """The work since a change began: its diff as a stage is shown it, the files left out of that for holding a
+    private key, and the fingerprint a verification records, which git's index does not move."""
+
+    text: str
+    held: tuple[str, ...]
+    fingerprint: str
 
 
 @dataclass(frozen=True)
@@ -92,6 +116,10 @@ class Gathered:
     reached: dict[str, tuple[int, int, int]]
     #: What was asked for and left out for room alone, each as it was asked: it may be asked for again.
     deferred: tuple[str, ...] = ()
+    #: Each search made and folder listed, with what it found: phase 18, they were shown and never said.
+    looked: tuple[str, ...] = ()
+    #: A definition or a range cut at the cap, as it was asked, and the range that reads on from where it stopped.
+    cut: dict[str, str] = field(default_factory=dict)
 
 
 def merged(one: str, other: str) -> str:
@@ -110,6 +138,8 @@ class _Round:
     left_out: list[str] = field(default_factory=list)
     reached: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     deferred: list[str] = field(default_factory=list)
+    looked: list[str] = field(default_factory=list)
+    cut: dict[str, str] = field(default_factory=dict)
 
     def shows(self, block: str) -> bool:
         """Whether `block` still fits the round, in which case it is taken."""
@@ -129,8 +159,13 @@ def _named(asked: str, missing: str) -> str:
     return plain(asked)[:LINE_MAX_CHARS] or missing
 
 
-def _counted(count: int, one: str, many: str) -> str:
-    return f"{count:,} {one if count == 1 else many}"
+def _bytes(root: Path, paths: Sequence[str]) -> int:
+    """How much the files at `paths` under `root` hold, by the file system's word: a file it cannot size counts none."""
+    total = 0
+    for path in paths:
+        with contextlib.suppress(OSError):
+            total += (root / path).stat().st_size
+    return total
 
 
 def _indent(line: str) -> int:
@@ -176,7 +211,7 @@ class _Repository:
     def _read(self, path: str) -> list[str] | str:
         target = self.root / path  # joined only here, and only for a path that was found in git's list
         try:
-            if self._linked(path):
+            if linked(self.root, path):
                 return "a symbolic link is not read"
             if not target.is_file():
                 return "git lists it, and no file is there"
@@ -195,26 +230,31 @@ class _Repository:
         """Whether a file git lists holds a private key, as `lines` would find: asked of a diff's files, which are
         not shown, so none is scrubbed for it. Scrubbed whole and thrown away, a large working tree cost a second on
         every status of a verified change."""
-        if path in self._opened:
-            return self._opened[path] == HOLDS_A_KEY
+        opened = self._opened.get(path)
+        if opened == HOLDS_A_KEY or isinstance(opened, list):  # read whole already: its answer stands
+            return opened == HOLDS_A_KEY
         target = self.root / path
         try:
-            if self._linked(path) or not target.is_file() or target.stat().st_size > FILE_MAX_BYTES:
+            if (
+                linked(self.root, path)
+                or not target.is_file()
+                or not target.resolve().is_relative_to(self.root.resolve())
+            ):
                 return False
-            return target.resolve().is_relative_to(self.root.resolve()) and holds_a_key(normalise(read_text(target)))
-        except NotTextError, OSError:
+            if (size := target.stat().st_size) == 0:
+                return False
+            # Scanned in place for words every key's first line holds, in ASCII whatever the file's encoding: a file
+            # that holds none is never read into memory. Found by the third audit: a file past the read cap, or one
+            # saved as Latin-1, was taken to hold no key, and a hunk from a key's middle reached the diff.
+            with target.open("rb") as handle, mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as held:
+                if all(held.find(word) < 0 for word in KEY_WORDS):
+                    return False
+                if size > KEY_SEARCH_MAX_BYTES:  # key words in a file too large to read whole: withheld, as a key is
+                    return True
+                data = held[:]
+        except OSError, ValueError:
             return False
-
-    def _linked(self, path: str) -> bool:
-        """Whether the file at `path`, or a folder on the way to it from the root, is a symbolic link or a
-        junction. git lists a tracked file still after its folder was replaced by a link, and read through the
-        link the file is another folder's: one git ignores, or one a person excluded."""
-        at = self.root
-        for part in path.split("/"):
-            at = at / part
-            if at.is_symlink() or at.is_junction():
-                return True
-        return False
+        return holds_a_key(normalise(data.decode("utf-8", errors="replace")))
 
     def hits(self, term: str, room: int) -> tuple[list[tuple[str, int, str]], bool]:
         """The lines `term` is on, each by its path as a stage is shown it, its number and its scrubbed text: at
@@ -243,7 +283,7 @@ def _libraries_shown(installed: Sequence[Environment]) -> str:
     one. A library a distribution names apart from its import, as PyYAML's `yaml`, says the import too."""
     lines = [
         "=== installed libraries, read offline: name a file as python:<path> or node:<path>, its path inside the "
-        "environment as the example shows, or a library to list it"
+        "environment as the example shows, and a folder as python:<name> or node:<name> to list a library"
     ]
     for one in installed:
         named = []
@@ -287,6 +327,14 @@ def repositories_named(given: Sequence[str], held: Mapping[str, str]) -> dict[st
     return named
 
 
+def own_config(path: Path) -> Config | None:
+    """A repository's own adk-spec settings, from its `.spec/config.toml`, or none where it is no adk-spec project:
+    what its exclusions are, for the code reading and the evidence check alike. `ConfigError` or `NotTextError` where
+    the file does not read."""
+    own = path / ROOT_NAME / CONFIG
+    return load_config(own) if own.is_file() else None
+
+
 def _other(root: Path, name: str, given: str, folders: set[str], tops: dict[str, Path]) -> _Repository | str:
     """Another repository a change names, read as git lists it with its own exclusions, and given no trust of its
     own; or why it is left out, where it is not on this machine, cannot be read, or belongs to another account.
@@ -320,9 +368,8 @@ def _other(root: Path, name: str, given: str, folders: set[str], tops: dict[str,
             "from there. Name that folder"
         )
     tops[name] = its_top
-    own = path / ROOT_NAME / CONFIG  # its exclusions and its test command are its own, where it is an adk-spec project
     try:
-        held = load_config(own) if own.is_file() else None
+        held = own_config(path)  # its exclusions and its test command are its own, where it is an adk-spec project
         exclude = held.exclude if held else ()
         found = _Repository(name, path, listed_by_git(path, exclude=exclude, trust=False), exclude)
         found.test, found.test_timeout = (held.test, held.test_timeout) if held else ((), 0)
@@ -346,12 +393,14 @@ class Source:
         self._libraries = {
             one.scheme: _Repository(one.scheme, one.root, one.paths, (), scheme=one.scheme) for one in installed
         }
+        self._own = [one.full(path) for one in repositories for path in one.paths]
         #: Every path a stage may name: this repository's, then each other's under its name, then each library's.
-        self.paths = [one.full(path) for one in (*repositories, *self._libraries.values()) for path in one.paths]
+        self.paths = [*self._own, *(one.full(path) for one in self._libraries.values() for path in one.paths)]
         self._listed = frozenset(self.paths)
         #: The other repositories that were read, and a line for each one that was not.
         self.names = tuple(self._others)
         self.missing = tuple(missing)
+        self._graph: Graph | None = None
 
     @classmethod
     def of(
@@ -379,10 +428,42 @@ class Source:
         blocks = [tree_text(self._here.paths)]
         for one in self._others.values():
             listed = tree_text([one.full(path) for path in one.paths])
-            blocks.append(f"=== {one.name} ({_counted(len(one.paths), 'file', 'files')})\n{listed}")
+            blocks.append(f"=== {one.name} ({counted(len(one.paths), 'file')})\n{listed}")
         if libraries := self.libraries():
             blocks.append(libraries)
         return "\n".join(blocks)
+
+    def graph(self) -> Graph:
+        """The code graph of this repository's Python files as a reading may show them, scrubbed, a key's file
+        withheld: built once a command for the repository, whichever source asks, and empty past `GRAPH_MAX_BYTES` of
+        Python, where the reading runs as before. A graph that is exactly a commit's is kept in `.codegraph/` too, for
+        every tool (the owner's request)."""
+        if self._graph is None:
+            here, python = self._here, [path for path in self._here.paths if path.endswith(PYTHON)]
+            small = _bytes(here.root, python) <= GRAPH_MAX_BYTES
+            self._graph = shared(str(here.root), python, lambda: self._built(python) if small else empty())
+        return self._graph
+
+    def _built(self, python: list[str]) -> Graph:
+        """The graph of `python`, kept where it is exactly the commit's, as its label says to every reader (agreed with
+        adk-review, amb #736): every Python file the commit holds here, none changed, excluded or withheld. A narrower
+        one, or one of unsaved work, is not kept, and leaves the one kept alone; a write that fails says nothing."""
+        here = self._here
+        try:
+            held = committed(here.root, suffixes=PYTHON)
+        except GitError:  # git cannot say: nothing is kept
+            held = None
+        graph = built(python, here.lines, commit=held[0] if held else "working tree")
+        if held and sorted(held[1]) == [file.path for file in graph.files]:
+            with contextlib.suppress(store.StoreError):
+                store.save(graph, here.root)
+        return graph
+
+    def undefined(self, statements: Sequence[Statement]) -> list[tuple[int, str]]:
+        """Each `Class.member` a statement names that the code may not define, with the statement's number: leads for
+        the review, checked against this repository's files as the graph was built from them (the code review of
+        phase 31: a path under another repository's name was read from that one)."""
+        return undefined(self.graph(), statements, self._here.lines)
 
     def libraries(self) -> str:
         """The installed libraries as a stage is told of them, and how to read one: nothing where none are read."""
@@ -397,16 +478,18 @@ class Source:
         """Why another repository was not read, as `missing` says it."""
         return next((line for line in self.missing if line.startswith(f"{name}: ")), f"{name}: it was not read")
 
-    def work(self, base: str, bases: Mapping[str, str]) -> tuple[str, tuple[str, ...]]:
-        """The diff of the work, from `base` here and from each of `bases` in the repository it names, under its
-        name, as a stage is shown it; and the files left out for holding a private key. `SourceError` for a
-        repository that was not read: the work is never judged on part of it."""
-        parts = [diff(self._here.root, base, exclude=self._here.exclude)]
+    def work(self, base: str, bases: Mapping[str, str]) -> Work:
+        """The work from `base` here and from each of `bases` in the repository it names, under its name.
+        `SourceError` for a repository that was not read: the work is never judged on part of it."""
+        made = [diffs(self._here.root, base, exclude=self._here.exclude)]
         for name, commit in bases.items():
             if (one := self._others.get(name)) is None:
                 raise SourceError(f"{self.why_not(name)}: the work cannot be judged on part of it")
-            parts.append(diff(one.root, commit, exclude=one.exclude, prefix=one.full(""), trust=False))
-        return self.without_keys("".join(parts))
+            made.append(diffs(one.root, commit, exclude=one.exclude, prefix=one.full(""), trust=False))
+        shown, settled = map("".join, zip(*made, strict=True))
+        text, held = self.without_keys(shown)
+        # Of what a model may be shown alone: found by the code review, a key file written again read as drift.
+        return Work(text, held, sha256_of(self.without_keys(settled)[0]))
 
     def tests(self) -> list[tuple[str, Path, tuple[str, ...], int]]:
         """Each other repository's own test command, by its name, in its folder, with its timeout: the command
@@ -444,7 +527,16 @@ class Source:
             named = ", ".join(_named(item, "(nothing)") for item in got.deferred)
             got.parts.append(f"=== not shown, for room. Ask again for what is still needed: {named}")
         shown = "\n".join(got.parts)
-        return Gathered(got.texts, shown, tuple(got.read), tuple(got.left_out), got.reached, tuple(got.deferred))
+        return Gathered(
+            got.texts,
+            shown,
+            tuple(got.read),
+            tuple(got.left_out),
+            got.reached,
+            tuple(got.deferred),
+            tuple(got.looked),
+            got.cut,
+        )
 
     def without_keys(self, diff: str) -> tuple[str, tuple[str, ...]]:
         """A unified diff less the part of each file that holds a private key, and those files' names. A file is
@@ -461,19 +553,24 @@ class Source:
         return "".join(kept), tuple(held)
 
     def within(self, path: str, line: int) -> str:
-        """The line that opens the block `line` of `path` stands in: the nearest line above it, in the file as it
-        stands, scrubbed, that is indented less than it. Nothing at the top level, or where the file is not read.
-        Measured live: a real quote from `_approve` was kept under a note about `propose`, and only the block a line
-        stands in shows that."""
+        """The line that opens the definition `line` of `path` stands in, in the file as it stands, scrubbed: the
+        nearest `def` or `class` above it, each step out to a line indented less; where none is, the nearest such line,
+        the block it stands in. Nothing at the top level, or where the file is not read. Measured live: a real quote
+        from `_approve` was kept under a note about `propose`, and only the block a line stands in shows that; then
+        indentation named the nearest `if`, where a person names the function. By the file's own text alone: the
+        code graph named the outer function for a closure (the code review of phase 29)."""
         lines = self._lines(path) if path in self._listed else ""
         if not isinstance(lines, list) or not 1 <= line <= len(lines):
             return ""
-        indent = _indent(lines[line - 1])
+        indent, block = _indent(lines[line - 1]), ""
         for above in reversed(lines[: line - 1]):
             # A line of brackets alone, a C# or Java `{`, opens no block a person would name.
             if any(char.isalnum() for char in above) and _indent(above) < indent:
-                return above.strip()[:WITHIN_MAX_CHARS]
-        return ""
+                text, indent = above.strip()[:WITHIN_MAX_CHARS], _indent(above)
+                if text.startswith(("def ", "async def ", "class ")):
+                    return text
+                block = block or text
+        return block
 
     def _where(self, path: str) -> tuple[_Repository, str]:
         """The repository a path a stage names is in, and the path within it: an installed library's by its scheme."""
@@ -498,7 +595,20 @@ class Source:
         asked = self._canonical(asked.strip())
         if asked not in self._listed and (ranged := _RANGE.fullmatch(asked)) and ranged["path"] in self._listed:
             return ranged["path"], int(ranged["first"]), int(ranged["last"])
+        if asked not in self._listed and _DEFINED in asked:
+            return self._defined(asked)
         return asked, None, None
+
+    def _defined(self, asked: str) -> tuple[str, int | None, int | None]:
+        """One definition named by its file and name, `src/app.py::Reader.read`, read from its first decorator to its
+        last line: the graph finds the lines, and the text read is the file's own. Where the graph knows no such
+        definition (a file that did not parse, another repository's, a library's), the whole file is read: the graph
+        never refuses a read (the code review of phase 29)."""
+        path = asked.partition(_DEFINED)[0]
+        if path not in self._listed:
+            return asked, None, None
+        found = next((one for one in self.graph().symbols if one.id == asked), None)
+        return (path, found.first, found.last) if found else (path, None, None)
 
     def _file(self, asked: str, got: _Round) -> None:
         path, first, last = self._asked(asked)
@@ -511,9 +621,10 @@ class Source:
             return
         total = len(lines)
         first = min(max(first or 1, 1), max(total, 1))
+        end = min(last or total, total)
         kept: list[str] = []
         size = 0
-        for line in lines[first - 1 : min(last or total, total)]:
+        for line in lines[first - 1 : end]:
             if kept and size + len(line) + 1 > FILE_MAX_CHARS:
                 break
             kept.append(line)
@@ -527,6 +638,8 @@ class Source:
             return
         got.read.append(f"{path} ({said})")
         got.reached[path] = (first, upto, total)
+        if asked.strip() != path and upto < end:  # a path alone reads on by `reached`
+            got.cut[asked.strip()] = f"{path}:{upto + 1}-{end}"
         got.holds(path, first, text)
 
     def _canonical(self, asked: str) -> str:
@@ -540,16 +653,21 @@ class Source:
     def _folder(self, asked: str, got: _Round) -> None:
         folder = self._canonical(asked.strip()).strip("/")
         whole = folder in ("", ".")
-        under = self.paths if whole else [path for path in self.paths if path.startswith(f"{folder}/")]
+        # The repository's own files alone where it is listed whole: found by an outside audit, `.` listed the
+        # installed libraries' too. A library is listed by its own name.
+        under = self._own if whole else [path for path in self.paths if path.startswith(f"{folder}/")]
         if not under:
             got.left_out.append(f"{_named(asked, '(no folder)')}/: git lists nothing under it")
             return
         listed = under[:FOLDER_MAX_PATHS]
-        note = _counted(len(under), "file", "files")
+        note = counted(len(under), "file")
         note += f", the first {len(listed)} listed" if len(listed) < len(under) else ""
-        if not got.shows("\n".join([f"=== {'.' if whole else folder}/ ({note})", *listed])):
+        label = f"{'.' if whole else folder}/ ({note})"
+        if not got.shows("\n".join([f"=== {label}", *listed])):
             got.left_out.append(f"{folder or '.'}/: past what a round reads")
             got.deferred.append(asked)
+            return
+        got.looked.append(label)
 
     def _search(self, asked: str, got: _Round) -> None:
         term = asked.strip()
@@ -569,12 +687,14 @@ class Source:
                 break
         if not searched:  # a search git refused everywhere is said among what was left out, and shows nothing
             return
-        note = _counted(len(rows), "line", "lines")
+        note = counted(len(rows), "line")
         note = f"more than {SEARCH_MAX_LINES} lines, the first {SEARCH_MAX_LINES} shown" if more else note
         shown = [f"{path}:{number}:{text}" for path, number, text in rows]
-        if not got.shows("\n".join([f"=== search: {term} ({note})", *shown])):
+        label = f"search: {term} ({note})"
+        if not got.shows("\n".join([f"=== {label}", *shown])):
             got.left_out.append(f"search for {term}: past what a round reads")
             got.deferred.append(asked)
             return
+        got.looked.append(label)
         for path, number, text in rows:
             got.holds(path, number, text)

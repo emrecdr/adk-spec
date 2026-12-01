@@ -72,15 +72,21 @@ def test_a_refusal_from_copilot_is_said_in_its_own_words(monkeypatch, tmp_path, 
     assert said in err and "Traceback" not in err
 
 
-def test_the_gemini_list_names_each_model(monkeypatch) -> None:
+def test_the_gemini_list_names_each_model_and_gives_up_as_copilots_does(monkeypatch) -> None:
+    """An outside audit of 1805963: Google's list was asked with no timeout, so a stalled network held `models` until a
+    person stopped it; Copilot's gives up after 30 seconds."""
+    given = []
+
     class Client:
-        def __init__(self, **_kwargs) -> None:
+        def __init__(self, **kwargs) -> None:
+            given.append(kwargs)
             listed = [SimpleNamespace(name="models/gemini-x", display_name="X")]
             self.models = SimpleNamespace(list=lambda: listed)
 
     monkeypatch.setattr("google.genai.Client", Client)
     monkeypatch.setenv("SPEC_PROVIDER", "gemini")
     assert list_models() == [{"id": "gemini-x", "display_name": "X"}] and shown(list_models()) == ["gemini-x"]
+    assert given[0]["http_options"].timeout == 30_000, "in milliseconds"
 
 
 def test_a_key_the_provider_will_not_issue_is_a_sentence(monkeypatch, tmp_path, capsys) -> None:

@@ -16,11 +16,19 @@ from .ids import REQ_ID, capability_of, slug_problem
 from .model import Brief, Change, Delta, Finding, Requirement, Severity, Spec, TaskGroup
 from .spec_md import fingerprint
 
+#: The code of a file whose text was not read, one that would not open or is no UTF-8: no command writes over it.
+#: Found by the code review: a task list not read was taken for one with no box ticked, and drafted again.
+UNREAD = "file.unreadable"
+
 #: Every rule's severity. The owner's to set: which faults stop work, and which only show.
 SEVERITY: dict[str, Severity] = {
     "syntax": "ERROR",
     "constitution.long": "WARNING",
     "spec.folder-mismatch": "ERROR",
+    # Notes, never a failure: a requirement none of whose kept evidence is in the code, and an evidence line that
+    # does not read. Raised once real use measures how often a refactor sets the first off (the owner, 2026-11-24).
+    "spec.evidence-gone": "INFO",
+    "spec.evidence-unreadable": "INFO",
     "spec.folder-bad-name": "ERROR",
     "spec.id-capability": "ERROR",
     "spec.id-duplicate": "ERROR",
@@ -51,10 +59,17 @@ SEVERITY: dict[str, Severity] = {
     "brief.markers-over-budget": "ERROR",
     "brief.marker-malformed": "ERROR",
     "brief.marker-unresolved": "WARNING",
+    "change.unreadable": "ERROR",
+    UNREAD: "ERROR",
     "change.missing-brief": "ERROR",
     "change.no-deltas": "ERROR",
     "change.missing-tasks": "WARNING",
     "change.missing-design": "WARNING",
+    # A merge gate's, made by `validate` alone and never among a change's own findings, which `approve` weighs: an
+    # approval its files no longer match, work changed since it was verified, and work that could not be compared.
+    "change.approval-void": "WARNING",
+    "change.work-drifted": "WARNING",
+    "change.drift-unknown": "INFO",
     "check.requirement-no-task": "ERROR",
     "check.task-unknown-requirement": "ERROR",
 }
@@ -134,7 +149,7 @@ def validate_spec(spec: Spec) -> list[Finding]:
     return found
 
 
-def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str]) -> list[Finding]:
+def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str], change: str = "<id>") -> list[Finding]:
     """What a delta shows against the living spec it changes, `None` where the change creates the capability, and
     against the fingerprints recorded when it was based."""
     found = []
@@ -167,7 +182,7 @@ def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str]) 
         if req.id in taken
     ]
     for target in targets:
-        found += _of_target(target.id, held, bases, delta.capability)
+        found += _of_target(target.id, held, bases, delta.capability, change)
     found += [
         finding(
             "delta.drops-scenario",
@@ -214,7 +229,7 @@ def _of_purpose(delta: Delta, living: Spec | None) -> list[Finding]:
 
 
 def _of_target(
-    req_id: str, held: Mapping[str, Requirement], bases: Mapping[str, str], capability: str
+    req_id: str, held: Mapping[str, Requirement], bases: Mapping[str, str], capability: str, change: str
 ) -> list[Finding]:
     """What a modified or removed ID shows: it must be in the living spec, and unchanged there since it was based."""
     if req_id not in held:
@@ -229,7 +244,8 @@ def _of_target(
         return [
             finding(
                 "delta.base-missing",
-                f"No base is recorded for {req_id}: `adk-spec approve` records what the delta was written against.",
+                f"No base is recorded for {req_id}: `adk-spec approve {change}` records what the delta was written "
+                "against.",
             )
         ]
     if bases[req_id] != fingerprint(held[req_id]):
@@ -237,7 +253,7 @@ def _of_target(
             finding(
                 "delta.base-stale",
                 f"{req_id} changed in the living spec after this delta was based on it. Read the current "
-                "requirement, update the delta, then run `adk-spec rebase`.",
+                f"requirement, update the delta, then run `adk-spec rebase {change}`.",
             )
         ]
     return []
@@ -268,9 +284,10 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
     return found
 
 
-def validate_brief(brief: Brief, raw: str) -> list[Finding]:
-    """What a brief shows. `raw` is its text, where the clarification markers are counted."""
-    needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": brief.capabilities}
+def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[Finding]:
+    """What a brief shows. `raw` is its text, where the clarification markers are counted. A change that says it
+    changes no spec (`skip_specs`) names no capability (an outside audit of 1805963)."""
+    needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": skip_specs or brief.capabilities}
     found = [
         finding("brief.section-empty", f"The brief's `{name}` section is empty. Fill it in.")
         for name, held in needed.items()
@@ -316,19 +333,22 @@ def validate_change(change: Change, living: Mapping[str, Spec]) -> list[Finding]
     if change.brief is None:
         about("brief.md", [finding("change.missing-brief", "The change has no brief.md. Write its brief first.")])
     else:
-        about("brief.md", validate_brief(change.brief, change.brief_raw or ""))
+        about("brief.md", validate_brief(change.brief, change.brief_raw or "", skip_specs=change.state.skip_specs))
     if not change.deltas and not change.state.skip_specs:
         no_delta = "The change holds no delta. Add specs/<capability>/spec.md, or set skip_specs where no spec changes."
         about("specs", [finding("change.no-deltas", no_delta)])
     for capability, delta in sorted(change.deltas.items()):
-        about(f"specs/{capability}/spec.md", validate_delta(delta, living.get(capability), change.state.bases))
+        found_in = validate_delta(delta, living.get(capability), change.state.bases, change.state.id)
+        about(f"specs/{capability}/spec.md", found_in)
+    # `plan` drafts for a draft alone: found by the code review, an approved change was sent to a `plan` that refused.
+    plan = f"`adk-spec plan {change.state.id}` drafts" if change.state.status == "draft" else ""
     groups = change.tasks or ()
     if not any(group.tasks for group in groups):
-        no_tasks = "The change has no task. Plan its tasks in tasks.md before approval."
+        no_tasks = f"The change has no task: {f'{plan} them' if plan else 'write them in tasks.md'}."
         about("tasks.md", [finding("change.missing-tasks", no_tasks)])
     else:
         about("tasks.md", validate_tasks(groups))
     if change.state.needs_design and change.design is None:
-        owed = "The change owes a design and has none. `adk-spec plan` drafts it."
+        owed = f"The change owes a design and has none: {f'{plan} it' if plan else 'write design.md'}."
         about("design.md", [finding("change.missing-design", owed)])
     return found

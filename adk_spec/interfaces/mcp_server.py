@@ -22,16 +22,22 @@ import argparse
 import os
 import signal
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Annotated
 
 import anyio
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from ..domain.model import Tier
-from ..workspace.process import Started, TimedOut, started, stop, tie_children, waited
+from ..workspace.process import TOOL_CALL, Started, TimedOut, started, stop, tie_children, waited
+from .cli import EXIT_ENGINE, EXIT_FINDINGS, EXIT_USAGE
 
+#: A tool's parameter that names a change.
+_Change = Annotated[str, Field(description="The change")]
 #: How long a tool waits for its command: a `propose` that reads the code takes minutes. A client may give up sooner.
 TOOL_TIMEOUT_S = 3600.0
 #: The commands running now. Each runs in a session of its own, which hears no signal sent to the server: where the
@@ -47,12 +53,31 @@ adk-spec drafts and checks spec-driven changes in the repository this server was
 models. propose drafts a change from a request, or, given the id of an open change, revises it; it asks no question:
 points the brief leaves open come back in its output, so ask the person, then revise with propose and the change's
 id. plan drafts a change's tasks again; check checks its files; verify judges the work against each requirement;
-status lists the open changes and what comes next; validate checks the files' structure. A change that spans other
-repositories is started by the person in a terminal, with `adk-spec propose --with`; the tools then keep them.
+status lists the open changes and what comes next; validate checks the files' structure. propose, plan, check and
+verify call a model and take minutes, propose the most: call each once per request, never to poll. A strict change's
+plan waits for the person to read its brief and specs: call plan for it once they say so. A change that
+spans other repositories is started by the person in a terminal, with `adk-spec propose --with`; the tools then keep
+them.
 
-Approving and archiving are the person's decisions: when a change is ready, tell them to run `adk-spec approve <id>`
-in a terminal, and once it is verified `adk-spec archive <id>`. Never approve, archive or set a finding aside for
-them."""
+A change lives in `.spec/changes/<id>/`. A request to build or fix something is planned first: once propose ends,
+edit no project code until status shows it approved. Create no file in `.spec/` by hand: propose writes a change,
+and where the repository has no `.spec/`, ask the person to run `adk-spec init` in a terminal. Approving and
+archiving are the person's decisions: when a change is ready, tell them to run `adk-spec approve <id>` in a
+terminal, and once it is verified `adk-spec archive <id>`. Never approve, archive or set a finding aside for them.
+Once it is approved, implement it: read brief.md, the specs, context.md and design.md in its folder, then work
+through tasks.md in order, test first, and tick each task's box, `- [x]`, when it is done. Ticking a box keeps the
+approval; any other edit of the change's files voids the approval. Then call status and do the step it names: verify,
+where the change owes a verification. Put .spec/changes/<id>/reports/summary.md, which verify writes, in the pull
+request."""
+
+
+#: What each way a command ends says to an assistant. Found by the fourth audit: exit 1, findings or a refusal, is
+#: the command's answer, and was read as a failure and asked again.
+_ENDINGS = {  # by the command's own codes (the audit of 25 November, A6: written twice, as literals here)
+    EXIT_FINDINGS: ", which is an answer: act on what it says before calling it again",
+    EXIT_USAGE: ": refused, by a setting, by git, or for no model set up: put that right before calling again",
+    EXIT_ENGINE: ": the model or its provider failed, or a file could not be read or written",
+}
 
 
 def command(root: Path, *args: str) -> list[str]:
@@ -61,12 +86,22 @@ def command(root: Path, *args: str) -> list[str]:
     return [sys.executable, "-P", "-m", "adk_spec", "--root", str(root), *args]
 
 
+def child_environment(argv: Sequence[str]) -> dict[str, str]:
+    """The environment a command runs in: this server's, unbuffered, marked as a tool's call (`TOOL_CALL`: `verify` then
+    runs only a committed test command), and for `validate` without a CI run's variables. Found by the code review:
+    inside Copilot's cloud agent, which runs on GitHub Actions, `validate` annotated its tool result and wrote the
+    job's summary at each call; another command, `verify`'s run of the tests, keeps them."""
+    ci = ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY") if argv and argv[0] == "validate" else ()
+    held = {name: value for name, value in os.environ.items() if name not in ci}
+    return {**held, "PYTHONUNBUFFERED": "1", TOOL_CALL: "1"}
+
+
 async def ran(root: Path, argv: list[str]) -> str:
     """What the command printed, standard out and standard error together, in the order written. A command that
     fails, or does not finish, raises `ToolError`, which the assistant reads as a failed call with all it said. A call
     the assistant cancels stops the command's whole tree: it would otherwise run on, and spend, for an hour."""
     try:  # unbuffered: what it printed is kept to a stop at the time limit, and in order with what it warned
-        process = started(command(root, *argv), env={**os.environ, "PYTHONUNBUFFERED": "1"}, cwd=root, merged=True)
+        process = started(command(root, *argv), env=child_environment(argv), cwd=root, merged=True)
     except OSError as exc:  # on Windows, a request past the command line's 32,767 characters, say
         raise ToolError(f"adk-spec could not be started: {exc}") from exc
     RUNNING.add(process)
@@ -77,12 +112,15 @@ async def ran(root: Path, argv: list[str]) -> str:
             _said(exc.output, f"adk-spec did not finish within {TOOL_TIMEOUT_S:g} s, and was stopped")
         ) from None
     except BaseException:  # the call cancelled: nothing waits for the answer any longer
-        stop(process)
+        with anyio.CancelScope(shield=True):  # asked to stop, a command is given time, which blocks no other call
+            await anyio.to_thread.run_sync(stop, process)
         raise
     finally:
         RUNNING.discard(process)
     if done.returncode != 0:
-        raise ToolError(_said(done.stdout, f"adk-spec ended with exit {done.returncode}"))
+        raise ToolError(
+            _said(done.stdout, f"adk-spec ended with exit {done.returncode}{_ENDINGS.get(done.returncode, '')}")
+        )
     return _said(done.stdout, "") or "(adk-spec finished, and printed nothing)"
 
 
@@ -101,8 +139,7 @@ def stop_on_signals() -> None:
 
 
 def _stopped_by(signum: int, _frame: object) -> None:
-    for process in list(RUNNING):
-        stop(process)
+    stop(*RUNNING)
     os._exit(128 + signum)  # at once, as the signal's own action: a thread reading the protocol would hold an exit
 
 
@@ -118,36 +155,63 @@ def build_server(root: Path) -> MCPServer:
         description="Draft a change from a request, or revise the open change `id` names. Asks nothing.",
         annotations=WRITES,
     )
-    async def propose(request: str, id: str | None = None, tier: Tier | None = None, no_explore: bool = False) -> str:
+    async def propose(
+        request: Annotated[str, Field(description="What is wanted, in a sentence or a paragraph")],
+        id: Annotated[
+            str | None, Field(description="An open change to revise by the request, or a new one's name")
+        ] = None,
+        tier: Annotated[
+            Tier | None, Field(description="How much ceremony; left out, a model sizes the request")
+        ] = None,
+        no_explore: Annotated[
+            bool, Field(description="Read none of the repository's code: cheaper, less grounded")
+        ] = False,
+    ) -> str:
         named = [*_flag(bool(id), f"--id={id}"), *_flag(bool(tier), f"--tier={tier}")]
         return await ran(root, ["propose", "--no-input", *named, *_flag(no_explore, "--no-explore"), "--", request])
 
     @server.tool(description="Draft a change's tasks again, and its design where one is owed.", annotations=WRITES)
-    async def plan(id: str, replace: bool = False, no_explore: bool = False) -> str:
+    async def plan(
+        id: _Change,
+        replace: Annotated[
+            bool, Field(description="Draft anew although a task is ticked, or a design was edited")
+        ] = False,
+        no_explore: Annotated[bool, Field(description="Read none of the repository's code for the plan")] = False,
+    ) -> str:
         return await ran(root, ["plan", *_flag(replace, "--replace"), *_flag(no_explore, "--no-explore"), "--", id])
 
     @server.tool(
         description="Check a change's files against each other and against the repository's rules.",
         annotations=REPORTS,
     )
-    async def check(id: str, no_model: bool = False) -> str:
+    async def check(
+        id: _Change,
+        no_model: Annotated[bool, Field(description="Run the checks code makes, and call no model")] = False,
+    ) -> str:
         return await ran(root, ["check", *_flag(no_model, "--no-model"), "--", id])
 
     @server.tool(
         description="Run the project's tests and judge the work against each requirement of a change.",
         annotations=WRITES,
     )
-    async def verify(id: str, bases: list[str] | None = None) -> str:
-        return await ran(root, ["verify", *(f"--base={base}" for base in bases or ()), "--", id])
+    async def verify(id: _Change) -> str:
+        # From the approval's base, always: found by the audit of 25 November, the tool's `bases` let the work being
+        # judged choose where its diff starts. A person passes `--base` in a terminal.
+        return await ran(root, ["verify", "--", id])
 
     @server.tool(description="List each open change and what comes next with it.", annotations=READS)
-    async def status(include_archived: bool = False) -> str:
+    async def status(
+        include_archived: Annotated[bool, Field(description="List archived changes too")] = False,
+    ) -> str:
         return await ran(root, ["status", *_flag(include_archived, "--all")])
 
     @server.tool(
         description="Check the structure of the living specs and of the open changes, or of one.", annotations=READS
     )
-    async def validate(id: str | None = None, strict: bool = False) -> str:
+    async def validate(
+        id: Annotated[str | None, Field(description="One change to check, in place of every open one")] = None,
+        strict: Annotated[bool, Field(description="Fail on a warning too")] = False,
+    ) -> str:
         return await ran(root, ["validate", *_flag(strict, "--strict"), *_flag(bool(id), "--", id or "")])
 
     return server
@@ -165,5 +229,4 @@ def main(argv: list[str] | None = None) -> None:
     try:
         build_server(Path(args.root).resolve()).run("stdio")
     finally:  # the editor closed the protocol's stream: what still runs is stopped
-        for process in list(RUNNING):
-            stop(process)
+        stop(*RUNNING)

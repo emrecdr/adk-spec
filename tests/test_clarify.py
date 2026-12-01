@@ -6,9 +6,20 @@ No model is asked to word a question: the brief's own stage names each open poin
 from __future__ import annotations
 
 import io
+import sys
 
 import pytest
-from conftest import BRIEF_WITH_A_MARKER, CANNED_BRIEF, CANNED_TRIAGE, OPEN_POINT, between, on_the_fake, run, seeded
+from conftest import (
+    BRIEF_WITH_A_MARKER,
+    CANNED_BRIEF,
+    CANNED_TRIAGE,
+    OPEN_POINT,
+    between,
+    on_the_fake,
+    repository,
+    run,
+    seeded,
+)
 
 from adk_spec.domain.brief_md import markers
 from adk_spec.workspace.files import read_text, write_text
@@ -52,8 +63,10 @@ def test_an_open_point_becomes_a_question_with_no_model_asked_to_word_it(
     assert markers(brief_md(tmp_path, "asked")) == []
     out = capsys.readouterr().out
     assert f"1. {ASKED}" in out and "suggested: Evergreen browsers only" in out
-    assert "The brief leaves 1 point open." in out
-    assert "triage 120 in 1 call, brief 240 in 2 calls, deltas 120 in 1 call, tasks 120 in 1 call: 600 total" in out
+    # The audit of 25 November (U6): said plainly, with no prompt where no terminal is typed at.
+    assert "1 point is open. Type an answer and press Enter; = takes the suggestion, and yes one that says yes" in out
+    assert "answer> " not in out
+    assert "tokens    600 in 5 calls\n" in out
     assert len(fake_provider.requests) == 5, "triage, two briefs, the deltas and the tasks: no call words a question"
 
 
@@ -104,7 +117,7 @@ def test_no_input_asks_nothing_and_the_lean_tier_asks_nothing(tmp_path, capsys, 
     fake_provider.answers_when(BRIEF, BRIEF_WITH_A_MARKER)
     assert proposed(tmp_path, "--tier", "standard", "--no-input", "--id", "quiet") == 0
     assert proposed(tmp_path, "--tier", "lean", "--id", "lean-one") == 0
-    assert "A line answers" not in capsys.readouterr().out
+    assert "Type an answer and press Enter" not in capsys.readouterr().out
     assert len(fake_provider.requests) == 4, "a brief and the deltas, twice: no plan is drafted on a point left open"
     for change in ("quiet", "lean-one"):
         assert len(markers(brief_md(tmp_path, change))) == 1, "the point stands in the file, for a person to settle"
@@ -264,8 +277,9 @@ def test_a_spent_ceiling_asks_the_person_nothing(tmp_path, monkeypatch, capsys, 
     monkeypatch.setattr("sys.stdin", io.StringIO("Chrome and Firefox\n"))
     assert proposed(tmp_path, "--tier", "standard", "--id", "spent") == 3
     told = capsys.readouterr()
-    assert ASKED not in told.out and "A line answers" not in told.out
+    assert ASKED not in told.out and "Type an answer and press Enter" not in told.out
     assert "token ceiling of 100 is spent" in told.err and "open points were not put to you" in told.err
+    assert "raise [limits] max_tokens in .spec/config.toml" in told.err, "found by the fourth audit: no fix was named"
     assert len(fake_provider.requests) == 1 and not (tmp_path / ".spec/changes/spent").exists()
 
 
@@ -309,8 +323,77 @@ def test_propose_drafts_no_plan_while_a_point_is_left_open(tmp_path, capsys, fak
     out = capsys.readouterr().out
     assert not (tmp_path / ".spec/changes/open/tasks.md").exists() and len(fake_provider.requests) == 2
     assert "plan      waits: the brief leaves 1 point open" in out
-    assert "next      settle the open point in brief.md" in out
+    # Found by the third audit: the editor's tools promised the open points in the output, and gave their count.
+    assert f"open      {ASKED}\n          suggested: Evergreen browsers only" in out
     brief = tmp_path / ".spec/changes/open/brief.md"
     write_text(brief, read_text(brief).replace(f"[NEEDS CLARIFICATION: {ASKED}]", "Evergreen browsers only."))
     assert run(tmp_path, "status") == 0 and "run `adk-spec plan open`" in capsys.readouterr().out
     assert run(tmp_path, "plan", "open") == 0 and (tmp_path / ".spec/changes/open/tasks.md").is_file()
+
+
+def test_the_persons_answers_are_kept_in_context_md_and_scrubbed(tmp_path, monkeypatch, fake_provider) -> None:
+    """Phase 18: the answers lived only in the run, and the stages after the brief read the brief's words alone; the
+    file is committed, so a secret typed in an answer is not written."""
+    seeded(tmp_path)
+    repository(tmp_path)
+    key = "AKIA" + "IOSFODNN7EXAMPLE"
+    fake_provider.answers_each_time(BRIEF, iter([BRIEF_WITH_A_MARKER, CANNED_BRIEF]))
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"Chrome and Firefox, key {key}\n"))
+    assert proposed(tmp_path, "--tier", "standard", "--id", "kept") == 0
+    context = read_text(tmp_path / ".spec/changes/kept/context.md")
+    assert f"## The person's answers\n\n- {ASKED} -> Chrome and Firefox, key [REDACTED" in context
+    assert key not in context and context.index("## The person's answers") < context.index("## What was read")
+
+
+class Typed(io.StringIO):
+    """Input a person types at a terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
+
+def test_a_person_typing_at_a_terminal_is_shown_where_to_answer(tmp_path, monkeypatch, capsys, fake_provider) -> None:
+    """The audit of 25 November (U6): the question round showed no mark of where to type."""
+
+    seeded(tmp_path)
+    fake_provider.answers_when(TRIAGE, STANDARD)
+    fake_provider.answers_each_time(BRIEF, iter([BRIEF_WITH_A_MARKER, CANNED_BRIEF]))
+    monkeypatch.setattr("sys.stdin", Typed("Chrome and Firefox\n"))
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert proposed(tmp_path, "--id", "typed") == 0
+    assert "answer> " in capsys.readouterr().out
+
+
+def test_an_answer_typed_at_a_terminal_is_read_with_its_line_editable(monkeypatch) -> None:
+    """An outside audit of 1805963: read as a raw line, an arrow key printed `^[[D` at `answer> ` on macOS and Linux.
+    `input` edits the line where `readline` is there; the end of the input is an empty answer, as before."""
+    from adk_spec.interfaces import cli
+
+    prompts = []
+
+    def typed(prompt: str) -> str:
+        prompts.append(prompt)
+        return "Chrome"
+
+    monkeypatch.setattr("sys.stdin", Typed(""))
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", typed)
+    assert cli._line() == "Chrome\n" and prompts == ["answer> "]
+
+    def ended(_prompt: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", ended)
+    assert cli._line() == ""
+
+
+def test_no_prompt_is_written_where_the_output_goes_to_a_pipe(tmp_path, monkeypatch, capsys, fake_provider) -> None:
+    """Found by the code review of phase 22: typed at a terminal, piped to `tee`, the prompt glued itself to the next
+    line a script reads."""
+
+    seeded(tmp_path)
+    fake_provider.answers_when(TRIAGE, STANDARD)
+    fake_provider.answers_each_time(BRIEF, iter([BRIEF_WITH_A_MARKER, CANNED_BRIEF]))
+    monkeypatch.setattr("sys.stdin", Typed("Chrome and Firefox\n"))
+    assert proposed(tmp_path, "--id", "piped") == 0
+    assert "answer> " not in capsys.readouterr().out

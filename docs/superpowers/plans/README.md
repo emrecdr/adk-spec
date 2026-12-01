@@ -42,10 +42,56 @@ How it is applied in every phase below:
 | 13 | The `strict` tier | `2026-11-22-adk-spec-strict-tier.md` | A design always owed; `propose` stops after the brief and specs for a person to read, and `plan` goes on; two different names approve; a warning blocks, with no override. What each tier demands is one table in the domain. | Built, cleaned up, reviewed and merged. Measured live: the stop, a design, two names |
 | 15 | Research during planning | `2026-11-23-adk-spec-research-during-planning.md` | `propose` reads the code, and the project's installed libraries offline, before the brief; the brief asks only what the code cannot answer, in order of what depends on what, and "yes" takes a suggestion; rules from the skills the owner pointed to in the brief, specs, tasks and check. | Built, cleaned up, reviewed and merged; measured live, a fault the first run found fixed |
 | 14 | Inside a coding assistant | `2026-11-22-adk-spec-mcp-server.md` | `adk-spec-mcp` serves six commands as MCP tools to a coding assistant (`propose`, revising too, `plan`, `check`, `verify`, `status`, `validate`), each run as the terminal runs it; approving and archiving stay the person's. | Built, cleaned up, reviewed and merged. Its live proof, in VS Code and in Claude Code, waits for the owner |
+| 16 | Evidence and review | `2026-11-24-adk-spec-evidence-and-review.md` | The approver's view of each requirement a change touches, and who else is changing it; unmet verdicts written as the next work; `verify`'s evidence kept beside each living spec, a requirement whose code is gone noted as suspect; `validate` as a merge gate with GitHub annotations; a pull request's summary and a changelog. No model call, command, flag or `change.json` field. | Built test first; five cleanup and code reviews, and a closing one; merged |
+| 17 | Freshness and proof notes | `2026-11-25-adk-spec-freshness-and-proof-notes.md` | From an outside discovery report, each option checked by four verifiers: the profile's quotes checked against the code (`status`, `propose`); a drafted `[P]` held to its rule. A `verify` note on proofs the work removed was built and taken out after three reviews. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
+| 18 | Context kept and said | `2026-11-25-context-kept-and-said-design.md` | From the owner's question whether context is lost between the layers: the person's answers kept in `context.md`; the reading's cuts said (statements and unknowns past their budgets, the searches and listings made); unknowns and what was left out above the statements; a folded tree naming the top files; a cut test output marked. The exact scrubbed-quote check (a quote is looked for as it was shown) replaced phase 17's guess by shape. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
+| 19 | Secrets and links | `2026-11-26-adk-spec-secrets-and-links.md` | From the audit of 25 November, its P0, each checked again in the code: credential lines with a comment, a compose list mark, `set` or a command's option scrubbed, with `-e`, `--env` and `--build-arg`, bare or in quotes; a key held in a string withheld; a link under `.spec/` refused when the workspace is opened, Emacs' lock passed over. Left out: `.netrc` lines, Docker's `auth`, a connection string's password with no digit, a Dockerfile's legacy `ENV NAME value`; the walk costs 172 ms over 2,000 archived changes. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
+| 20 | Stopping and the verify tool | `2026-11-26-adk-spec-stopping-and-tool-verify.md` | From the audit of 25 November, its H1 and S4: SIGTERM and SIGHUP heard as Ctrl-C, and a command asked with SIGTERM before it is stopped whole, so a cancelled tool call, a closed terminal or a `kill` stops the tests it started; the MCP `verify` tool runs only a test command committed as it stands, and takes no `bases`. Windows unchanged (the job object waits). No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
+| 21 | A typed seam and a loud fake | `2026-11-26-typed-seam-and-loud-fake-design.md` | From the audit of 25 November, its A1 and A2, with no change of behaviour: the CLI's seam with the engine typed under `TYPE_CHECKING` (the checker then found four ledgers that may be none); a rule of the tests' fake model that no request matched fails its test, `answers_if_asked` for a default. The 71 copied stage openings in the tests are left: a reworded one now fails loudly. | Built test first; merged after its cleanup and code review |
+| 22 | Plainer output | `2026-11-26-plainer-output-design.md` | From the audit of 25 November, its U1-U8: progress in plain words with the time; one figure for what was spent; `verify` saying its outcome and naming each requirement, `remaining.md` too; the other repositories said before the reading, once; each command's help saying what it does and whether it calls a model; the question round said plainly, with a prompt at a terminal; `init` saying no test command is set; the README's samples as printed. No command or flag. | Built test first; merged after its cleanup and code review |
+| 23 | The skill's routes and its refresh | `2026-11-26-skill-routes-and-refresh-design.md` | From the audit of 25 November, its C1-C3 and U12: the skill says what to run for what a person asks and stops at their decisions; it names where `reports/summary.md` is, as the MCP instructions do, and leaves remaining.md to the step `status` and `verify` print; `init --refresh` replaces a skill whose text adk-spec shipped, known by its hash, and keeps an edited one. C2 changed by validation: no second copy in `.agents/skills/`, which Copilot would list twice; the README says how to copy it for Antigravity. | Built test first; merged after its cleanup and code review |
+| 24 | Small hardening | `2026-11-27-small-hardening-design.md` | From the audit of 25 November, its P2, triaged: the README's CI example pinned and read-only (S7); `login` loads LiteLLM in production mode (S8); a job-summary cell holds no Markdown of its own (S9); untracked files past what a diff is read for refused by their size (H2); an evidence check reads each file once, and none past the reading's cap (H3). Left, with reasons: H4, H5, S6, A3, A7. | Built test first; merged after its cleanup and code review |
+| 25 | Evidence and test isolation | `2026-11-27-evidence-and-test-isolation-design.md` | From an outside audit of 171f1c4, checked item by item: evidence looked for only in files git tracks, through no link, with each repository's own exclusions, in scrubbed text (a probe had read `.git/config` and `.env` through it); a tool call's test run holds no provider key; a provider's error text scrubbed; no package folder read through a link; the SIGHUP test under a runner that ignores it; two help texts. Not real: its signal race. Its code review: tracked files alone (a pull request writes its own `.gitignore`), a value on the line after its name hidden in a diff too, a provider's error answer scrubbed. | Built test first; merged after its cleanup and code review |
+| 26 | Plain lines | `2026-11-27-plain-lines-design.md` | From the audit of 25 November (U9, U10, U13, C6) and the outside audit (H7): one read line with the approver's view; one label column for `approved`, `archived` and `made`, a `next` line after `new` and `archive`, notes in `validate`'s count; tasks ticked in `status`; a brief to fill from `new`; a suspect requirement names `propose`; the living specs' cap checked before the reading. Left: bare commands (U11), a `tasks.md` skeleton. | Built test first; reviewed once with phase 27; merged after its cleanup and code review |
+| 27 | Small refactors | `2026-11-27-small-refactors-design.md` | From the audit of 25 November (A4, A5, A6, A8): `counted` and `first_of` for 20 hand-written counts and lists; `layout`'s file names end in `_FILE` and the constitution's stage key is `RULES_TEXT`, so no alias is left; the MCP server's endings keyed by `EXIT_*`; two tests no longer wait out `DRAIN_S`. | Built test first; reviewed once with phase 26; merged after its cleanup and code review |
+| 28 | MCP setup written by init | `2026-11-27-mcp-setup-design.md` | The owner's ask, over a terminal UI: `init` adds `adk-spec-mcp` to the repository-root `.mcp.json`, which VS Code's Copilot and Claude Code read, the same on every machine; other servers and a person's own entry kept; no second entry beside a `.vscode/mcp.json` that starts it; the install named where it is not on PATH. | Built test first; reviewed once with phases 26 and 27; merged after its cleanup and code review |
+| 29 | The code graph beside the reading | `2026-11-27-code-graph-design.md` | The owner's: codegraph, a library of its own shared with adk-review, pinned by commit; a second opinion, never the source of truth. The scout sees files ranked for the request (rare words, a PageRank near them) beside the tree, `init` the most imported; a stage reads one definition by `path::Name`; `within` names the enclosing definition where the file agrees; the review is given files ranked first that no round read and names no code defines; the tasks stage what imports and tests the files found. Decided with adk-review's session. | Built test first; reviewed once; merged after its cleanup and code review |
+| 30 | The graph kept for every tool | `2026-11-27-code-graph-design.md` | The owner's: whichever tool builds it, the graph is kept in `.codegraph/` under the project, so each uses the same one. adk-spec keeps a graph there only where it is exactly its commit's (no Python file changed, untracked, assume-unchanged, excluded or withheld), as its label promises every reader, and leaves the kept one alone otherwise; it does not read it back, as building costs about a second and another tool's graph keeps other rules. codegraph v0.2 holds the store, an ambiguous import's candidates, a strict reader, adk-review's ancestor rule and `load(commit=)`. Decided with adk-review's session. Also: two git tests read on Windows as elsewhere. | Built test first; reviewed once; merged after its cleanup and code review |
+| 31 | An outside audit checked | `2026-12-01-outside-audit-1805963-design.md` | From an outside audit of `1805963`, its 30 items each checked in the code by four verifiers: a member is a lead only where the code may truly not define it (8 of 11 real ones were named); a definition or a range cut at the cap is read on; a text is scrubbed before it is cut; codegraph pinned by commit in the dependency itself (PyPI's `codegraph` is another author's); the skill and the server say no code is written before approval and no `.spec/` file is created by hand; `init` finds the installed tool behind `uv run`'s own; nothing verified with nothing judged and no test run, and the next step names the way out; no blank path in `remaining.md`; Gemini's model list given up after 30 s; the answer prompt edits its line; the usage guide brought up to date. Left, refuted or decided before, with reasons, in the design. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
+| 32 | The Windows job object | `2026-12-01-windows-job-object-design.md` | The roadmap's owner item, built on the branch `windows-job` on 23 November and tested once CI ran on Windows: on Windows, what an adk-spec process starts ends with it, killed or not, by a job object (`process.tie_children`, called first by the command and the MCP server), so what a passing test run left running ends with `verify`, and a killed server's command ends with it; a program that asks to leave the job may. Elsewhere nothing changes. No model call, command, flag or `change.json` field. | Built test first; tested on CI's Windows job; merged after its cleanup and code review |
 
 ## The plan being followed now
 
-None: phases 1 to 14 are done, phase 10's rule since removed. What is left is the owner's, below.
+Phase 19, secrets and links (`2026-11-26-secrets-and-links-design.md`): the audit of 25 November's P0
+(`docs/reports/2026-11-25-codebase-audit.md`), built test first on the branch `secrets-links`, then cleaned up and
+code-reviewed; then phase 20, stopping and the verify tool (`2026-11-26-stopping-and-tool-verify-design.md`), the
+audit's H1 and S4, on the branch `stopping`; then phase 21, a typed seam and a loud fake
+(`2026-11-26-typed-seam-and-loud-fake-design.md`), the audit's A1 and A2, on the branch `typed-seam`; then phase 22,
+plainer output (`2026-11-26-plainer-output-design.md`), the audit's U1-U8, on the branch `plainer`; then phase 23, the
+skill's routes and its refresh (`2026-11-26-skill-routes-and-refresh-design.md`), the audit's C1-C3, on the branch
+`skill`. The audit's P0 and P1 are done; its P2 is triaged in `2026-11-27-small-hardening-design.md`: phase 24 the small
+hardening, on the branch `hardening`; phase 25, evidence and test isolation, from an outside audit, on the branch
+`isolation`; phases 26 to 28, plain lines, small refactors and the MCP setup, reviewed once together as the owner asked, on the branch
+`plain-lines`; next, the plain lines (U9-U11, U13, C6) and the small refactors (A4-A6, A8). Phase 18's second step,
+which changes what models are told, waits for a live measurement on the owner's go-ahead.
+
+Phase 17 is done: the profile checked against the code and `[P]` held to its rule; its `verify` note on the proofs a
+work removed was taken out after three reviews.
+
+Phase 16 is done. Its five code reviews fixed what each found, a security hole among them (an evidence line could
+read a file anywhere, which in CI let a pull request probe the runner). A closing review of the last fixes found two
+more, fixed test first: `reports/remaining.md` could say a model's reason, opening as code's does, was what code found
+(code now marks the reasons it writes), and a changelog entry heading a person added a note to stopped counting as an
+entry, so the next went below it (a line in a code block of the introduction is no entry either). With them: a verified
+change approved again as it stands stays verified, its summary naming the new approval; a strict change's first
+approval names each overlap once; a removed requirement is shown in the view as the living spec holds it, and a new
+capability's view shows its purpose; a generated file is never dropped through a link; and a changelog with a code
+fence never closed is left and said, since which fences pair is then a guess.
+
+A refusal of an approval whose view was out of date was built too, then taken out: three reviews in turn found
+holes in what "out of date" meant (another change's overlap, a moved living requirement, blank lines, a delta
+mid-edit, a change whose specs were all removed), each fix opened the next, and it made `approve` two runs against
+the golden rule. The gap it closed is the owner's, below. What the reviews left is below too.
 
 ## How a change flows
 
@@ -396,6 +442,80 @@ and a step moves to code only where its output is a function of its input with n
 
 ## Decided, and next
 
+- **The third audit, 23 November 2026**: a read-only audit's findings, each checked by an independent verifier that
+  tried to disprove it, then fixed test first on the branch `audit3-fixes`, as recommended. Fixed: exclude patterns
+  read as `.gitignore` reads them (`secrets/` at any depth, a folder with all it holds); `verify`'s tests given no
+  variable adk-spec's own `.env` set; open points printed with their suggestions under `--no-input`; a lock that
+  could not be written removed; one unreadable `change.json` stopping no other change; the reading held to half of
+  what is left of a token ceiling, and the README's example ceiling raised from 30,000 to 80,000; the tier said
+  before the reading; a refusal counting as the check did; every next line naming its command; the editor's tools
+  told how to implement, each parameter described; a capability with no living spec named as new to the stages, the
+  cause of the send-back met most; keys in a large or non-UTF-8 file withheld from a diff; a Gemini answer cut at its
+  limit not asked again; the chat given triage's capabilities; `new` under the lock; a file on disk before it
+  replaces the old one; a folder listed once while it does not change; no node package walked past the cap. The
+  README is a usage guide, at the owner's request. Refuted: statements dropped for a wrong path were invented quotes.
+  Deferred, with their reasons:
+  - **A propose that fails late keeps nothing** (the reading and the answers are lost). Keeping a half-written change
+    reverses the rule that a change is written whole or not at all, and makes `validate` fail for the workspace. The
+    owner decided on 23 November 2026, as recommended, to keep it deferred. The most common late failure, a delta with
+    no purpose, is fixed at its cause.
+  - **An Agent Skill beside the MCP server.** Built, on the owner's decision of 23 November 2026: `init` writes
+    `.claude/skills/adk-spec/SKILL.md`, which Copilot and Claude Code read, once and never over one that is there
+    (`docs/superpowers/specs/2026-11-24-agent-skill-design.md`). Cleaned up and code-reviewed: the skill leaves
+    `--with` to the person as the server does, a skill that cannot be written is one line and never a failed `init`,
+    and git's listings leave it out as they leave out `.spec/`.
+  - **Progress notifications from the MCP tools.** Neither VS Code nor Claude Code times a local server out at 60 s,
+    and Claude Code is reported to send no progress token, so a heartbeat would be cosmetic in VS Code alone.
+  - **The tier recorded in an approval.** It catches only an accidental edit of `change.json`, which a hand edit could
+    already forge, and a new field makes every older adk-spec refuse the file.
+- **The fourth audit, 24 November 2026**: five read-only reviewers (two of hardening, architecture, the terminal's
+  use, and the tools adk-spec is measured against), each finding then checked against the code, and the confirmed
+  ones fixed test first on the branch `audit4`. Fixed: the work's diff no longer moves with git's index, so a change
+  verified and then committed no longer reads as drifted; a revision keeps each base it recorded; a check by code
+  alone no longer clears a model's blocking finding after an edit; an exclude pattern with a backslash is refused;
+  a revision refuses to delete a delta that does not read and names each one it takes out; an approved change
+  edited into an error no longer loops on `approve`; a strict change's read-first stop is the person's; a task
+  opening with a bracket round-trips; a `met` quote stitched across hunks is no evidence; two verdicts for one
+  requirement are sent back; the check is told to quote the change's own words for a rule it breaks, and `approve`
+  says what it dropped; the skill and the server say the model commands take minutes and to follow the step
+  `status` names; `verify` says when it ran no test; one list of key words for the key search; the folded tree is
+  capped; `init --refresh --no-explore` adds what needs no model; the chat is given the profile; a file that will
+  not open is a finding; smaller messages and bounds. Skipped, with reasons: a constitution of any size (validate
+  warns past 16,000 characters), lessons quoting a model's words (fenced, short, and seen in git), Gemini's other
+  finish reasons asked again (no Gemini run measured yet), a softer stop for a cancelled MCP command, one regex for
+  the library globs (decided before), `--root` after the command (the README says where it goes).
+  Three cleanup reviews and three code reviews followed on the branch, each finding fixed test first. Of note: the
+  work's fingerprint is taken of a text of its own, so the diff a model is shown keeps a move short; a fingerprint an
+  older adk-spec recorded is still accepted; a file whose text was not read is `file.unreadable`, and no command
+  writes over it or hands out its IDs; only a model clears what a model found, and where no model can make the check
+  again a reason sets it aside on a tier that takes one. An exclude pattern holding a backslash, git's escape too, is
+  now refused: write a glob character in brackets, `[[]`. A model's check records how many of its blocking findings
+  are the model's own, `model_blocking` in `change.json`, and only that holds a check by code alone back: a check an
+  older adk-spec recorded, which counted the code's findings in, holds only while its files stand, as it did. The
+  field is written only where a model judged, so an older adk-spec still reads every change checked by code alone.
+  An outside audit's report of 24 November 2026 was then checked against the branch, finding by finding: confirmed
+  and fixed, a registry credential in `.npmrc` scrubbed; `propose --id` reading the change under the lock; a `.venv`
+  whose `lib` is a link read as no environment; `.spec/` and the skill left out in any case; the `rebase` and
+  `approve` steps naming their change; `.` listing the repository's files without its libraries; the assumptions
+  counted as a list counts them; a lock left by a machine whose name holds a space taken over; and, the owner's
+  choice, a requirement a change removes owed the task that takes its code out. Refuted or decided before, with the
+  reasons checked: CRLF drift, the cost of `status`, the armour checksum, the inline key header, splitting `cli.py`,
+  the lock's marker and its hold while asking, and exit 1 as a failed call.
+  The fifth and last cleanup and code review closed the loop. Fixed, test first: a registry credential in `.npmrc`
+  is hidden with no digit asked of it and in quotes; a change approved before a removed requirement was owed a task
+  keeps its approval, the rule holding for drafts; a strict change revised once approved is not said to wait for a
+  plan, and its kept line names `approve`. Left, with reasons: a revision that newly owes a design while a task is
+  ticked names a `plan` that refuses (rare, and nothing is lost: `plan` says why); `adk web` stops at import where
+  another change's delta will not open (as every command does, decided in the fourth review); an older adk-spec reads
+  work this one verified as drifted (a team keeps one version); the assumptions' count of prose beside a list; the
+  server's note on exit 2 not naming a lock held by another run (the lock's own message says to wait for it).
+  A second outside report and the research in `docs/reports/Spec tool feature opportunities.md` were compared, and
+  five features chosen, none needing a model call or a new command, in this order: for the approver, a diff of each
+  requirement a change modifies and the open changes that touch it too; unmet verdicts written as the next work;
+  `verify`'s evidence kept beside each living spec, a requirement whose evidence is gone from the code flagged as
+  suspect; `validate` reading a voided approval and drifted work in CI, with annotations; a pull request's summary
+  and a changelog at archive. Measured first, with the owner's go-ahead: `verify` judging the work against the
+  constitution, and a tier raised after the reading; tests mapped to requirements reverses a decided non-goal.
 - **A second way to use adk-spec, beside the terminal**: decided on 22 November 2026, as recommended. It is an MCP
   server for coding assistants, phase 14 above.
 - **A change file written by a newer adk-spec**: decided on 22 November 2026, as recommended. An older adk-spec keeps
@@ -404,12 +524,53 @@ and a step moves to code only where its output is a function of its input with n
 
 ## The owner's, outside any phase
 
+- Phase 16's small items, left by its last review: a change an older adk-spec verified with a requirement unmet is sent
+  to a `reports/remaining.md` it never wrote, once, until `verify` runs; a note a person writes in a living
+  `evidence.md` is lost when an archive rewrites it, as the file asks for entries alone; the archive's `kept` line gives
+  one reason for every file it leaves; a moved quote's search misreads a file whose name holds a colon, or one of
+  the characters git quotes even with `core.quotePath` off (`"`, `\`, a tab), which the profile's check now reaches
+  too: `git grep -z` would fix it. A drafted `[P]` is held to its neighbours alone, as the
+  planner is told: two `[P]` tasks a third stands between may still name one file. From the
+  closing review: an approval that voids a verification leaves its `verify.md` and the change's `evidence.md`, which
+  the next `verify` replaces and an archive never folds; a person's own entries in another form,
+  `## [1.2.0] - 2026-01-01`, are read as introduction, so adk-spec's go below them. From the reviews after: a strict
+  change's first approval whose view cannot be written names its overlaps nowhere until `archive` stops the second;
+  a changelog whose valid longer fence (four backticks, or `~~~`) holds a line of three is read as one never closed,
+  and left, or its fence not seen; a change with no spec left keeps the view of those it held; the archive's `kept`
+  line for an evidence file still says "nothing was added" where a removal's lines were left too.
+
+- Whether `approve` should refuse where the approver's view is out of date: a spec edited by hand after the last
+  command wrote `reports/review.md` is approved as it stands, though the view showed it before the edit. A refusal
+  was built and taken out (above): it made `approve` two runs, and "out of date" was hard to say exactly. Until then
+  the README says to run `check <id> --no-model` after a hand edit, which writes the view again.
+
+- Whether `verify` should name the living requirements its own work took every proof of. Done exactly, it reads
+  each gone proof at the change's base commit in each repository (`git show`, and a search there for a moved one):
+  new git calls on every `verify` for one line, which `status` and `validate` cover without attribution. The
+  quote search (`holds`) also looks for a moved quote by its longest word in 20 files at most, so a moved quote with a
+  common word can read as gone, in `status`, `validate` and the profile's line alike.
+
+- Phase 18's small items: a folded tree names the files at the top of the workspace's own repository, not those of
+  another repository a change spans; what a reading's last round asked for past its budget is not said (a count was
+  built and taken out: exact, it needs each request followed across rounds, a request read later or asked twice);
+  a second review is not shown the first's unknowns, so they are replaced, not added (showing them is a change to
+  what a model is told); a verify quote of code that holds `[REDACTED` itself, as redaction code does, is not kept as
+  evidence; a quote over a secret that moved to another file can read as gone, its search term being the stand-in
+  (a search by the longest word and then by one with no bracket was tried and taken out: a stand-in glued to code
+  has no such word, the fallback word is often too common to find the file, a gone line could read as present
+  through another file's same-named secret, and it cost five times as much); answers in a `context.md` a person
+  deletes to read the code again are not kept.
+
+- Whether the merge gate holds a draft change in a pull request. Today `validate` warns of an approved change edited
+  since and of verified work that moved, but a change a revision or `rebase` sent back to a draft reads as any draft:
+  holding drafts would also hold a pull request that carries a spec for review. Found by phase 16's code review.
+
 - A smoke run on the Gemini arm. It needs a `GOOGLE_API_KEY`.
-- The gate on a Windows machine of the owner's own. CI runs it on Windows on every push, and passes.
+- The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.
 - Two items of the outside audit of 22 November 2026, deferred with their reasons. Untracked files diffed in Python
   rather than one `git` process each: faster on Windows, but the diff's text would change, and every change verified
   before it would read as drifted unless the text matched git's byte for byte; a Windows run should first show the
-  cost. LiteLLM's private names in `login.py` and `catalog.py` replaced: ADK 2.14.1 holds LiteLLM below 1.106.3
+  cost. LiteLLM's private names in `login.py` and `catalog.py` replaced: ADK 2.15.0 holds LiteLLM below 1.106.3
   itself, so no upgrade follows, and a new login flow needs a live login to prove.
 - Plan 4's live proof: one `propose` and a 25-call measurement, on a go-ahead.
 - Plan 5's live proof: one standard change through the four commands, on a go-ahead. `approve` calls a model

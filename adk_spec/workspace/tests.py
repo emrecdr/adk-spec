@@ -19,7 +19,7 @@ from ..domain.model import PASSED
 from ..domain.secrets import mentions_a_key, scrub
 from ..domain.text import normalise
 from ..domain.verify import TestRun
-from .process import on_path, run_kept
+from .process import on_path, run_kept, without_own
 
 #: How much of a run's output, its end, a model and the report are shown.
 TAIL_MAX_CHARS = 6_000
@@ -34,11 +34,21 @@ WITHHELD = "(the output names a private key, so none of it is shown)"
 _BATCH = (".bat", ".cmd")
 
 
-def run_tests(root: Path, argv: Sequence[str], *, timeout: int, name: str = "") -> TestRun:
-    """The tests run in `root` by `argv`, judged by their own exit and stopped past `timeout` seconds. Never an
-    error: a program that cannot be found or started is a run that did not pass, and says why."""
+#: The keys a provider's client reads from the environment for adk-spec's own model calls: dropped from a test run a
+#: tool's call starts, which runs code an assistant wrote (an outside audit of 171f1c4).
+PROVIDER_KEYS = ("GOOGLE_API_KEY", "GEMINI_API_KEY")
+
+
+def run_tests(
+    root: Path, argv: Sequence[str], *, timeout: int, name: str = "", without: frozenset[str] = frozenset()
+) -> TestRun:
+    """The tests run in `root` by `argv`, judged by their own exit and stopped past `timeout` seconds, given the
+    person's environment less the names in `without`: what adk-spec's own `.env` added, a provider's key among them,
+    is adk-spec's, not the project's. Found by the third audit: the tests, code an agent may just have written, were
+    handed the key. Never an error: a program that cannot be found or started is a run that did not pass, and says
+    why."""
     words = tuple(argv)
-    env = _environment(root)
+    env = {key: value for key, value in _environment(root).items() if key not in without}
     program, why = _program(words[0], env.get("PATH", ""))
     if program is None:
         return TestRun(name, words, f"not run: {words[0]}: {why}", "", None)
@@ -65,18 +75,8 @@ def _environment(root: Path) -> dict[str, str]:
         return env
     if env.get("VIRTUAL_ENV") and Path(env["VIRTUAL_ENV"]).resolve() == own:
         del env["VIRTUAL_ENV"]
-    entries = env.get("PATH", "").split(os.pathsep)
-    env["PATH"] = os.pathsep.join(entry for entry in entries if _not_own(entry, own))
+    env["PATH"] = without_own(env.get("PATH", ""))
     return env
-
-
-def _not_own(entry: str, own: Path) -> bool:
-    """Whether a PATH entry is not in adk-spec's own virtual environment. One that cannot be resolved, as an
-    unmounted drive on Windows, is kept as it was given: it is no folder of adk-spec's."""
-    try:
-        return Path(entry).resolve().parent != own
-    except OSError, ValueError:
-        return True
 
 
 def _program(word: str, path: str) -> tuple[str | None, str]:
@@ -105,7 +105,7 @@ def _tail(output: bytes, *, cut: bool) -> str:
     text = _from_a_line(normalise(output.decode("utf-8", "replace")), cut=cut).rstrip("\n")
     if mentions_a_key(text):
         return WITHHELD
-    return _end(scrub(text, cut=True)[0], TAIL_MAX_CHARS)
+    return _end(scrub(text, cut=True)[0], TAIL_MAX_CHARS, cut=cut)
 
 
 def _from_a_line(text: str, *, cut: bool) -> str:
@@ -113,9 +113,14 @@ def _from_a_line(text: str, *, cut: bool) -> str:
     return (text.partition("\n")[2] or text) if cut else text
 
 
-def _end(text: str, most: int) -> str:
-    """The end of `text`, at most `most` characters, cut at a line where it can be."""
-    if len(text) <= most:
+#: The line before an output whose start is not shown: phase 18, `verify` was given the end with no mark of the cut.
+CUT_MARK = "(the start of the output is not shown: only its end fits)"
+
+
+def _end(text: str, most: int, *, cut: bool) -> str:
+    """The end of `text`, at most `most` characters, cut at a line where it can be, and opening on `CUT_MARK` where
+    its start is not shown: cut here, or already, `cut`, by the window a run's output is held in."""
+    if len(text) <= most and not cut:
         return text
-    cut = text[-most:]
-    return cut.partition("\n")[2] or cut
+    room = most - len(CUT_MARK) - 1
+    return f"{CUT_MARK}\n{_from_a_line(text[-room:], cut=len(text) > room)}"

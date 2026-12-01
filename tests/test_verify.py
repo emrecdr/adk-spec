@@ -3,6 +3,8 @@ line the diff really holds makes one `met`."""
 
 from __future__ import annotations
 
+import re
+
 import pytest
 from conftest import (
     CANNED_VERDICTS,
@@ -78,18 +80,25 @@ def implemented(root) -> None:
     write_text(root / "src/auth.py", AFTER)
 
 
+def verified_in_a_repository(root) -> None:
+    """The seeded change approved in a repository, implemented, and verified with every requirement met."""
+    approved_in_a_repository(root)
+    implemented(root)
+    assert run(root, "verify", "passkeys") == 0
+
+
 def verdicts(**changed) -> dict:
     return {"verdicts": [{**one, **changed.get(one["id"][-3:], {})} for one in CANNED_VERDICTS["verdicts"]]}
 
 
 def test_a_diff_is_read_as_the_lines_it_adds_and_removes_by_file() -> None:
     read_ = lines_of_diff(DIFF)
-    assert read_["src/auth.py"] == (
-        ["    return passkey(user)", "    return account.failures >= 3"],
-        ["    return password(user)", "    return account.failures >= 5"],
+    assert read_["src/auth.py"] == (  # two runs, a line both sides hold between them
+        [["    return passkey(user)"], ["    return account.failures >= 3"]],
+        [["    return password(user)"], ["    return account.failures >= 5"]],
     )
-    assert read_["src/old.py"] == ([], ["LEGACY = True"]), "a deleted file is known by the name it had"
-    assert read_["src/new.py"] == (["+++ b/not/a/header", "NEW = True"], []), "a line of content is no header"
+    assert read_["src/old.py"] == ([], [["LEGACY = True"]]), "a deleted file is known by the name it had"
+    assert read_["src/new.py"] == ([["+++ b/not/a/header", "NEW = True"]], []), "a line of content is no header"
 
 
 def test_a_diff_is_split_by_file_and_is_whole_again_when_put_together() -> None:
@@ -119,6 +128,58 @@ def test_met_stands_only_on_a_line_the_diff_holds_on_the_right_side() -> None:
     )
 
 
+def test_a_quote_stitched_from_lines_apart_is_no_evidence() -> None:
+    """Found by the fourth audit: the lines a diff adds were joined across hunks and the lines between, so a `met`
+    stood on code that is nowhere in the file as quoted: here the check between the two lines is left out."""
+    stitched = """\
+diff --git a/src/pay.py b/src/pay.py
+--- a/src/pay.py
++++ b/src/pay.py
+@@ -1,2 +1,3 @@
++def charge(card):
+     if card is None:
++        raise NotImplementedError
+@@ -40,1 +41,2 @@
++def refund(card):
+"""
+    met = {"id": "REQ-PAY-001", "verdict": "met", "reason": "Said."}
+    for quote in ("def charge(card): raise NotImplementedError", "raise NotImplementedError def refund(card):"):
+        draft = VerdictsDraft.model_validate(
+            {"verdicts": [{**met, "evidence": [{"path": "src/pay.py", "quote": quote}]}]}
+        )
+        (got,) = grounded(draft, stitched, added=frozenset({"REQ-PAY-001"}), removed=frozenset())
+        assert got.verdict == "unclear", quote
+
+
+def test_a_quote_across_a_blank_line_both_sides_hold_is_evidence() -> None:
+    """Found by the code review: two functions added around a blank line the file had were two runs, and a quote of
+    both, as the file holds them, was no evidence."""
+    added = (
+        "diff --git a/src/pay.py b/src/pay.py\n--- a/src/pay.py\n+++ b/src/pay.py\n"
+        "@@ -1,1 +1,4 @@\n+def a():\n+    pass\n \n+def b():\n"
+    )
+    met = {
+        "id": "REQ-PAY-001",
+        "verdict": "met",
+        "reason": "Said.",
+        "evidence": [{"path": "src/pay.py", "quote": "def a(): pass def b():"}],
+    }
+    (got,) = grounded(
+        VerdictsDraft.model_validate({"verdicts": [met]}), added, added=frozenset({"REQ-PAY-001"}), removed=frozenset()
+    )
+    assert got.verdict == "met"
+
+
+def test_verdicts_that_agree_are_weighed_on_all_their_evidence() -> None:
+    """Found by the code review: a `met` given twice, its first quote nowhere and its second in the diff, stood on
+    the first alone, and came out `unclear`."""
+    real = CANNED_VERDICTS["verdicts"][0]
+    invented = {**real, "evidence": [{"path": "src/auth.py", "quote": "lock_account(user) never happens"}]}
+    draft = VerdictsDraft.model_validate({"verdicts": [invented, real]})
+    (got,) = grounded(draft, DIFF, added=frozenset({real["id"]}), removed=frozenset())
+    assert got.verdict == "met"
+
+
 def test_an_unmet_verdict_is_kept_as_it_is_given() -> None:
     unmet = {"id": "REQ-AUTH-004", "verdict": "unmet", "evidence": [], "reason": "Nothing calls passkey()."}
     (got,) = grounded(
@@ -145,7 +206,7 @@ def test_verify_sets_verified_when_every_requirement_is_met(tmp_path, capsys, fa
         and "return passkey(user)" in report
     )
     out = capsys.readouterr().out
-    assert REPORT in out and "verify 120 in 1 call" in out and "archive passkeys" in out
+    assert REPORT in out and "tokens    120 in 1 call\n" in out and "archive passkeys" in out
     assert read(listed(ws)[0]).command == "verify" and len(fake_provider.requests) == 1
     assert run(tmp_path, "archive", "passkeys") == 0
 
@@ -188,6 +249,45 @@ def test_a_requirement_with_no_verdict_is_asked_for_again(tmp_path, capsys, fake
     fake_provider.answers_when(VERIFY, {"verdicts": CANNED_VERDICTS["verdicts"][:2]})
     assert run(tmp_path, "verify", "passkeys") == 3
     assert "REQ-AUTH-001" in capsys.readouterr().err and len(fake_provider.requests) == 3
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        [{**CANNED_VERDICTS["verdicts"][0], "id": "REQ-AUTH-099"}] * 2,  # a requirement not asked about, twice
+        [CANNED_VERDICTS["verdicts"][0]],  # one verdict given again, alike
+    ],
+    ids=["a-stranger-twice", "one-alike-twice"],
+)
+def test_a_verdict_given_twice_that_disagrees_with_nothing_asked_stands(tmp_path, fake_provider, extra) -> None:
+    """Found by the code review: a stray ID given twice, or a `met` repeated as it was, spent the three tries, though
+    nothing that was asked disagreed."""
+    approved_in_a_repository(tmp_path)
+    implemented(tmp_path)
+    fake_provider.answers_when(VERIFY, {"verdicts": [*CANNED_VERDICTS["verdicts"], *extra]})
+    assert run(tmp_path, "verify", "passkeys") == 0 and len(fake_provider.requests) == 1
+
+
+def test_two_verdicts_for_one_requirement_are_sent_back(tmp_path, capsys, fake_provider) -> None:
+    """Found by the fourth audit: a `met` and an `unmet` for one requirement, and the first one stood."""
+    approved_in_a_repository(tmp_path)
+    implemented(tmp_path)
+    verdicts = CANNED_VERDICTS["verdicts"]
+    twice = {**verdicts[0], "verdict": "unmet", "evidence": []}
+    fake_provider.answers_when(VERIFY, {"verdicts": [*verdicts, twice]})
+    assert run(tmp_path, "verify", "passkeys") == 3
+    said = capsys.readouterr().err
+    assert "verify.verdict-twice" in said and verdicts[0]["id"] in said and len(fake_provider.requests) == 3
+
+
+@pytest.mark.usefixtures("fake_provider")
+def test_verify_with_no_test_command_says_so_on_screen(tmp_path, capsys) -> None:
+    """Found by the fourth audit: only reports/verify.md said no test ran, and a `met` read as tested."""
+    approved_in_a_repository(tmp_path)
+    implemented(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "verify", "passkeys") == 0
+    assert "tests     none named: set [verify] test in .spec/config.toml" in capsys.readouterr().out
 
 
 def test_the_diff_reaches_the_model_between_markers(tmp_path, fake_provider) -> None:
@@ -453,6 +553,41 @@ def test_a_verified_change_whose_diff_holds_a_key_file_has_not_drifted(tmp_path)
     assert run(tmp_path, "archive", "passkeys") == 0
 
 
+def test_a_change_verified_then_committed_is_archived(tmp_path) -> None:
+    """Found by the fourth audit: the work's fingerprint moved with git's index, and `archive` refused."""
+    approved_in_a_repository(tmp_path)
+    implemented(tmp_path)
+    write_text(tmp_path / "src/added.py", "ADDED = True\n")
+    assert run(tmp_path, "verify", "passkeys") == 0
+    repository_commit(tmp_path, "the work")
+    assert run(tmp_path, "archive", "passkeys") == 0
+
+
+def test_a_change_verified_by_an_older_adk_spec_has_not_drifted(tmp_path) -> None:
+    """Found by the code review: an older adk-spec recorded the fingerprint of the diff a stage was shown, and every
+    change it verified read as drifted after the upgrade, to be paid for again."""
+    from adk_spec.domain.text import sha256_of
+    from adk_spec.workspace.git import diff
+
+    ws, commit = approved_in_a_repository(tmp_path)
+    implemented(tmp_path)
+    assert run(tmp_path, "verify", "passkeys") == 0
+    state = ws.load_change("passkeys").change.state
+    older = state.verification.model_copy(update={"diff": sha256_of(diff(tmp_path, commit, exclude=()))})
+    ws.save_state(state.model_copy(update={"verification": older}))
+    assert run(tmp_path, "archive", "passkeys") == 0
+
+
+def test_a_key_file_written_again_after_verify_moves_nothing_judged(tmp_path) -> None:
+    """Found by the code review: the fingerprint was taken of the key file the model was never shown, and a test run
+    that wrote the key again read as drift."""
+    with_a_key(tmp_path, tier="standard")
+    implemented(tmp_path)
+    assert run(tmp_path, "verify", "passkeys") == 0
+    write_text(tmp_path / "keys/live.pem", PEM.replace("MIIEow3", "MIINew3"))
+    assert run(tmp_path, "archive", "passkeys") == 0
+
+
 # The work in every repository of a change: phase 7.
 
 ROUTES_BEFORE = "def sign_in(request):\n    return password(request.user)\n"
@@ -692,3 +827,98 @@ def test_the_work_is_judged_as_it_stands_after_the_tests(tmp_path, fake_provider
     assert run(tmp_path, "verify", "passkeys") == 0
     assert "# touched by the tests" in str(fake_provider.requests[-1].config.system_instruction)
     assert run(tmp_path, "archive", "passkeys") == 0
+
+
+def test_a_tool_calls_verify_refuses_a_test_command_not_committed(tmp_path, capsys, monkeypatch, fake_provider) -> None:
+    """Found by the audit of 25 November: an assistant that edited `.spec/config.toml`, which an editor may let it do
+    with no prompt, and then called the `verify` tool ran a command no person approved."""
+    approved_in_a_repository(tmp_path, tier="lean")
+    implemented(tmp_path)
+    ran = tmp_path.parent / f"{tmp_path.name}-ran"
+    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')")
+    monkeypatch.setenv("SPEC_TOOL_CALL", "1")
+    capsys.readouterr()
+    assert run(tmp_path, "verify", "passkeys") == 2
+    said = capsys.readouterr().err
+    assert ".spec/config.toml" in said and "not the committed one" in said and "Ask the person" in said
+    assert "Commit them" not in said, "the code review of phase 20: the assistant would commit its own edit"
+    assert not ran.exists() and not fake_provider.requests
+
+
+@pytest.mark.usefixtures("fake_provider")
+def test_a_tool_calls_verify_runs_a_committed_test_command(tmp_path, monkeypatch) -> None:
+    approved_in_a_repository(tmp_path, tier="lean")
+    ran = tmp_path.parent / f"{tmp_path.name}-ran"
+    asked = "' '.join(str(os.environ.get(name)) for name in ('SPEC_TOOL_CALL', 'GOOGLE_API_KEY'))"
+    with_tests(tmp_path, f"import os; open({str(ran)!r}, 'w').write({asked})")
+    repository_commit(tmp_path, "the test command")
+    config = tmp_path / ".spec/config.toml"
+    write_text(config, read_text(config) + "\n[limits]\nkeep_runs = 5\n")  # an edit that leaves the command alone
+    implemented(tmp_path)
+    monkeypatch.setenv("SPEC_TOOL_CALL", "1")
+    monkeypatch.setenv("GOOGLE_API_KEY", "a-key-the-tests-must-not-see")
+    assert run(tmp_path, "verify", "passkeys") == 0
+    # Nor do they hold the provider's key (an outside audit of 171f1c4): a tool's call runs code an assistant wrote.
+    assert read_text(ran) == "None None"
+
+
+@pytest.mark.parametrize("hidden", ["untracked, as status does not list", "marked as unchanged in the index"])
+def test_a_tool_calls_verify_reads_the_committed_command_from_the_commit(
+    tmp_path, capsys, monkeypatch, fake_provider, hidden: str
+) -> None:
+    """Found by the code review of phase 20: asked of `git status`, a config untracked where status lists no untracked
+    file, or one the index marks unchanged, read as committed, and the edited command ran."""
+    from conftest import _git
+
+    approved_in_a_repository(tmp_path, tier="lean")
+    implemented(tmp_path)
+    if hidden.startswith("untracked"):
+        _git(tmp_path, "rm", "-q", "--cached", ".spec/config.toml")
+        _git(tmp_path, "commit", "-q", "-m", "the config untracked")
+        _git(tmp_path, "config", "status.showUntrackedFiles", "no")
+    else:
+        _git(tmp_path, "update-index", "--assume-unchanged", ".spec/config.toml")
+    ran = tmp_path.parent / f"{tmp_path.name}-ran"
+    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')")
+    monkeypatch.setenv("SPEC_TOOL_CALL", "1")
+    assert run(tmp_path, "verify", "passkeys") == 2
+    assert "not the committed one" in capsys.readouterr().err and not ran.exists() and not fake_provider.requests
+
+
+def test_a_tool_calls_verify_refuses_a_timeout_not_committed(tmp_path, capsys, monkeypatch, fake_provider) -> None:
+    """Found by the second code review of phase 20: held to the committed command alone, an uncommitted timeout of a
+    day held the tool's call, the lock and the server for a day."""
+    approved_in_a_repository(tmp_path, tier="lean")
+    with_tests(tmp_path, "print('1 passed')")
+    repository_commit(tmp_path, "the test command")
+    config = tmp_path / ".spec/config.toml"
+    write_text(config, read_text(config) + "timeout = 86400\n")
+    implemented(tmp_path)
+    monkeypatch.setenv("SPEC_TOOL_CALL", "1")
+    assert run(tmp_path, "verify", "passkeys") == 2
+    assert "not the committed one" in capsys.readouterr().err and not fake_provider.requests
+
+
+def test_verify_says_its_outcome_and_names_each_requirement(tmp_path, capsys, fake_provider) -> None:
+    """The audit of 25 November (U3): `verify` named requirements by ID alone and never said how it ended; a verdict
+    not met keeps the reason a person acts on."""
+    approved_in_a_repository(tmp_path, tier="lean")
+    implemented(tmp_path)
+    with_tests(tmp_path, "print('12 passed')")
+    fake_provider.answers_when(VERIFY, verdicts(**{"004": {"verdict": "unmet", "reason": "no handler reads it"}}))
+    capsys.readouterr()
+    assert run(tmp_path, "verify", "passkeys") == 1
+    out = capsys.readouterr().out
+    assert re.search(r"^unmet     REQ-AUTH-004  \S.*: no handler reads it$", out, re.MULTILINE), out
+    assert re.search(r"^met       REQ-AUTH-002  \S", out, re.MULTILINE)
+    assert "verified  no: 2 of 3 met, tests passed\n" in out
+
+
+def test_an_override_says_why_the_change_is_verified(tmp_path, capsys, fake_provider) -> None:
+    """Found by the code review of phase 22: `verified  yes: 2 of 3 met` read as a contradiction with no reason."""
+    approved_in_a_repository(tmp_path, tier="lean")
+    implemented(tmp_path)
+    fake_provider.answers_when(VERIFY, verdicts(**{"004": {"verdict": "unmet", "reason": "no handler reads it"}}))
+    capsys.readouterr()
+    assert run(tmp_path, "verify", "passkeys", "--override", "known gap") == 0
+    assert "verified  yes, by override: 2 of 3 met, no tests run\n" in capsys.readouterr().out

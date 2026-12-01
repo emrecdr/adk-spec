@@ -27,7 +27,7 @@ REQUEST = "request"
 CAPABILITIES = "capabilities"
 #: The capabilities triage sized a request as touching, for the brief to start from: none where a person named the tier.
 SIZED = "sized"
-CONSTITUTION = "constitution"
+RULES_TEXT = "constitution"
 BRIEF_TEXT = "brief_text"
 LIVING = "living"
 DELTAS_TEXT = "deltas_text"
@@ -37,6 +37,10 @@ CHANGE_FILES = "change_files"
 TIER = "tier"
 #: The state key the repository's files are read from, as paths.
 TREE = "tree"
+#: What the code graph adds beside the reading, a hint and leads: the files it ranks first; what imports and tests the
+#: files a reading found.
+RANKED = "ranked"
+REACH = "reach"
 #: The state key a change's `context.md` is read from: what a reading of the code found for it.
 CONTEXT_TEXT = "context_text"
 #: A change's deltas as they stand, given where a request revises the change.
@@ -73,11 +77,13 @@ def section(heading: str, label: str, key: str, *, optional: bool = False) -> st
 
 
 #: The sections more than one stage reads, each written once.
-RULES = section("## The rules of this repository", "constitution", CONSTITUTION, optional=True)
+RULES = section("## The rules of this repository", "constitution", RULES_TEXT, optional=True)
 LIVING_SPECS = section("## The living specs the change touches", "living", LIVING, optional=True)
 THE_BRIEF = section("## The brief", "brief", BRIEF_TEXT)
 THE_DELTAS = section("## The requirement deltas", "deltas", DELTAS_TEXT, optional=True)
 FILES = section("## The files of this repository", "tree", TREE, optional=True)
+THE_RANKED = section("## The files the code graph ranks first", "ranked", RANKED, optional=True)
+THE_REACH = section("## What imports and tests the files the reading found", "reach", REACH, optional=True)
 THE_CONTEXT = section("## What the repository already holds", "context", CONTEXT_TEXT, optional=True)
 THE_PROFILE = section("## What is known of this repository", "profile", PROFILE_TEXT, optional=True)
 #: The project's installed libraries a reading may ask to read, for the stages that ask after the scout. Found live:

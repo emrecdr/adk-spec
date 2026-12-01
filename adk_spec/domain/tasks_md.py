@@ -79,7 +79,8 @@ def render_tasks(groups: Sequence[TaskGroup], *, unchecked: bool = False) -> str
         for task in group.tasks:
             box = "x" if task.done and not unchecked else " "
             beside = " [P]" if task.parallel else ""
-            named = f" [{', '.join(task.requirements)}]" if task.requirements else ""
+            # An empty list is written where the description opens with a bracket, which would read as the list.
+            named = f" [{', '.join(task.requirements)}]" if task.requirements or task.description[:1] == "[" else ""
             lines.append(f"- [{box}] {task.id}{beside}{named} {task.description}")
             if task.files:
                 lines.append(f"  - files: {', '.join(task.files)}")
@@ -88,3 +89,10 @@ def render_tasks(groups: Sequence[TaskGroup], *, unchecked: bool = False) -> str
         if lines:
             chunks.append("\n".join(lines))
     return "\n\n".join(chunks) + "\n"
+
+
+def task_path(named: str) -> str:
+    """A task's file as a path: written by a person or a model, it may be quoted in backticks or open on `./`. The
+    top folder, `.` or `./`, is the empty path: it names no file (the code review of phase 31)."""
+    path = named.strip().strip("`").replace("\\", "/").removeprefix("./").rstrip("/")
+    return "" if path == "." else path

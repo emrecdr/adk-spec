@@ -6,10 +6,11 @@ import os
 import stat
 
 import pytest
-from conftest import repository
+from conftest import _git, repository
 
+from adk_spec.domain.text import sha256_of
 from adk_spec.workspace import git as layer
-from adk_spec.workspace.git import GitError, diff, files, git, head, is_repository, on_path, resolves
+from adk_spec.workspace.git import GitError, diff, diffs, files, git, head, is_repository, on_path, resolves
 
 
 def changed(root) -> None:
@@ -37,6 +38,45 @@ def test_a_file_git_does_not_track_yet_reads_as_added(tmp_path) -> None:
     assert files(tmp_path, exclude=()) == [".gitignore", "src/app.py", "src/new.py"], (
         "what git tracks or would: nothing ignored"
     )
+
+
+@pytest.mark.parametrize("end", ["\n", "\r\n"], ids=["LF", "CRLF"])
+def test_the_works_fingerprint_text_is_the_same_once_it_is_added_or_committed(tmp_path, end) -> None:
+    """Found by the fourth audit: a new file read as untracked came after every tracked one, and a moved file as a
+    deletion and an addition until it was added, then as a rename. The work's fingerprint moved with git's index,
+    so a change verified and then committed read as drifted, and `archive` refused it. The diff a stage is shown
+    keeps a move short: shown whole, a refactor that moved files was past what `verify` is given. The fingerprint is
+    compared, as `archive` does: with CRLF, as on Windows, a file git keeps as written shows `\\r` once added that
+    its untracked or unstaged diff did not, and the fingerprint settles line ends (Windows CI)."""
+    base = repository(tmp_path, {"z.py": "x = 1\n", "old.py": "def f():\n    return 1\n"})
+    (tmp_path / "z.py").write_bytes(f"x = 2{end}".encode())
+    (tmp_path / "a.py").write_bytes(f"y = 1{end}".encode())
+    (tmp_path / "old.py").rename(tmp_path / "moved.py")
+    _shown, before = diffs(tmp_path, base, exclude=())
+    _git(tmp_path, "add", "-A")
+    shown, staged = diffs(tmp_path, base, exclude=())
+    assert sha256_of(staged) == sha256_of(before) and "rename from old.py" in shown and "+def f():" not in shown
+    _git(tmp_path, "commit", "-q", "-m", "the work")
+    assert sha256_of(diffs(tmp_path, base, exclude=())[1]) == sha256_of(before)
+
+
+def test_the_works_fingerprint_is_the_same_once_a_crlf_file_is_committed_as_it_is(tmp_path) -> None:
+    """Asked by the code review: a file with CRLF ends, committed by a git that keeps them, shows `\\r` lines in the
+    diff that it did not show untracked. The fingerprint is taken of the text with its line ends settled."""
+
+    base = repository(tmp_path, {"z.py": "x = 1\n"})
+    _git(tmp_path, "config", "core.autocrlf", "false")
+    (tmp_path / "new.txt").write_bytes(b"a\r\nb\r\n")
+    before = diffs(tmp_path, base, exclude=())[1]
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "commit", "-q", "-m", "the work")
+    assert sha256_of(diffs(tmp_path, base, exclude=())[1]) == sha256_of(before)
+
+
+def test_a_spec_folder_spelled_in_another_case_is_left_out_as_spec_is(tmp_path) -> None:
+    """Found by an outside audit: `.Spec/`, renamed so on a system that reads it as `.spec/`, was listed as code."""
+    repository(tmp_path, {".Spec/config.toml": "x = 1\n", "src/a.py": "a = 1\n"})
+    assert files(tmp_path, exclude=()) == ["src/a.py"]
 
 
 def test_a_diff_of_a_subfolder_names_paths_from_that_folder(tmp_path) -> None:
@@ -156,8 +196,6 @@ def test_a_refusal_of_gits_that_is_no_missing_repository_is_said_and_never_read_
 
 
 def test_a_repositorys_own_diff_settings_change_no_path(tmp_path) -> None:
-    from conftest import _git
-
     base = repository(tmp_path)
     _git(tmp_path, "config", "diff.noprefix", "true")
     _git(tmp_path, "config", "diff.mnemonicPrefix", "true")
@@ -215,7 +253,7 @@ def test_a_diff_names_its_paths_under_a_prefix(tmp_path) -> None:
     (tmp_path / "src/new.py").write_text("y = 1\n", encoding="utf-8")
     text = diff(tmp_path, base, exclude=(), prefix="api/")
     assert "diff --git a/api/src/app.py b/api/src/app.py" in text and "+++ b/api/src/new.py" in text
-    assert lines_of_diff(text)["api/src/app.py"] == (["x = 2"], ["x = 1"])
+    assert lines_of_diff(text)["api/src/app.py"] == ([["x = 2"]], [["x = 1"]])
 
 
 def test_another_repository_is_given_no_trust_of_its_own(tmp_path, monkeypatch) -> None:
@@ -230,3 +268,76 @@ def test_another_repository_is_given_no_trust_of_its_own(tmp_path, monkeypatch) 
     assert is_repository(tmp_path / "repo")
     with pytest.raises(GitError, match="dubious ownership"):
         is_repository(tmp_path / "repo", trust=False)
+
+
+def test_a_pattern_ending_in_a_slash_keeps_that_folder_out_at_any_depth(tmp_path) -> None:
+    """Found by the third audit: `secrets/` was taken for a path from the root, and kept out the top folder alone,
+    where `.gitignore` reads it at any depth; `config/secrets/b.txt` reached every command."""
+    names = ["secrets/a.txt", "config/secrets/b.txt", "deep/x/secrets/c.txt", "src/app.py"]
+    repository(tmp_path, dict.fromkeys(names, "x\n"))
+    assert files(tmp_path, exclude=("secrets/",)) == ["src/app.py"]
+    assert files(tmp_path, exclude=("config/secrets",)) == ["deep/x/secrets/c.txt", "secrets/a.txt", "src/app.py"]
+    assert layer.as_globs(("vendor/**",)) == ("vendor/**",), "a pattern that holds its folder's contents as written"
+
+
+def test_a_pattern_opening_with_a_slash_is_anchored_at_the_root_as_gitignore_reads_it(tmp_path) -> None:
+    """Found by the code review: `/build`, `.gitignore`'s way to keep out the top folder alone, was refused, and
+    nothing else could anchor a single name."""
+    repository(tmp_path, dict.fromkeys(["build/a.txt", "src/build/b.txt", "src/app.py"], "x\n"))
+    assert files(tmp_path, exclude=("/build",)) == ["src/app.py", "src/build/b.txt"]
+
+
+def test_a_committed_file_is_read_from_the_folder_asked_of_with_no_byte_order_mark(tmp_path) -> None:
+    """Found by the second code review of phase 20: `HEAD:path` is read from the repository's top, and a workspace in a
+    subfolder found no config; and a config saved with a byte-order mark did not read as TOML."""
+    from adk_spec.workspace.git import committed_text
+
+    repository(tmp_path, {"svc/.spec/config.toml": "\ufeff[project]\n", ".spec/config.toml": "the top's\n"})
+    assert committed_text(tmp_path / "svc", ".spec/config.toml") == "[project]"
+    assert committed_text(tmp_path / "svc", ".spec/absent.toml") is None
+
+
+def test_untracked_files_past_what_a_diff_is_read_for_are_refused_by_their_size(tmp_path, monkeypatch) -> None:
+    """The audit of 25 November (H2): a data file nobody ignored was diffed and held whole, several times over, by
+    every `status` of a verified change, before the diff was refused for its length."""
+    monkeypatch.setattr(layer, "UNTRACKED_MAX_BYTES", 100)
+    commit = repository(tmp_path, {"src/a.py": "x = 1\n"})
+    (tmp_path / "dump.csv").write_bytes(b"a,b\n" * 50)  # bytes: text mode writes CRLF on Windows, 250 of them
+    with pytest.raises(layer.GitError, match="200 bytes of files"):
+        layer.diffs(tmp_path, commit, exclude=())
+
+
+def test_an_untracked_binary_file_is_no_size_a_diff_reads(tmp_path, monkeypatch) -> None:
+    """Found by the cleanup review of phase 24: git shows a binary file on one line, and an untracked image was
+    counted whole against the limit."""
+    monkeypatch.setattr(layer, "UNTRACKED_MAX_BYTES", 100)
+    commit = repository(tmp_path, {"src/a.py": "x = 1\n"})
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG\0" + b"x" * 500)
+    changed, _settled = layer.diffs(tmp_path, commit, exclude=())
+    assert "logo.png" in changed
+
+
+def test_an_untracked_file_its_attributes_make_binary_is_no_size_a_diff_reads(tmp_path, monkeypatch) -> None:
+    """Found by the code review of phase 24: a `*.csv binary` file is one line of the diff, and was counted whole."""
+    monkeypatch.setattr(layer, "UNTRACKED_MAX_BYTES", 100)
+    commit = repository(tmp_path, {"src/a.py": "x = 1\n", ".gitattributes": "*.csv binary\n"})
+    (tmp_path / "data.csv").write_text("a,b\n" * 50, encoding="utf-8")
+    changed, _settled = layer.diffs(tmp_path, commit, exclude=())
+    assert "data.csv" in changed
+
+
+def test_a_commit_is_said_only_where_its_python_files_are_exactly_the_commits(tmp_path) -> None:
+    """What a kept code graph is labelled by (the code review of phase 30): HEAD and its Python files, where none
+    under the folder is changed, untracked, or one git is told to look past, which `status` does not show."""
+    python = (".py", ".pyi")
+    commit = repository(tmp_path, {"app/a.py": "x = 1\n", "README.md": "# A\n"})
+    assert layer.committed(tmp_path, suffixes=python) == (commit, ["app/a.py"])
+    (tmp_path / "README.md").write_text("# B\n", encoding="utf-8")
+    assert layer.committed(tmp_path, suffixes=python) == (commit, ["app/a.py"]), "a document is no Python"
+    (tmp_path / "app/b.py").write_text("y = 1\n", encoding="utf-8")
+    assert layer.committed(tmp_path, suffixes=python) is None, "an untracked Python file"
+    (tmp_path / "app/b.py").unlink()
+    (tmp_path / "app/a.py").write_text("x = 2\n", encoding="utf-8")
+    assert layer.committed(tmp_path, suffixes=python) is None, "a changed Python file"
+    _git(tmp_path, "update-index", "--assume-unchanged", "app/a.py")
+    assert layer.committed(tmp_path, suffixes=python) is None, "a file git is told to look past"

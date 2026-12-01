@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 
 import pytest
-from conftest import approved, held_open_from, run, seeded, state_of
+from conftest import approved, held_open_from, run, seeded, shut, state_of
 from samples import BRIEF, DELTA, SPEC, tasks_for
 
 from adk_spec.domain.spec_md import parse_spec
@@ -45,7 +46,8 @@ def test_validate_lists_each_finding_with_its_place_and_fails_on_an_error(tmp_pa
     write_text(tmp_path / ".spec/specs/auth/spec.md", broken)
     assert run(tmp_path, "validate") == 1
     out = capsys.readouterr().out
-    assert "ERROR syntax .spec/specs/auth/spec.md:22" in out and "1 errors, 0 warnings" in out
+    assert "ERROR syntax .spec/specs/auth/spec.md:22" in out
+    assert "1 error, 0 warnings" in out, "found by the third audit: 1 errors"
 
 
 def test_warnings_fail_only_under_strict(tmp_path, capsys) -> None:
@@ -73,6 +75,7 @@ def test_status_names_the_next_step_of_each_change(tmp_path, capsys) -> None:
         "status": "draft",
         "actor": "you",
         "next": "run `adk-spec approve passkeys`",
+        "tasks": "",
     }
     assert json.loads(capsys.readouterr().out) == {"changes": [row]}
     assert run(tmp_path, "status") == 0
@@ -161,7 +164,7 @@ def test_an_archive_writes_no_capability_when_one_refuses(tmp_path) -> None:
     ws.write_specs({"billing": parse_spec(SPEC.replace("# auth", "# billing").replace("REQ-AUTH", "REQ-BILLING"))})
     billing = DELTA.replace("# Delta: auth", "# Delta: billing").replace("REQ-AUTH", "REQ-BILLING")
     write_text(tmp_path / ".spec/changes/passkeys/specs/billing/spec.md", billing)
-    served = ("REQ-AUTH-004", "REQ-AUTH-002", "REQ-BILLING-004", "REQ-BILLING-002")
+    served = ("REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001", "REQ-BILLING-004", "REQ-BILLING-002", "REQ-BILLING-001")
     write_text(tmp_path / ".spec/changes/passkeys/tasks.md", tasks_for(*served))
     approved(tmp_path)
     spec = tmp_path / ".spec/specs/billing/spec.md"
@@ -182,10 +185,13 @@ def test_a_rebase_voids_an_approval_and_says_what_was_stale(tmp_path, capsys) ->
     assert state_of(tmp_path)["status"] == "draft" and state_of(tmp_path)["approval"] is None
 
 
-def test_a_rebase_that_changes_nothing_keeps_the_approval(tmp_path) -> None:
+def test_a_rebase_that_changes_nothing_keeps_the_approval_and_says_what_comes_next(tmp_path, capsys) -> None:
+    """Found by the third audit: `rebase` was the one command that moves a change and ended on no next step."""
     seeded(tmp_path)
     approved(tmp_path)
+    capsys.readouterr()
     assert run(tmp_path, "rebase", "passkeys") == 0 and state_of(tmp_path)["status"] == "approved"
+    assert "next      implement tasks.md, then run `adk-spec archive passkeys`" in capsys.readouterr().out
 
 
 def test_an_approval_names_the_account_where_no_name_is_given(tmp_path, monkeypatch) -> None:
@@ -229,7 +235,7 @@ def test_an_archive_that_cannot_write_one_file_changes_none_and_says_so(tmp_path
     ws.write_specs({"billing": parse_spec(SPEC.replace("# auth", "# billing").replace("REQ-AUTH", "REQ-BILLING"))})
     billing = DELTA.replace("# Delta: auth", "# Delta: billing").replace("REQ-AUTH", "REQ-BILLING")
     write_text(tmp_path / ".spec/changes/passkeys/specs/billing/spec.md", billing)
-    served = ("REQ-AUTH-004", "REQ-AUTH-002", "REQ-BILLING-004", "REQ-BILLING-002")
+    served = ("REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001", "REQ-BILLING-004", "REQ-BILLING-002", "REQ-BILLING-001")
     write_text(tmp_path / ".spec/changes/passkeys/tasks.md", tasks_for(*served))
     approved(tmp_path)
     before = (living_bytes(tmp_path), living_bytes(tmp_path, "billing"), state_of(tmp_path))
@@ -281,7 +287,31 @@ def test_one_unreadable_file_does_not_hide_the_other_changes(tmp_path, capsys) -
     assert [row["id"] for row in json.loads(capsys.readouterr().out)["changes"]] == ["passkeys", "second"]
     assert run(tmp_path, "validate") == 1
     out = capsys.readouterr().out
-    assert "ERROR syntax .spec/changes/passkeys/brief.md" in out and ".spec/changes/second/" in out
+    assert "ERROR file.unreadable .spec/changes/passkeys/brief.md" in out and ".spec/changes/second/" in out
+
+
+def test_a_file_that_cannot_be_opened_is_a_finding_and_hides_no_change(tmp_path, capsys) -> None:
+    """Found by the fourth audit: a file held open by another program, or a cloud placeholder, raised `OSError`,
+    and `status` listed no change at all."""
+    ws = seeded(tmp_path)
+    ws.new_change("second", "lean")
+    with shut(tmp_path / ".spec/changes/passkeys/tasks.md"):
+        assert run(tmp_path, "status", "--json") == 0
+        assert [row["id"] for row in json.loads(capsys.readouterr().out)["changes"]] == ["passkeys", "second"]
+        assert run(tmp_path, "validate") == 1
+        assert "ERROR file.unreadable .spec/changes/passkeys/tasks.md" in capsys.readouterr().out
+
+
+def test_rebase_refuses_a_change_whose_delta_does_not_read(tmp_path, capsys) -> None:
+    """Found by the code review: a delta that did not read held no base, and `rebase` dropped every one of them."""
+    seeded(tmp_path)
+    run(tmp_path, "rebase", "passkeys")
+    before = state_of(tmp_path)["bases"]
+    delta = tmp_path / ".spec/changes/passkeys/specs/auth/spec.md"
+    write_text(delta, "# Delta: auth\n\nHalf written.\n")
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 1
+    assert "is not rebased" in capsys.readouterr().err and state_of(tmp_path)["bases"] == before
 
 
 def test_rebase_says_which_base_it_dropped(tmp_path, capsys) -> None:
@@ -304,7 +334,7 @@ def test_ctrl_c_is_one_sentence_and_130(monkeypatch, capsys) -> None:
 
     monkeypatch.setattr(cli, "main", interrupted)
     assert cli.run() == 130
-    assert "interrupted" in capsys.readouterr().err
+    assert "interrupted: nothing more was written. `adk-spec status` says where things stand" in capsys.readouterr().err
 
 
 def test_the_installed_command_reads_what_a_person_types_as_utf8(monkeypatch) -> None:
@@ -457,4 +487,125 @@ def test_yes_takes_the_suggestion_and_is_an_answer_where_none_is_suggested(monke
     # Found by review: "yes" taken for "No, keep it" stored the opposite of the person's yes. An answer reaches the
     # next draft beside its question, so a plain "yes" always says what the person meant.
     assert cli._answered(asked) == ["Yes, eight hours.", "yes: every device", "Each one.", "yes", "yes", ""]
-    assert "`yes` or `=` takes the suggestion" in capsys.readouterr().out
+    assert "= takes the suggestion, and yes one that says yes" in capsys.readouterr().out
+
+
+def test_one_change_whose_state_does_not_read_stops_no_other(tmp_path, capsys) -> None:
+    """Found by the third audit: a `change.json` left with a merge's conflict marks stopped `status`, `validate` and
+    `propose` for every change, `propose` before any model call. It is named, and the rest go on; its requirement IDs
+    stay spoken for."""
+    workspace = seeded(tmp_path)
+    other = workspace.new_change("other", "lean")
+    write_text(other / "change.json", "<<<<<<< HEAD\n{}\n=======\n{}\n>>>>>>> theirs\n")
+    write_text(other / "specs" / "billing" / "spec.md", "### Requirement: REQ-BILLING-001 Invoices\n")
+    assert run(tmp_path, "status") == 0
+    out = capsys.readouterr().out
+    assert "passkeys" in out and "other" in out and "change.json does not read" in out
+    assert run(tmp_path, "validate") == 1
+    assert "ERROR change.unreadable .spec/changes/other/change.json" in capsys.readouterr().out
+    living, _found = workspace.specs()
+    assert "REQ-BILLING-001" in workspace.taken(living)
+
+
+def test_new_waits_its_turn_as_every_command_that_writes_a_change_does(tmp_path, capsys) -> None:
+    """Found by the third audit: `new` wrote a change's folder while another run held the workspace, and could write
+    over the change that run was writing."""
+    import platform
+
+    seeded(tmp_path)
+    write_text(tmp_path / ".spec/.lock", f"{os.getpid()} {platform.node()}")
+    assert run(tmp_path, "new", "by-hand") == 2
+    assert "held by another adk-spec run" in capsys.readouterr().err
+    assert not (tmp_path / ".spec/changes/by-hand").exists()
+
+
+def test_a_change_json_saved_as_utf16_stops_no_other_change_either(tmp_path, capsys) -> None:
+    """Found by the code review: one saved through PowerShell 5.1's `>`, UTF-16, raised an error the guards did not
+    catch, and stopped every command as before."""
+    workspace = seeded(tmp_path)
+    other = workspace.new_change("other", "lean")
+    (other / "change.json").write_bytes('{"id": "other"}'.encode("utf-16"))
+    assert run(tmp_path, "status") == 0 and "other" in capsys.readouterr().out
+    assert run(tmp_path, "validate") == 1
+    assert "ERROR change.unreadable .spec/changes/other/change.json" in capsys.readouterr().out
+    workspace.taken(workspace.specs()[0])
+
+
+@pytest.mark.parametrize(
+    ("command", "calls"),
+    [
+        ("approve", "on a standard or strict change whose check is missing or out of date"),
+        ("status", "no"),
+        ("propose", "yes"),
+        ("plan", "yes; it reads the code too, unless the change has a context.md or --no-explore is given"),
+    ],
+)
+def test_each_commands_help_says_what_it_does_and_whether_it_calls_a_model(capsys, command: str, calls: str) -> None:
+    """The audit of 25 November (U5): a command's help listed its options alone."""
+    with pytest.raises(SystemExit):
+        main([command, "--help"])
+    out = " ".join(capsys.readouterr().out.split())  # as argparse wraps it
+    assert f"Calls a model: {calls}." in out
+
+
+def test_the_help_names_the_flow_of_one_change_and_how_to_revise_one(capsys) -> None:
+    with pytest.raises(SystemExit):
+        main(["--help"])
+    assert "One change: propose, approve, implement, verify, archive." in " ".join(capsys.readouterr().out.split())
+    with pytest.raises(SystemExit):
+        main(["propose", "--help"])
+    assert "an open change's name revises it" in " ".join(capsys.readouterr().out.split())
+
+
+def test_inits_help_says_a_refresh_upgrades_an_unedited_skill(capsys) -> None:
+    """An outside audit of 171f1c4: the help still said a refresh only adds a skill where it is missing."""
+    with pytest.raises(SystemExit):
+        main(["init", "--help"])
+    assert "holds a text adk-spec wrote" in " ".join(capsys.readouterr().out.split())
+
+
+def test_new_writes_a_brief_to_fill_and_ends_on_the_next_step(tmp_path, capsys) -> None:
+    """The audit of 25 November (U10, U13): `new` broke the label column, ended with no next step, and left a person
+    to guess the brief's sections."""
+    run(tmp_path, "init")
+    capsys.readouterr()
+    assert run(tmp_path, "new", "by-hand", "--tier", "lean") == 0
+    out = capsys.readouterr().out
+    assert out.startswith("made      .spec/changes/by-hand, a lean draft\n")
+    assert out.splitlines()[-1].startswith("next      ")
+    brief = read_text(tmp_path / ".spec/changes/by-hand/brief.md")
+    assert brief.startswith("# By hand\n") and "## Why" in brief and "[NEEDS CLARIFICATION: " in brief
+    # A skeleton is no draft of adk-spec's: filled, it asks the person for no lesson (the code review of phase 26).
+    assert state_of(tmp_path, "by-hand")["drafted"] == {}
+    assert run(tmp_path, "validate", "by-hand") == 1
+    out = capsys.readouterr().out
+    assert "brief.marker-unresolved" in out and "change.missing-brief" not in out
+
+
+def test_status_shows_the_tasks_ticked_of_a_change_past_its_draft(tmp_path, capsys) -> None:
+    """The audit of 25 November (U13): `status` said nothing of how far the work had come."""
+    seeded(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "status") == 0
+    (row,) = [line for line in capsys.readouterr().out.splitlines() if "passkeys" in line]
+    assert "/" not in row, "a draft shows no count"
+    approved(tmp_path)
+    tasks = tmp_path / ".spec/changes/passkeys/tasks.md"
+    text = read_text(tasks)
+    done, total = text.count("- [x] ") + 1, text.count("- [ ] ") + text.count("- [x] ")
+    write_text(tasks, text.replace("- [ ] ", "- [x] ", 1))
+    capsys.readouterr()
+    assert run(tmp_path, "status") == 0
+    (row,) = [line for line in capsys.readouterr().out.splitlines() if "passkeys" in line]
+    assert f" approved  {done}/{total}  " in row
+
+
+def test_archive_says_what_it_folded_and_that_the_specs_are_committed_next(tmp_path, capsys) -> None:
+    """The audit of 25 November (U10): `archived` broke the label column, and the archive ended with no next step."""
+    seeded(tmp_path)
+    approved(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "archive", "passkeys") == 0
+    out = capsys.readouterr().out
+    assert "archived  passkeys: folded into auth\n" in out
+    assert out.splitlines()[-1] == "next      commit .spec/ with the code"

@@ -15,7 +15,6 @@ import functools
 import importlib.util
 import json
 import logging
-import os
 import re
 from collections.abc import AsyncGenerator
 from typing import Any
@@ -29,7 +28,8 @@ from google.adk.utils.env_utils import is_enterprise_mode_enabled
 from google.auth.exceptions import GoogleAuthError
 from google.genai import types
 
-from .settings import copilot_token, fallback_name, model_name, model_pick, pin_copilot_dir, provider
+from ..domain.secrets import scrub
+from .settings import copilot_token, fallback_name, model_name, model_pick, pin_copilot_dir, provider, quiet_litellm
 
 #: The Copilot arm's provider, as LiteLLM names it.
 COPILOT = "github_copilot"
@@ -124,17 +124,34 @@ def bounded_over(base: type[BaseLlm]) -> type[BaseLlm]:
             except TimeoutError as exc:
                 raise CallTimeoutError(f"no answer within {REQUEST_TIMEOUT_S:g} s, the retries included") from exc
             for response in answered:
-                yield response
+                yield _ended_said(response)
 
     return Bounded
+
+
+#: The finish reasons of an answer that ended as it should, or of one that says no reason.
+_ENDED_WELL = frozenset({"STOP", "FINISH_REASON_UNSPECIFIED"})
+
+
+def _ended_said(response: Any) -> Any:
+    """An answer the provider ended early, at its output limit or for safety, given the reason as its error code: one
+    rule for both arms. LiteLLM's sets the code itself; Gemini's says it by a finish reason alone wherever the answer
+    holds text. Found by the third audit: Gemini's answer cut at its limit was taken for a schema fault, and asked for
+    again twice."""
+    reason = response.finish_reason
+    named = getattr(reason, "value", reason)  # found by the code review: `str()` spells an enum `FinishReason.X`
+    if response.error_code or response.partial or named is None or named in _ENDED_WELL:
+        return response
+    return response.model_copy(
+        update={"error_code": str(named), "error_message": "the answer ended before it was whole"}
+    )
 
 
 def _litellm():  # unannotated: a checker then knows the module and its typed flags
     """LiteLLM, imported where the Copilot arm needs it and nowhere else. On its own import it reads `.env` unless
     told it runs in production, and fetches a price list unless `LITELLM_LOCAL_MODEL_COST_MAP` is set. It reads
     `GITHUB_COPILOT_TOKEN_DIR` as written, so it is handed the folder readiness and the login read."""
-    os.environ.setdefault("LITELLM_MODE", "PRODUCTION")
-    os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")  # the pinned version's own model map
+    quiet_litellm()
     pin_copilot_dir()
     trust_the_system()  # before LiteLLM's import, which keeps the certificate context it makes then
     import litellm
@@ -252,6 +269,11 @@ _WRAPPED = re.compile(r"(?:\w+Error: )?\w+Exception - (.*)", re.DOTALL)
 
 
 def said(error: Exception) -> str:
+    """A provider's error in its own words, scrubbed, as they may echo what was sent (an outside audit of 171f1c4)."""
+    return scrub(_words(error), cut=True)[0]
+
+
+def _words(error: Exception) -> str:
     """A provider's error in its own words: genai's `.message`; LiteLLM's with the class it puts before them gone
     and the provider's body unwrapped, a JSON body read as its code and the sentence it holds."""
     message = str(getattr(error, "message", None) or error).removeprefix(f"litellm.{type(error).__name__}: ")

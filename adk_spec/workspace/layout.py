@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import shutil
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,7 +24,7 @@ from pydantic import ValidationError
 
 from ..domain.brief_md import parse_brief
 from ..domain.check import coverage_of
-from ..domain.delta_md import parse_delta
+from ..domain.delta_md import changed_ids, parse_delta
 from ..domain.ids import REQ_ID, slug_problem
 from ..domain.lessons_md import TEMPLATE as LESSONS_TEMPLATE
 from ..domain.lessons_md import learned
@@ -32,10 +32,10 @@ from ..domain.lifecycle import approval_files, owes_design
 from ..domain.model import Change, ChangeState, Finding, GrammarError, Spec, Tier
 from ..domain.spec_md import parse_spec, render_spec
 from ..domain.tasks_md import parse_tasks
-from ..domain.validate import finding, validate_change
+from ..domain.validate import UNREAD, finding, validate_change
 from .config import DEFAULT, Config, load_config
 from .files import NotTextError, read_text, write_all, write_text
-from .paths import PathError, inside
+from .paths import PathError, inside, refuse_links
 
 ROOT_NAME = ".spec"
 CONFIG, CONSTITUTION, SPECS, CHANGES = "config.toml", "constitution.md", "specs", "changes"
@@ -43,11 +43,27 @@ CONFIG, CONSTITUTION, SPECS, CHANGES = "config.toml", "constitution.md", "specs"
 PROFILE = "profile.md"
 #: What every draft of the workspace follows: written by people, and by adk-spec for what a gate sent back.
 LESSONS = "lessons.md"
-STATE, BRIEF, DESIGN, TASKS, SPEC_FILE = "change.json", "brief.md", "design.md", "tasks.md", "spec.md"
+STATE_FILE, BRIEF_FILE, DESIGN_FILE, TASKS_FILE, SPEC_FILE = (
+    "change.json",
+    "brief.md",
+    "design.md",
+    "tasks.md",
+    "spec.md",
+)
 #: The folder of a change's generated reports, which no approval fingerprints.
 REPORTS = "reports"
+#: The approver's view of a change, under its `reports/`.
+REVIEW = "review.md"
+#: What a verification left to do, under its `reports/`.
+REMAINING = "remaining.md"
+#: What a reviewer of the pull request reads, under its `reports/`.
+SUMMARY = "summary.md"
+#: The lines `verify` proved each requirement with: in a change's folder, then beside each living spec.
+EVIDENCE = "evidence.md"
+#: An entry for each archived change, in `.spec/`.
+CHANGELOG = "changelog.md"
 #: What a reading of the repository's code found for a change. Supporting material: no approval covers it.
-CONTEXT = "context.md"
+CONTEXT_FILE = "context.md"
 #: The writer's lock, and the marker a run makes while it takes over a lock left behind: a run's own, ignored by git.
 LOCK, TAKING = ".lock", ".lock.taking"
 #: What `adk-spec init` writes: the sections teams have found a constitution useful for.
@@ -68,8 +84,6 @@ The rules every change in this repository follows. Keep it short, and give each 
 
 ## Repository structure
 """
-#: A finding that says a file is missing, and the file whose own fault makes it untrue.
-_MISSING = {"change.missing-brief": BRIEF, "change.missing-tasks": TASKS, "change.no-deltas": SPECS}
 
 
 class WorkspaceError(ValueError):
@@ -108,8 +122,8 @@ def findings_of(loaded: LoadedChange, living: Mapping[str, Spec], unreadable: Co
     for held in validate_change(loaded.change, living):
         if held.path in blind:
             continue
-        file = _MISSING.get(held.code)
-        if file and any(path == file or path.startswith(f"{file}/") for path in unread):
+        # A file that did not read is not also missing: a finding about it, or about the folder it stands in, waits.
+        if held.path and any(path == held.path or path.startswith(f"{held.path}/") for path in unread):
             continue
         found.append(held)
     # With any living spec or one of the change's own deltas unread, what a task may name is unknown: a task may
@@ -132,9 +146,12 @@ class Workspace:
 
     @classmethod
     def find(cls, start: Path) -> Workspace:
-        """The workspace `start` is in: the nearest folder at or above it that holds `.spec`."""
+        """The workspace `start` is in: the nearest folder at or above it that holds `.spec`. `PathError` where that
+        tree is a link or holds one, before any command reads it: `refuse_links`, which passes over Emacs' lock."""
         for folder in (start, *start.parents):
-            if (folder / ROOT_NAME).is_dir():
+            home = folder / ROOT_NAME
+            if home.is_dir() or home.is_symlink() or home.is_junction():
+                refuse_links(home)
                 return cls(folder)
         raise WorkspaceError(f"no {ROOT_NAME} folder at or above {start}. Run `adk-spec init` in the repository's root")
 
@@ -142,7 +159,7 @@ class Workspace:
     def init(cls, repo: Path) -> Workspace:
         """The tree made under `repo`, which must hold none yet."""
         workspace = cls(repo)
-        if workspace.home.exists():
+        if workspace.home.exists(follow_symlinks=False):  # a dangling link too: written through, it leads elsewhere
             raise WorkspaceError(f"{workspace.home} is already there. Nothing was changed")
         made = {CONFIG: DEFAULT, CONSTITUTION: CONSTITUTION_TEXT, LESSONS: LESSONS_TEMPLATE}
         made[".gitignore"] = f"{LOCK}\n{TAKING}\n"
@@ -168,7 +185,7 @@ class Workspace:
         return self._holding(self.home / SPECS, SPEC_FILE)
 
     def changes(self) -> list[str]:
-        return self._holding(self.home / CHANGES, STATE)
+        return self._holding(self.home / CHANGES, STATE_FILE)
 
     def specs(self) -> tuple[dict[str, Spec], list[Finding]]:
         """Every living spec that reads, by capability, and the faults of the rest, their paths from the root."""
@@ -188,15 +205,28 @@ class Workspace:
                 specs[capability] = spec
         return specs, problems
 
-    def write_specs(self, specs: Mapping[str, Spec], *, state: ChangeState | None = None) -> None:
-        """Each spec written in its canonical form and, where given, a change's state beside them: every file, or
-        none, as far as the file system allows."""
-        files = {
+    def write_specs(
+        self, specs: Mapping[str, Spec], *, state: ChangeState | None = None, files: Mapping[str, str] | None = None
+    ) -> None:
+        """Each spec written in its canonical form and, where given, a change's state and other `files` beside them,
+        each by its path from `.spec/`: every file, or none, as far as the file system allows."""
+        written = {
             inside(self.home, SPECS, capability, SPEC_FILE): render_spec(spec) for capability, spec in specs.items()
         }
         if state is not None:
-            files[inside(self.home, CHANGES, state.id, STATE)] = state.model_dump_json(indent=2)
-        write_all(files)
+            written[inside(self.home, CHANGES, state.id, STATE_FILE)] = state.model_dump_json(indent=2)
+        for path, text in (files or {}).items():
+            written[inside(self.home, *path.split("/"))] = text
+        write_all(written)
+
+    def writable(self, *parts: str) -> bool:
+        """Whether `write_specs` may hold a file of `.spec/` by these parts: its path rules refuse a link, or a name
+        another file's differs from only by case. Found by the code review: one such stopped the whole archive."""
+        try:
+            inside(self.home, *parts)
+        except PathError:
+            return False
+        return True
 
     def _folder(self, change_id: str) -> Path:
         """The folder of an existing change."""
@@ -204,7 +234,7 @@ class Workspace:
             folder = inside(self.home, CHANGES, change_id)
         except PathError as exc:
             raise WorkspaceError(f"there is no change `{change_id}`: {exc}") from exc
-        if not (folder / STATE).is_file():
+        if not (folder / STATE_FILE).is_file():
             raise WorkspaceError(f"there is no change `{change_id}`. `adk-spec status --all` lists every change")
         return folder
 
@@ -226,9 +256,11 @@ class Workspace:
         folder = self.home / CHANGES
         return sorted(entry.name for entry in folder.iterdir()) if folder.is_dir() else []
 
-    def new_change(self, change_id: str, tier: Tier) -> Path:
-        """A new draft change's folder, holding its state file."""
-        return self.write_change(ChangeState(id=change_id, tier=tier, needs_design=owes_design(tier)), {})
+    def new_change(self, change_id: str, tier: Tier, files: Mapping[str, str] | None = None) -> Path:
+        """A new draft change's folder, holding its state file and `files`, each by its path in the folder: a person's
+        to fill, so none is recorded as drafted, and filling it asks for no lesson (the code review of phase 26)."""
+        state = ChangeState(id=change_id, tier=tier, needs_design=owes_design(tier))
+        return self.write_change(state, files or {}, record=False)
 
     def taken(self, specs: Mapping[str, Spec]) -> set[str]:
         """Every requirement ID that is spoken for: in a living spec of `specs`, retired there, or spelled in a
@@ -237,14 +269,38 @@ class Workspace:
 
         A delta is read as text, not parsed: one that is off its grammar, mid-edit, still holds the IDs it adds."""
         taken = {held.id for spec in specs.values() for held in (*spec.requirements, *spec.retired)}
+        for _change_id, text in self._open_deltas():
+            taken.update(spelled.group(0) for spelled in REQ_ID.finditer(text))
+        return taken
+
+    def touching(self, change_id: str) -> dict[str, list[str]]:
+        """Each requirement another open change modifies or removes, and those changes, sorted. A delta is read as
+        text, as `taken` reads it, but an ID counts only as a requirement's heading under the MODIFIED or REMOVED
+        section: one a statement mentions is not changed by it."""
+        held: dict[str, set[str]] = {}
+        for other, text in self._open_deltas():
+            if other != change_id:
+                for req_id in changed_ids(text):
+                    held.setdefault(req_id, set()).add(other)
+        return {req_id: sorted(others) for req_id, others in held.items()}
+
+    def _open_deltas(self) -> Iterator[tuple[str, str]]:
+        """Each delta of each change not archived, as text, with its change: one that is off its grammar, mid-edit,
+        still holds its IDs. A change whose state does not read is taken to be open, so its IDs are never handed out
+        twice; a delta that will not open stops the command (found by the code review: its IDs went free)."""
         for change_id in self.changes():
             folder = self._folder(change_id)
-            if self._state(folder, change_id).status == "archived":  # history grows, and is not read
+            try:
+                archived = self._state(folder, change_id).status == "archived"  # history grows, and is not read
+            except WorkspaceError:
+                archived = False
+            if archived:
                 continue
             for capability in self._holding(folder / SPECS, SPEC_FILE):
-                text = _text_or_bytes(folder / SPECS / capability / SPEC_FILE)
-                taken.update(spelled.group(0) for spelled in REQ_ID.finditer(text))
-        return taken
+                yield (
+                    change_id,
+                    (folder / SPECS / capability / SPEC_FILE).read_bytes().decode("utf-8", errors="replace"),
+                )
 
     def _placed(self, folder: Path, files: Mapping[str, str]) -> dict[Path, str]:
         """Each of `files` by the path it takes in `folder`. `WorkspaceError` for a path that leaves it."""
@@ -253,14 +309,14 @@ class Workspace:
         except PathError as exc:
             raise WorkspaceError(f"the change cannot be written: {exc}") from exc
 
-    def write_change(self, state: ChangeState, files: Mapping[str, str]) -> Path:
+    def write_change(self, state: ChangeState, files: Mapping[str, str], *, record: bool = True) -> Path:
         """A new change made whole: its folder, each of `files` by its path in the folder, and its state, written
-        as one set, each file recorded as drafted. Where the write fails the folder is removed again, so no half-made
-        change is left."""
+        as one set, each file recorded as drafted where `record`. Where the write fails the folder is removed again,
+        so no half-made change is left."""
         folder = self.free(state.id)
         texts = self._placed(folder, files)
-        drafted = state.model_copy(update={"drafted": approval_files(files)})
-        texts[folder / STATE] = drafted.model_dump_json(indent=2)
+        drafted = state.model_copy(update={"drafted": approval_files(files) if record else {}})
+        texts[folder / STATE_FILE] = drafted.model_dump_json(indent=2)
         try:
             write_all(texts)
         except BaseException:
@@ -277,7 +333,7 @@ class Workspace:
         gone = list(gone)
         held = {name: mark for name, mark in state.drafted.items() if name not in gone}
         drafted = {**held, **approval_files(files)}
-        texts[folder / STATE] = state.model_copy(update={"drafted": drafted}).model_dump_json(indent=2)
+        texts[folder / STATE_FILE] = state.model_copy(update={"drafted": drafted}).model_dump_json(indent=2)
         write_all(texts)
         for path in self._placed(folder, dict.fromkeys(gone, "")):
             path.unlink(missing_ok=True)
@@ -294,6 +350,13 @@ class Workspace:
     def write_report(self, change_id: str, name: str, text: str) -> Path:
         """A generated report of a change, under its `reports/` folder: written whole, replacing the one before."""
         return self.write_into(change_id, {f"{REPORTS}/{name}": text})[0]
+
+    def drop(self, change_id: str, path: str) -> None:
+        """A file adk-spec generated in a change's folder removed, where there is one: what it said no longer holds.
+        One that will not go, held open on Windows, is left: found by the code review, its refusal lost a
+        verification paid for and not yet recorded."""
+        with contextlib.suppress(OSError, PathError):  # through a link, refused: found by a review, as a write is
+            inside(self._folder(change_id), *path.split("/")).unlink(missing_ok=True)
 
     def learn(self, sent_back: Iterable[tuple[str, str]]) -> None:
         """Each of `sent_back`, a stage and a problem its gate sent back that the next try fixed, noted in the lessons
@@ -318,15 +381,23 @@ class Workspace:
         write_text(path, text)
         return path
 
-    def save_state(self, state: ChangeState) -> None:
-        write_text(inside(self.home, CHANGES, state.id, STATE), state.model_dump_json(indent=2))
+    def save_state(self, state: ChangeState, *, files: Mapping[str, str] | None = None) -> list[Path]:
+        """A change's state written, with `files` of its folder, by their paths there, as one set: all, or none as
+        far as the file system allows. The paths of `files` as written."""
+        texts = self._placed(self._folder(state.id), files) if files else {}
+        written = list(texts)
+        texts[inside(self.home, CHANGES, state.id, STATE_FILE)] = state.model_dump_json(indent=2)
+        write_all(texts)
+        return written
 
     def _state(self, folder: Path, change_id: str) -> ChangeState:
         """A change's state file alone. `WorkspaceError` where it does not read, or names another change."""
         try:
-            state = ChangeState.model_validate_json(read_text(folder / STATE))
+            state = ChangeState.model_validate_json(read_text(folder / STATE_FILE))
+        except (NotTextError, OSError) as exc:  # found by the code review: UTF-16, as PowerShell 5.1's `>` writes
+            raise WorkspaceError(f"{self.shown(folder / STATE_FILE)} does not read: {exc}") from exc
         except ValidationError as exc:
-            shown = self.shown(folder / STATE)
+            shown = self.shown(folder / STATE_FILE)
             # A field it does not know is a newer adk-spec's: ignored, it would be dropped by the next save.
             if unknown := [error for error in exc.errors() if error["type"] == "extra_forbidden"]:
                 held = ".".join(str(part) for part in unknown[0]["loc"])
@@ -339,7 +410,7 @@ class Workspace:
             raise WorkspaceError(f"{shown} does not read: `{where}`: {first['msg']}") from exc
         if state.id != change_id:  # a renamed or copied folder: each save would go to the other change's file
             raise WorkspaceError(
-                f"{self.shown(folder / STATE)} names the change `{state.id}`, and its folder is `{change_id}`. "
+                f"{self.shown(folder / STATE_FILE)} names the change `{state.id}`, and its folder is `{change_id}`. "
                 "Make the two the same"
             )
         return state
@@ -353,9 +424,11 @@ class Workspace:
         folder = self._folder(change_id)
         state = self._state(folder, change_id)
         problems: list[Finding] = []
-        raw = _read(folder / BRIEF, str, BRIEF, problems) if (folder / BRIEF).is_file() else None
-        brief = _parsed(raw, parse_brief, BRIEF, problems) if raw is not None else None
-        tasks = _read(folder / TASKS, parse_tasks, TASKS, problems) if (folder / TASKS).is_file() else None
+        raw = _read(folder / BRIEF_FILE, str, BRIEF_FILE, problems) if (folder / BRIEF_FILE).is_file() else None
+        brief = _parsed(raw, parse_brief, BRIEF_FILE, problems) if raw is not None else None
+        tasks = (
+            _read(folder / TASKS_FILE, parse_tasks, TASKS_FILE, problems) if (folder / TASKS_FILE).is_file() else None
+        )
         deltas = {}
         for capability in self._holding(folder / SPECS, SPEC_FILE):
             shown = f"{SPECS}/{capability}/{SPEC_FILE}"
@@ -369,14 +442,14 @@ class Workspace:
                 problems.append(_misplaced(delta.capability, capability, shown))
             else:
                 deltas[capability] = delta
-        design = _read(folder / DESIGN, str, DESIGN, problems) if (folder / DESIGN).is_file() else None
+        design = _read(folder / DESIGN_FILE, str, DESIGN_FILE, problems) if (folder / DESIGN_FILE).is_file() else None
         change = Change(state=state, brief=brief, brief_raw=raw, deltas=deltas, tasks=tasks, design=design)
         return LoadedChange(change, problems)
 
     def approval_texts(self, change_id: str) -> dict[str, str]:
         """The text of each file an approval covers, by its path in the change's folder."""
         folder = self._folder(change_id)
-        paths = [BRIEF, DESIGN, TASKS]
+        paths = [BRIEF_FILE, DESIGN_FILE, TASKS_FILE]
         paths += [f"{SPECS}/{capability}/{SPEC_FILE}" for capability in self._holding(folder / SPECS, SPEC_FILE)]
         return {path: _text_or_bytes(folder / path) for path in paths if (folder / path).is_file()}
 
@@ -385,9 +458,12 @@ def _text_or_bytes(path: Path) -> str:
     """A file's text for a fingerprint. One that is not UTF-8 is read with its bad bytes replaced: the loader names
     its fault as a finding, and its fingerprint must not stop every other change from being read."""
     try:
-        return read_text(path)
-    except NotTextError:
-        return path.read_bytes().decode("utf-8", errors="replace")
+        try:
+            return read_text(path)
+        except NotTextError:
+            return path.read_bytes().decode("utf-8", errors="replace")
+    except OSError as exc:  # found by the fourth audit: one file that would not open stopped every command
+        return f"(the file could not be opened: {exc.strerror or exc})"
 
 
 def _misnamed(why: str, shown: str) -> Finding:
@@ -407,7 +483,10 @@ def _read[T](path: Path, parse: Callable[[str], T], shown: str, problems: list[F
     try:
         text = read_text(path)
     except NotTextError as exc:
-        problems.append(finding("syntax", str(exc), path=shown))
+        problems.append(finding(UNREAD, str(exc), path=shown))
+        return None
+    except OSError as exc:  # held open by another program, or a cloud placeholder: one file, not every change
+        problems.append(finding(UNREAD, f"the file could not be opened: {exc.strerror or exc}", path=shown))
         return None
     return _parsed(text, parse, shown, problems)
 

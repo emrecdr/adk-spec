@@ -13,7 +13,7 @@ import time
 import pytest
 
 from adk_spec.workspace import process, tests
-from adk_spec.workspace.tests import TAIL_MAX_CHARS, run_tests
+from adk_spec.workspace.tests import CUT_MARK, TAIL_MAX_CHARS, run_tests
 
 
 def program(tmp_path, body: str) -> list[str]:
@@ -25,7 +25,7 @@ def program(tmp_path, body: str) -> list[str]:
 
 def test_a_passing_run(tmp_path) -> None:
     run = run_tests(tmp_path, program(tmp_path, "print('all green')"), timeout=60)
-    assert run.outcome == "passed" and "all green" in run.tail
+    assert run.outcome == "passed" and "all green" in run.tail and CUT_MARK not in run.tail
 
 
 def test_a_failing_run_says_its_exit_code(tmp_path) -> None:
@@ -55,6 +55,7 @@ def test_a_program_not_found_or_named_by_a_relative_path_is_not_run(tmp_path) ->
 def test_only_the_end_of_a_long_output_is_kept(tmp_path) -> None:
     run = run_tests(tmp_path, program(tmp_path, "print('x' * 200_000)\nprint('THE END')"), timeout=60)
     assert len(run.tail) <= TAIL_MAX_CHARS and run.tail.rstrip().endswith("THE END")
+    assert run.tail.startswith(CUT_MARK), "phase 18: verify was given the end with no mark of the cut"
 
 
 def test_a_secret_the_tests_print_is_scrubbed(tmp_path) -> None:
@@ -63,9 +64,10 @@ def test_a_secret_the_tests_print_is_scrubbed(tmp_path) -> None:
     assert key not in run.tail and "[REDACTED" in run.tail
 
 
-def test_a_run_past_its_time_is_not_held_by_a_process_that_left_its_session(tmp_path) -> None:
+def test_a_run_past_its_time_is_not_held_by_a_process_that_left_its_session(tmp_path, monkeypatch) -> None:
     """A test that starts a server in a session of its own leaves it holding the output: waited for with no limit,
     it kept verify waiting as long as the server lived."""
+    monkeypatch.setattr(process, "DRAIN_S", 0.5)  # the wait is bounded all the same (the audit of 25 November, A8)
     code = (
         "import subprocess, sys, time\n"
         "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)'], start_new_session=True)\n"
@@ -214,6 +216,7 @@ def test_on_windows_a_run_that_ended_is_not_stopped_again(tmp_path, monkeypatch)
     stopped = []
     monkeypatch.setattr(process, "WINDOWS", True)
     monkeypatch.setattr(process, "_stopped", lambda _proc, windows: stopped.append(windows))
+    monkeypatch.setattr(process, "DRAIN_S", 0.2)  # its stop is a stand-in: the run is not waited out (A8)
     run_tests(tmp_path, program(tmp_path, "print('ok')"), timeout=60)
     assert stopped == []
     run_tests(tmp_path, program(tmp_path, "import time\ntime.sleep(2)"), timeout=0.5)
@@ -222,7 +225,7 @@ def test_on_windows_a_run_that_ended_is_not_stopped_again(tmp_path, monkeypatch)
 
 def test_a_path_entry_that_cannot_be_resolved_is_kept_as_it_was(tmp_path) -> None:
     """Found by an outside review: an entry `resolve` cannot read, as an unmounted drive on Windows, stopped verify."""
-    assert tests._not_own("/a\0b", tmp_path / ".venv")
+    assert process._not_own("/a\0b", tmp_path / ".venv")
 
 
 def test_a_program_that_ended_and_was_waited_for_is_not_stopped(monkeypatch) -> None:
@@ -233,6 +236,31 @@ def test_a_program_that_ended_and_was_waited_for_is_not_stopped(monkeypatch) -> 
     process.waited(started, 60)
     process.stop(started)
     assert stopped == []
+
+
+def test_the_tests_are_not_given_the_keys_adk_spec_read_from_its_own_env_file(tmp_path, monkeypatch) -> None:
+    """Found by the third audit: `verify` loaded the checkout's `.env` into its own environment, and handed it whole
+    to the project's test command, code an agent may just have written: the provider's key with it. A variable the
+    person's shell set stays, since `.env` never overrides one."""
+    monkeypatch.setenv("FROM_THE_SHELL", "kept")
+    code = "import os\nprint('file', os.environ.get('FROM_THE_FILE'))\nprint('shell', os.environ.get('FROM_THE_SHELL'))"
+    monkeypatch.setenv("FROM_THE_FILE", "a key")
+    run = run_tests(tmp_path, program(tmp_path, code), timeout=60, without=frozenset({"FROM_THE_FILE"}))
+    assert "file None" in run.tail and "shell kept" in run.tail
+
+
+def test_the_cli_says_which_variables_its_env_file_added(tmp_path, monkeypatch) -> None:
+    """What `verify` keeps from the tests: the names `.env` added, never one the shell had set."""
+    from adk_spec.interfaces import cli
+
+    env = tmp_path / ".env"
+    env.write_text("FROM_THE_FILE=a key\nFROM_THE_SHELL=from the file\n", encoding="utf-8")
+    monkeypatch.setenv("FROM_THE_SHELL", "kept")
+    monkeypatch.delenv("FROM_THE_FILE", raising=False)
+    try:
+        assert cli._loaded(env) == {"FROM_THE_FILE"} and os.environ["FROM_THE_SHELL"] == "kept"
+    finally:
+        os.environ.pop("FROM_THE_FILE", None)
 
 
 def test_off_windows_tying_a_processs_children_to_it_is_left_to_the_session() -> None:

@@ -62,12 +62,19 @@ def _refusal(workspace: Workspace, path: Path) -> str:
 
 
 def _taken(path: Path, mine: str) -> bool:
-    """Whether the file was made, a lock or a marker, saying `mine`. Where another run made it first, it is not."""
+    """Whether the file was made, a lock or a marker, saying `mine`. Where another run made it first, it is not. One
+    made that could not be written, on a full disk say, is removed: empty, it names no run, and would be refused to
+    every run after it until a person removed it."""
     try:
-        with path.open("xb") as made:  # made exclusively: it fails where the file is there
-            made.write(mine.encode())
+        made = path.open("xb")  # made exclusively: it fails where the file is there
     except FileExistsError:
         return False
+    try:
+        with made:
+            made.write(mine.encode())
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
     return True
 
 
@@ -91,10 +98,10 @@ def _left(path: Path) -> bool:
     """Whether the lock was left by a process of this machine that has ended. A lock that names no machine, as an
     older adk-spec's, or names another machine, or a running process, is not: on a shared drive its run may be on
     another machine."""
-    words = _said(path).split()
-    if len(words) < 2 or not words[0].isdigit():
+    pid, apart, node = _said(path).strip().partition(" ")  # a machine's name may hold a space: found by an audit
+    if not apart or not pid.isdigit():
         return False
-    return words[1] == platform.node() and not _alive(int(words[0]))
+    return node == platform.node() and not _alive(int(pid))
 
 
 def _alive(pid: int) -> bool:

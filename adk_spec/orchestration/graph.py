@@ -37,11 +37,10 @@ from ..domain.model import Brief, Delta, Finding, GrammarError, Spec, Tier
 from ..domain.tasks_md import parse_tasks, render_tasks
 from ..domain.validate import validate_brief, validate_delta, validate_tasks
 from ..workspace.context import ContextTooLargeError, living_text
-from ..workspace.layout import BRIEF as BRIEF_FILE
-from ..workspace.layout import SPEC_FILE, SPECS
+from ..workspace.layout import BRIEF_FILE, SPEC_FILE, SPECS
 from .gate import AGAIN, FAILURE, GIVE_UP, OK, PENDING, SENT_BACK, checked, tries_key
 from .plugins import STAGE_ERROR, Scrub, UsageLedger, roster
-from .stages import BRIEF_TEXT, FINDINGS, LIVING, REQUEST, TIER
+from .stages import BRIEF_TEXT, FINDINGS, LIVING, REQUEST, SIZED, TIER
 from .stages import brief as brief_stage
 from .stages import check as check_stage
 from .stages import deltas as deltas_stage
@@ -145,10 +144,10 @@ def _app(edges: list[Any], ledger: UsageLedger, recorder: BasePlugin | None = No
     return App(name=NAME, root_agent=Workflow(name=NAME, edges=edges), plugins=roster(ledger, recorder))
 
 
-def build_triage_app(*, ledger: UsageLedger, recorder: BasePlugin | None = None) -> App:
+def build_triage_app(known: Known, *, ledger: UsageLedger, recorder: BasePlugin | None = None) -> App:
     """Triage alone, behind its gate: the tier under `TIER`, `none` among them. `propose` sizes a request first, so
     that one owing no spec spends no reading of the code, and the brief is drafted after the reading, from it."""
-    return _app(_opening(_ended, "triage", "START", _ended), ledger, recorder)
+    return _app(_opening(_ended, "triage", "START", _ended, known), ledger, recorder)
 
 
 def build_smoke_app() -> App:
@@ -306,10 +305,30 @@ def _ended() -> Event:
     return Event(output="ended")
 
 
-def _sized(ctx: Context) -> Event:
-    """The model's tier. `none` ends the run with nothing drafted."""
-    chosen = Triage.model_validate(ctx.state[triage_stage.KEY]).tier
-    return Event(route=NONE if chosen == "none" else GO, state={TIER: chosen})
+#: What a request sized past the cap can do: no change exists yet to name fewer capabilities in (the code review of
+#: phase 26).
+SIZED_PAST = (
+    "Split a capability's spec, ask for a change that touches fewer, or name the tier with --tier, which skips this "
+    "sizing"
+)
+
+
+def _sizing(known: Known) -> Callable[[Context], Event]:
+    def sized(ctx: Context) -> Event:
+        """The model's tier, and the capabilities it found, which the brief starts from. `none` ends the run with
+        nothing drafted. Found by the third audit: the chat gave the brief no capabilities, where `propose` gives
+        them. Their living specs past what the deltas stage is given stop the run here, before the reading and the
+        brief are paid for (an outside audit of 171f1c4, H7)."""
+        chosen = Triage.model_validate(ctx.state[triage_stage.KEY])
+        if chosen.tier != "none":
+            try:
+                living_text(known.living, chosen.capabilities, remedy=SIZED_PAST)
+            except ContextTooLargeError as exc:
+                return Event(route=STOP, state={FAILURE: f"context: {exc}"})
+        found = {TIER: chosen.tier, SIZED: triage_stage.sized_text(chosen)}
+        return Event(route=NONE if chosen.tier == "none" else GO, state=found)
+
+    return sized
 
 
 def _open_points(ask: bool) -> Callable[[Context], Event]:
@@ -366,7 +385,7 @@ def _propose_edges(
     open_points = _open_points(ask)
     brief, brief_gate = brief_stage.build_brief(), checked(brief_stage.KEY, _check_brief, learns=True)
     return [
-        *_opening(brief, entry, start, ended),
+        *_opening(brief, entry, start, ended, known),
         (brief, brief_gate),
         (brief_gate, {OK: open_points, AGAIN: brief, GIVE_UP: ended}),
         (open_points, {NONE: gathered, SOME: _ended}),  # a run that asks ends there; a chat never asks
@@ -374,15 +393,16 @@ def _propose_edges(
     ]
 
 
-def _opening(brief: Any, entry: Entry, start: Any, ended: Any) -> list[Any]:
+def _opening(brief: Any, entry: Entry, start: Any, ended: Any, known: Known) -> list[Any]:
     """The edges up to the brief: through triage for a request to size, straight to it otherwise."""
     if entry == "brief":
         return [(start, brief)]
     triage, triage_gate = triage_stage.build_triage(), checked(triage_stage.KEY, lambda _state: [])
+    sized = _sizing(known)
     return [
         (start, triage, triage_gate),
-        (triage_gate, {OK: _sized, AGAIN: triage, GIVE_UP: ended}),
-        (_sized, {GO: brief, NONE: ended}),
+        (triage_gate, {OK: sized, AGAIN: triage, GIVE_UP: ended}),
+        (sized, {GO: brief, NONE: ended, STOP: ended}),
     ]
 
 
@@ -407,7 +427,7 @@ _NOTHING_YET: dict[str, None] = dict.fromkeys(
         *_DRAFTING,
         *(tries_key(stage) for stage in _DRAFTING),
         *(PENDING, SENT_BACK),
-        *(FAILURE, FINDINGS, STAGE_ERROR, TIER, ASKING, ROUNDS, BRIEF_TEXT, LIVING),
+        *(FAILURE, FINDINGS, STAGE_ERROR, TIER, SIZED, ASKING, ROUNDS, BRIEF_TEXT, LIVING),
         *(brief_stage.ANSWERS, brief_stage.REPLACES),
     )
 )
@@ -484,11 +504,17 @@ def build_verify_app(*, ledger: UsageLedger, required: frozenset[str], recorder:
     of `required`. Whether a verdict stands is decided afterwards, against the diff."""
 
     def check_verdicts(state: Mapping[str, Any]) -> list[str]:
-        given = {one.id.strip() for one in VerdictsDraft.model_validate(state[verify_stage.KEY]).verdicts}
-        missing = sorted(required - given)
-        return (
-            [f"no verdict was given for {', '.join(missing)}. Give one for each requirement listed."] if missing else []
-        )
+        said: dict[str, set[str]] = {}  # each requirement's verdicts, as given
+        for one in VerdictsDraft.model_validate(state[verify_stage.KEY]).verdicts:
+            said.setdefault(one.id.strip(), set()).add(one.verdict)
+        sent = []
+        if missing := sorted(required - said.keys()):
+            listed = "Give one for each requirement listed."
+            sent.append(coded("verify.no-verdict", f"no verdict was given for {', '.join(missing)}. {listed}"))
+        # Found by the fourth audit: a `met` and an `unmet` for one requirement, and the first one stood.
+        if twice := sorted(req for req in required & said.keys() if len(said[req]) > 1):
+            sent.append(coded("verify.verdict-twice", f"{', '.join(twice)} had verdicts that disagree. Give one each."))
+        return sent
 
     verify, verify_gate = verify_stage.build_verify(), checked(verify_stage.KEY, check_verdicts)
     edges: list[Any] = [("START", verify, verify_gate), (verify_gate, {OK: _ended, AGAIN: verify, GIVE_UP: _ended})]

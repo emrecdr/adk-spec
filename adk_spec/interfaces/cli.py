@@ -13,27 +13,35 @@ import getpass
 import json
 import os
 import re
+import signal
 import sys
+import time
+from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from importlib import metadata
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn
 
-from ..domain.brief_md import assumption_count, parse_brief, render_brief
-from ..domain.check import nameable, owed, removed
+from ..domain.brief_md import assumption_count, marker_of, parse_brief, render_brief
+from ..domain.changelog_md import changelog_entry, with_entry
+from ..domain.check import nameable, owed, removed, tasked
+from ..domain.ci_md import annotation_lines, step_summary
 from ..domain.context_md import (
     PARTIAL,
     PROFILE_HEADING,
     PROFILE_SECTIONS,
     SECTIONS,
     drafted_rules,
+    found_paths,
     render_context,
     unknown_count,
+    with_answers,
 )
-from ..domain.convert import kept_ids, render_design, revision, slug_of, to_findings, to_tasks
+from ..domain.convert import by_id, kept_ids, questions_of, render_design, revision, slug_of, to_findings, to_tasks
 from ..domain.delta_md import render_delta
+from ..domain.evidence_md import kept, render_evidence
 from ..domain.lifecycle import (
     DEMANDS,
     Step,
@@ -52,24 +60,42 @@ from ..domain.lifecycle import (
     checked,
     edited_drafts,
     first_of_two,
+    kept_bases,
+    merge_gate,
     missing_bases,
+    model_holds,
     next_step,
-    of_the_plan,
+    owes_approval,
     owes_design,
+    plan_blockers,
     reopened,
     verified,
     verify_blockers,
 )
 from ..domain.merge import MergeError, apply_delta
-from ..domain.model import TIERS, Brief, Change, ChangeState, Delta, Finding, GrammarError, Spec, Tier
+from ..domain.model import (
+    TIERS,
+    Brief,
+    Change,
+    ChangeState,
+    Delta,
+    Finding,
+    GrammarError,
+    Spec,
+    Tier,
+    Verification,
+)
+from ..domain.remaining import remaining, render_remaining
 from ..domain.report_md import left_out, place, render_check, render_tests, render_verify
+from ..domain.review_md import render_review, review_said
 from ..domain.secrets import scrub, scrub_lines
 from ..domain.spec_md import render_spec
+from ..domain.summary_md import render_summary
 from ..domain.tasks_md import render_tasks
-from ..domain.text import lines_of, plain, sha256_of
-from ..domain.validate import failed, finding, validate_spec
-from ..domain.verify import TestRun, Verdict, grounded
-from ..workspace.config import ConfigError
+from ..domain.text import counted, lines_of, plain, sha256_of
+from ..domain.validate import UNREAD, failed, finding, validate_spec
+from ..domain.verify import TestRun, Verdict, grounded, parts_of_diff
+from ..workspace.config import ConfigError, load_config
 from ..workspace.context import (
     CONSTITUTION_MAX_CHARS,
     ContextTooLargeError,
@@ -78,36 +104,58 @@ from ..workspace.context import (
     context_of,
     context_text,
     files_text,
+    graph_text,
     lessons_text,
     living_text,
     profile_text,
 )
-from ..workspace.files import NotTextError
-from ..workspace.git import DIFF_MAX_CHARS, GitError, head, is_repository, resolves
-from ..workspace.layout import BRIEF as BRIEF_FILE
+from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
+from ..workspace.files import NotTextError, append_text, read_text
+from ..workspace.git import DIFF_MAX_CHARS, GitError, committed_text, head, is_repository, resolves
+from ..workspace.graph import reach_text
 from ..workspace.layout import (
+    BRIEF_FILE,
+    CHANGELOG,
     CHANGES,
+    CONFIG,
     CONSTITUTION,
+    CONTEXT_FILE,
+    DESIGN_FILE,
+    EVIDENCE,
     LESSONS,
     PROFILE,
+    REMAINING,
+    REPORTS,
+    REVIEW,
     ROOT_NAME,
     SPEC_FILE,
     SPECS,
+    STATE_FILE,
+    SUMMARY,
+    TASKS_FILE,
     LoadedChange,
     Workspace,
     WorkspaceError,
     findings_of,
 )
-from ..workspace.layout import CONTEXT as CONTEXT_FILE
-from ..workspace.layout import DESIGN as DESIGN_FILE
-from ..workspace.layout import TASKS as TASKS_FILE
 from ..workspace.lock import held as lock_held
+from ..workspace.mcp_setup import MCP_FILE, OLDER_PARTS, write_mcp
 from ..workspace.paths import PathError
-from ..workspace.process import tie_children
+from ..workspace.process import TOOL_CALL, on_path, tie_children, without_own
 from ..workspace.runs import Recording
 from ..workspace.runs import write as write_run
-from ..workspace.source import NAME, Source, SourceError, repositories_named
-from ..workspace.tests import run_tests
+from ..workspace.skill import SKILL_PARTS, write_skill
+from ..workspace.source import NAME, Source, SourceError, Work, repositories_named
+from ..workspace.tests import PROVIDER_KEYS, run_tests
+
+if TYPE_CHECKING:  # the engine's types, for the checker alone: the command starts with no engine module loaded
+    from google.adk.apps.app import App
+
+    from ..orchestration.explore import Explored
+    from ..orchestration.graph import Known
+    from ..orchestration.plugins import UsageLedger
+    from ..orchestration.recorder import Recorder
+    from ..orchestration.run import Run
 
 EXIT_OK = 0
 #: A gate refused, or findings at the bar.
@@ -150,6 +198,28 @@ COMMAND_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
+#: Whether each command calls a model, said in its own help: the audit of 25 November (U5), a command's help listed
+#: its options alone, and a person could not tell what would be spent.
+CALLS_A_MODEL = {
+    "init": "yes, unless --no-explore",
+    "new": "no",
+    "validate": "no",
+    "status": "no",
+    "rebase": "no",
+    "approve": "on a standard or strict change whose check is missing or out of date",
+    "archive": "no",
+    "propose": "yes",
+    "plan": "yes; it reads the code too, unless the change has a context.md or --no-explore is given",
+    "check": "yes, unless --no-model",
+    "verify": "yes, where the change holds requirements",
+    "smoke": "yes, one small request, unless --check",
+    "models": "no; it asks the provider for its list",
+    "login": "no; it signs in to GitHub",
+}
+#: The one change's flow, closing the command's own help.
+FLOW = f"One change: propose, approve, implement, verify, archive. `{PROG} status` says what comes next."
+
+
 class _Top(_Parser):
     """The parser of the command itself, whose help lists the commands in their groups: what most people need
     first, and the rest apart."""
@@ -168,6 +238,7 @@ class _Top(_Parser):
         formatter.start_section("Options")
         formatter.add_arguments([action for action in self._actions if action.option_strings])
         formatter.end_section()
+        formatter.add_text(FLOW)
         return formatter.format_help()
 
 
@@ -179,13 +250,18 @@ def _parser() -> _Top:
 
     init = commands.add_parser("init", help=f"make the {ROOT_NAME} tree in this repository, and describe its code")
     init.add_argument("--no-explore", action="store_true", help="read none of the repository's code")
-    init.add_argument("--refresh", action="store_true", help="read the code again, and rewrite the profile")
+    init.add_argument(
+        "--refresh",
+        action="store_true",
+        help="read the code again and rewrite the profile, write the skill where it is missing or holds a text "
+        "adk-spec wrote, and add adk-spec to .mcp.json where it has none; with --no-explore, only the last two",
+    )
     init.set_defaults(handler=_init)
 
     new = commands.add_parser("new", help="start a change: its folder and its state file")
     new.add_argument("id", help="the change's name: lowercase words joined by hyphens")
     new.add_argument("--tier", choices=TIERS, help="how much ceremony it gets (default: the config's)")
-    new.set_defaults(handler=_new)
+    new.set_defaults(handler=_locked(_new))
 
     validate = commands.add_parser("validate", help="check the structure of the living specs and of open changes")
     validate.add_argument("id", nargs="?", help="one change to check, in place of every open one")
@@ -217,16 +293,20 @@ def _parser() -> _Top:
 
     propose = commands.add_parser("propose", help="draft a whole change from a request: brief, specs and tasks")
     propose.add_argument("request", help="what is wanted, in a sentence or a paragraph")
-    propose.add_argument("--id", help="the change's name (default: made from the brief's title)")
+    propose.add_argument(
+        "--id", help="the change's name (default: made from the brief's title); an open change's name revises it"
+    )
     propose.add_argument("--tier", choices=TIERS, help="how much ceremony (default: the model's call)")
     propose.add_argument("--no-input", action="store_true", help="ask no question: open points stay in the brief")
-    propose.add_argument("--no-explore", action="store_true", help="read none of the repository's code for the plan")
+    propose.add_argument("--no-explore", action="store_true", help="read none of the repository's code")
     propose.add_argument("--with", dest="with_", action="append", default=[], metavar="PATH", help=WITH_HELP)
-    propose.set_defaults(handler=_propose)
+    propose.set_defaults(handler=_drafting(_propose))
 
     plan = commands.add_parser("plan", help="draft a change's tasks again, and its design where one is owed")
     plan.add_argument("id", help="the change")
-    plan.add_argument("--replace", action="store_true", help="draft anew although a task of the list is ticked")
+    plan.add_argument(
+        "--replace", action="store_true", help="draft anew although a task is ticked, or the design was edited"
+    )
     plan.add_argument("--no-explore", action="store_true", help="read none of the repository's code for the plan")
     plan.add_argument("--with", dest="with_", action="append", default=[], metavar="PATH", help=WITH_HELP)
     plan.set_defaults(handler=_drafting(_planned))
@@ -250,24 +330,35 @@ def _parser() -> _Top:
     )
     verify.set_defaults(handler=_drafting(_verified))
 
-    smoke = commands.add_parser("smoke", help="run the triage stage alone, to prove an arm answers in a schema")
+    smoke = commands.add_parser("smoke", help="send one small request, to prove the provider answers")
     smoke.add_argument("--model", help="the model for this run alone, in place of the arm's")
     smoke.add_argument("--request", default=SMOKE_REQUEST, help="the change request to size")
     smoke.add_argument("--check", action="store_true", help="say whether the arm is ready, and call no model")
     smoke.add_argument("--json", action="store_true", help="print the result as JSON")
     smoke.set_defaults(handler=_smoke)
 
-    models = commands.add_parser("models", help="list the models the chosen arm serves: one request, no model call")
+    models = commands.add_parser("models", help="list the models the chosen provider serves")
     models.add_argument("--json", action="store_true", help="print the list as JSON")
     models.set_defaults(handler=_models)
 
     login = commands.add_parser("login", help="log in to GitHub Copilot once, with GitHub's device flow")
     login.add_argument("--force", action="store_true", help="log in again although a token is cached")
     login.set_defaults(handler=_login)
+    for row in commands._get_subactions():  # argparse's own help rows: each command's line, said again in its help
+        line = row.help or ""
+        calls = CALLS_A_MODEL[row.dest]
+        commands.choices[row.dest].description = f"{line[:1].upper()}{line[1:]}. Calls a model: {calls}."
     return parser
 
 
+#: When the command running now began: each progress line says the time since, across every recording it opens (the
+#: cleanup review of phase 22: kept per recording, the time ran back to 0:00 mid-command).
+_command_began = 0.0
+
+
 def main(argv: list[str]) -> int:
+    global _command_began
+    _command_began = time.monotonic()
     parser = _parser()
     args = parser.parse_args(argv)
     handler = getattr(args, "handler", None)
@@ -309,14 +400,16 @@ def _init(args: argparse.Namespace) -> int:
     """The `.spec` tree made, or found with `--refresh`; then the code read where it can be, a profile of the
     repository written, and the rules already true of the code drafted into the constitution while it is still the
     template. The tree is made first: no model, and no failure of one, ever leaves the person without it, and a
-    first `init` ends well whatever the reading came to. A refresh owes the profile, and says where it wrote none."""
-    if args.refresh and args.no_explore:
-        raise UsageError("--refresh reads the code again, and --no-explore reads none: give one of them")
+    first `init` ends well whatever the reading came to. A refresh owes the profile, and says where it wrote none;
+    with `--no-explore` it writes only what needs no model: the skill, missing or holding a text adk-spec wrote.
+    """
     if args.refresh:
         workspace = _workspace(args)
     else:
         workspace = Workspace.init(_unheld(Path(args.root).absolute()))
         print(f"made      {workspace.shown(workspace.home)}")
+    _skill(workspace)
+    _mcp(workspace)
     code = EXIT_OK
     if not args.no_explore:
         _load_env()
@@ -324,8 +417,70 @@ def _init(args: argparse.Namespace) -> int:
             kept, code = _described(workspace)
             _drafted(workspace, kept)
     later = f"; `{PROG} init --refresh` reads the code" if args.no_explore else ""
+    with contextlib.suppress(ConfigError):  # a config that does not read is said by the commands that read it
+        if not workspace.config().test:  # the audit of 25 November (U8): `verify` said so only after the work
+            print(f"tests     none named: {NO_TEST_COMMAND}")
     print(f'next      keep what is true in constitution.md, then run `{PROG} propose "<what you want>"`{later}')
     return code if args.refresh else EXIT_OK
+
+
+def _skill(workspace: Workspace) -> None:
+    """How an assistant uses adk-spec, written where the repository has none, and its text now where it holds one
+    adk-spec wrote: a refresh gives it to a workspace made before it. One that cannot be written is a line, never a
+    failed `init`: found by the code review, a `.claude` that was a file or a link failed the command after the tree
+    was made, and every refresh after it."""
+    shown = workspace.shown(workspace.root.joinpath(*SKILL_PARTS))
+    try:
+        done = write_skill(workspace.root)
+    except (NotTextError, PathError, OSError) as exc:
+        _skipped(shown, exc)
+        return
+    if done is not None:  # a skill the repository holds already may be its own: said as not adk-spec's, not edited
+        print(f"{done:<10}{shown}{': not the text adk-spec wrote' if done == 'kept' else ''}")
+
+
+def _skipped(shown: str, exc: Exception) -> None:
+    """A file `init` could not write, said on one line: never a failed `init` (the code review of phase 23)."""
+    if isinstance(exc, NotTextError):  # its own message names the path again, at length
+        print(f"skipped   {shown}: not UTF-8; save it as UTF-8")
+    else:
+        print(f"skipped   {shown}: {exc.strerror if isinstance(exc, OSError) and exc.strerror else exc}")
+
+
+#: Why `init` did what it did to the repository's `.mcp.json`, said after the file, by what it did.
+_MCP_WHY = {
+    "wrote": "",
+    "added": ": adk-spec beside the servers it held",
+    "kept": ": it names adk-spec already, in words of yours",
+    "skipped": ": it is no JSON object of servers; add adk-spec to it by hand",
+}
+
+
+def _mcp(workspace: Workspace) -> None:
+    """adk-spec's MCP server added to the repository's `.mcp.json`, and the install named where `adk-spec-mcp`,
+    which the entry runs, is not on PATH (the owner's choices, 27 November 2026)."""
+    shown = workspace.shown(workspace.root / MCP_FILE)
+    try:
+        done = write_mcp(workspace.root)
+    except (NotTextError, PathError, OSError) as exc:
+        _skipped(shown, exc)
+        return
+    if done == "elsewhere":
+        print(f"kept      {workspace.shown(workspace.root.joinpath(*OLDER_PARTS))}: it starts adk-spec already")
+        return
+    if done is not None:
+        print(f"{done:<10}{shown}{_MCP_WHY[done]}")
+    if done in (None, "wrote", "added") and not _editor_finds("adk-spec-mcp"):
+        named = f'"{CHECKOUT}"' if " " in str(CHECKOUT) else str(CHECKOUT)
+        how = f"uv tool install --editable {named}" if (CHECKOUT / "pyproject.toml").is_file() else "uv tool install"
+        print(f"mcp       adk-spec-mcp is not on PATH, so no editor can start it: run {how}")
+
+
+def _editor_finds(name: str) -> bool:
+    """Whether an editor would find the program `name` on PATH: PATH less this run's own environment, which `uv run`
+    puts first and an editor's PATH does not hold (the code review of phase 28), and with what stands after it (an
+    outside audit of 1805963: the installed tool behind it was never looked for)."""
+    return on_path(name, without_own(os.environ.get("PATH", ""))) is not None
 
 
 def _unheld(root: Path) -> Path:
@@ -350,15 +505,18 @@ def _described(workspace: Workspace) -> tuple[list[Any], int]:
         return [], EXIT_USAGE
     from ..orchestration.explore import DESCRIBE, MAX_CALLS, ROLES
     from ..orchestration.models import require_ready
-    from ..orchestration.stages import BRIEF_TEXT, TREE
-    from ..orchestration.stages import CONSTITUTION as RULES
+    from ..orchestration.stages import BRIEF_TEXT, RULES_TEXT, TREE
 
     if why := require_ready(roles=ROLES):
         print(f"not read  {why}. Once a model is set up, `{PROG} init --refresh` reads the code")
         return [], EXIT_USAGE
     print(f"reading   the code, to describe this repository: up to {MAX_CALLS} model calls. --no-explore skips it")
     # No profile and no deltas: a refresh reads the code afresh, not the profile it is about to replace.
-    seed = {RULES: constitution_text(workspace), BRIEF_TEXT: DESCRIBE, TREE: source.tree()}
+    seed = {
+        RULES_TEXT: constitution_text(workspace),
+        BRIEF_TEXT: DESCRIBE,
+        TREE: source.tree(),
+    }
     found, failure = _reading(workspace, "init", None, seed, None, source)
     print(f"explored  {_explored_said(found, 0, failure)}")
     if not found.statements:
@@ -374,15 +532,33 @@ def _drafted(workspace: Workspace, statements: Sequence[Any]) -> None:
     if workspace.drafted(drafted_rules(statements)):
         count = sum(one.kind == "convention" for one in statements)
         shown = workspace.shown(workspace.home / CONSTITUTION)
-        print(f"drafted   {count} rule{'' if count == 1 else 's'} into {shown}: keep, edit or delete each")
+        print(f"drafted   {counted(count, 'rule')} into {shown}: keep, edit or delete each")
 
 
 def _new(args: argparse.Namespace) -> int:
+    """A change written by hand: its state, and a brief to fill, its sections in order and each part to write an
+    open point that `validate` names (the audit of 25 November, U13)."""
     workspace = _workspace(args)
     tier = args.tier or workspace.config().default_tier
-    folder = workspace.new_change(args.id, tier)
-    print(f"made {workspace.shown(folder)}, a {tier} draft: write its brief.md, its deltas and its tasks.md")
+    folder = workspace.new_change(args.id, tier, {BRIEF_FILE: _brief_to_fill(args.id)})
+    print(f"made      {workspace.shown(folder)}, a {tier} draft")
+    _say_next(workspace, args.id, workspace.specs()[0])
     return EXIT_OK
+
+
+def _brief_to_fill(change_id: str) -> str:
+    """The brief `new` writes: every section, those a person must write each holding the question it answers."""
+    return render_brief(
+        Brief(
+            title=change_id.replace("-", " ").capitalize(),
+            why=marker_of("Why is this change needed?"),
+            what_changes=marker_of("What changes, as a person using it sees it?"),
+            non_goals="None.",
+            capabilities=(),
+            impact="None.",
+            assumptions="None.",
+        )
+    )
 
 
 def _prefix(change_id: str) -> str:
@@ -444,7 +620,7 @@ def _assessed(workspace: Workspace, change_id: str, living: dict[str, Spec], *, 
     return Assessed(loaded, found, stale, unchecked, drifted, files, seen)
 
 
-def _beside(workspace: Workspace, change: Any, living: dict[str, Spec]) -> dict[str, str]:
+def _beside(workspace: Workspace, change: Change, living: dict[str, Spec]) -> dict[str, str]:
     """The fingerprint of what a check reads beside a change's own files, by its path from the root: the rules of
     the repository, and the living spec of each capability the change touches. A check is of all of it: one that
     found something in the rules is stale once the rules change, as it is once a file of the change does."""
@@ -456,20 +632,90 @@ def _beside(workspace: Workspace, change: Any, living: dict[str, Spec]) -> dict[
 
 
 def _drifted(workspace: Workspace, state: ChangeState) -> bool:
+    """Whether the work changed since a change was verified, or cannot be compared with what was: either is not
+    what was judged. Asked of git for a verified change alone."""
+    return _drift(workspace, state) is not False
+
+
+def _drift(workspace: Workspace, state: ChangeState) -> bool | None:
     """Whether the work changed since a change was verified: its diff against the same commit is no longer the one
-    that was judged. True too where the two cannot be compared. Asked of git for a verified change alone."""
+    that was judged. None where the two cannot be compared: a repository gone, or a commit a shallow clone lacks."""
     held = state.verification
     if state.status != "verified" or held is None:
         return False
     try:
-        return sha256_of(_sources(workspace, state.repositories).work(held.base, held.bases)[0]) != held.diff
-    except GitError, SourceError:  # a repository gone, or no longer readable beside this one: not what was judged
-        return True
+        work = _sources(workspace, state.repositories).work(held.base, held.bases)
+    except GitError, SourceError:
+        return None
+    # Or the fingerprint an older adk-spec recorded, of the diff as a stage is shown it: found by the code review,
+    # every change it verified read as drifted after the upgrade.
+    return held.diff != work.fingerprint and held.diff != sha256_of(work.text)
 
 
-def _say_next(workspace: Workspace, change_id: str, living: dict[str, Spec]) -> None:
-    """The line every command that changes a change ends on: what comes next, read from the files as they now are."""
-    print(f"next      {_assessed(workspace, change_id, living).step.phrase}")
+def _living(workspace: Workspace, refused: str) -> dict[str, Spec]:
+    """The living specs, every one of which reads. `NotYetError` where one does not, its faults printed first: a spec
+    that does not read would pass for a capability not yet there, and which requirements exist would be unknown."""
+    living, unread = workspace.specs()
+    if unread:
+        _printed(unread)
+        raise NotYetError(f"{refused}: a living spec does not read. Fix it first")
+    return living
+
+
+def _say_next(
+    workspace: Workspace,
+    change_id: str,
+    living: dict[str, Spec],
+    *,
+    drift: bool = True,
+    plan: str | None = None,
+    first: str | None = None,
+) -> None:
+    """The line every command that changes a change ends on: what comes next, read from the files as they now are.
+    Without `drift`, git is not asked whether the work moved: `verify` has just measured it. A `plan` the step names
+    is said as `plan` gives it, with the flags this run's plan goes on with: found by the cleanup review, a second
+    wording of the step named a plan its holds refused. Where no approval covers the change's files, a person reads
+    it before approving: its view, `reports/review.md`, is written again first. What a person reads `first`, where a
+    plan was just drafted, is said on one line with the view (the audit of 25 November, U9)."""
+    assessed = _assessed(workspace, change_id, living, drift=drift)
+    deltas = assessed.loaded.change.deltas
+    # A draft, a strict one approved once among them, or an approved change edited since, owes an approval: its view
+    # is written for the person who gives it. Found by the code review: a second approver read the view of before.
+    owed = owes_approval(assessed.state, assessed.stale)
+    view = _view_written(workspace, change_id, deltas, living) if owed and deltas else None
+    if view is not None:
+        shown, overlaps = view
+        said = review_said(deltas, overlaps)
+        print(f"read      {first}, then {REPORTS}/{REVIEW} ({said})" if first else f"review    {shown}: {said}")
+    elif first:
+        print(f"read      {first} first")
+    phrase = assessed.step.phrase
+    print(f"next      {phrase.replace(f'`{PROG} plan {change_id}`', plan) if plan else phrase}")
+
+
+def _view_written(
+    workspace: Workspace, change_id: str, deltas: Mapping[str, Delta], living: Mapping[str, Spec]
+) -> tuple[str, dict[str, list[str]]] | None:
+    """The approver's view of a change written again: where it is, as shown, and the overlaps it names. None where it
+    cannot be written, a file that will not open or a folder the path rules refuse: the view is an aid, and found by
+    the code review, its fault failed commands whose work was done."""
+    overlaps = _overlaps(workspace, change_id, deltas)
+    try:
+        path = workspace.write_report(change_id, REVIEW, render_review(change_id, deltas, living, overlaps))
+    except OSError, WorkspaceError:
+        return None
+    return workspace.shown(path), overlaps
+
+
+def _overlaps(workspace: Workspace, change_id: str, deltas: Mapping[str, Delta]) -> dict[str, list[str]]:
+    """Each requirement this change modifies or removes that another open change modifies or removes too. Nothing
+    where another change's delta will not open: the view is the approver's aid, and `archive` still stops."""
+    own = {req.id for delta in deltas.values() for req in (*delta.modified, *delta.removed)}
+    try:
+        touched = workspace.touching(change_id)
+    except OSError, WorkspaceError:
+        return {}
+    return {req_id: others for req_id, others in touched.items() if req_id in own}
 
 
 def _of_specs(workspace: Workspace) -> tuple[dict[str, Spec], list[Finding]]:
@@ -499,17 +745,70 @@ def _validate(args: argparse.Namespace) -> int:
             )
         )
     for change_id in [args.id] if args.id else workspace.changes():
-        if workspace.state(change_id).status == "archived":  # folded in, its delta has no base now: nothing to check
+        try:
+            state = workspace.state(change_id)
+        except WorkspaceError as exc:  # one change whose state does not read stops no other's check
+            if args.id:
+                raise
+            unread = workspace.shown(workspace.home / CHANGES / change_id / STATE_FILE)
+            found.append(finding("change.unreadable", str(exc), path=unread))
             continue
-        found += _assessed(workspace, change_id, living, drift=False).findings
+        if state.status != "archived":  # folded in, an archived change's delta has no base now: nothing to check
+            assessed = _assessed(workspace, change_id, living, drift=False)
+            found += assessed.findings + _gated(workspace, assessed)
+    found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
     stops = failed(found, strict=args.strict)
     if args.json:
         print(json.dumps({"findings": [held.model_dump() for held in found], "failed": stops}, indent=2))
         return EXIT_FINDINGS if stops else EXIT_OK
+    github = os.environ.get("GITHUB_ACTIONS") == "true"
+    # GitHub reads no command in the plain lines: found by the code review, a path holding a line break could have it
+    # read one, and switch the annotations off.
+    token = os.urandom(16).hex()
+    if github:
+        print(f"::stop-commands::{token}")
     _printed(found)
-    errors = sum(held.severity == "ERROR" for held in found)
-    print(f"{errors} errors, {sum(held.severity == 'WARNING' for held in found)} warnings")
+    severities = Counter(held.severity for held in found)
+    notes = severities["INFO"]  # counted where printed (the audit of 25 November, U10)
+    said = f", {counted(notes, 'note')}" if notes else ""
+    print(f"{counted(severities['ERROR'], 'error')}, {counted(severities['WARNING'], 'warning')}{said}")
+    if github:
+        print(f"::{token}::")
+        _annotated(workspace, found, failed=stops)
     return EXIT_FINDINGS if stops else EXIT_OK
+
+
+def _gated(workspace: Workspace, assessed: Assessed) -> list[Finding]:
+    """What a merge gate reads of a change beyond its own findings, `lifecycle.merge_gate`, pathed from the root."""
+    state = assessed.state
+    try:
+        drift = _drift(workspace, state)
+    except ConfigError, NotTextError, OSError:  # a config that does not read: the gate cannot compare, goes on
+        drift = None
+    found = merge_gate(state, assessed.stale, drift, record=STATE_FILE)
+    return _from_root(state.id, found)
+
+
+def _from_the_top(workspace: Workspace, found: Sequence[Finding]) -> list[Finding]:
+    """Findings with their paths from the checkout's top, as GitHub reads an annotation's: found by the code review,
+    a `.spec/` below the top was annotated on files GitHub could not find."""
+    root = workspace.root.resolve()
+    top = Path(os.environ.get("GITHUB_WORKSPACE") or root).resolve()
+    if root == top or not root.is_relative_to(top):  # at the top, or not under it: the paths are left as they are
+        return list(found)
+    below = root.relative_to(top).as_posix()
+    return [held.model_copy(update={"path": f"{below}/{held.path}"}) if held.path else held for held in found]
+
+
+def _annotated(workspace: Workspace, found: Sequence[Finding], *, failed: bool) -> None:
+    """In GitHub Actions: each finding as an annotation on its line, and the summary on the run's page, where the
+    runner names a file for it. A summary that cannot be written is left out: the annotations are said."""
+    found = _from_the_top(workspace, found)
+    for line in annotation_lines(found):
+        print(line)
+    if target := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with contextlib.suppress(OSError):
+            append_text(Path(target), step_summary(found, failed=failed))
 
 
 #: How `status` groups changes: by who makes the next step happen.
@@ -521,40 +820,87 @@ def _status(args: argparse.Namespace) -> int:
     living, _found = workspace.specs()
     rows = []
     for change_id in workspace.changes():
-        if not args.all and workspace.state(change_id).status == "archived":  # history, which is not read
+        try:
+            if not args.all and workspace.state(change_id).status == "archived":  # history, which is not read
+                continue
+            assessed = _assessed(workspace, change_id, living)
+        except WorkspaceError as exc:  # one change that does not read stops no other: it is named, and why
+            rows.append(
+                {"id": change_id, "tier": "-", "status": "unread", "actor": "you", "next": str(exc), "tasks": ""}
+            )
             continue
-        assessed = _assessed(workspace, change_id, living)
         state, step = assessed.state, assessed.step
-        row = {"id": change_id, "tier": state.tier, "status": state.status, "actor": step.actor, "next": step.phrase}
-        rows.append(row)
+        rows.append(
+            {
+                "id": change_id,
+                "tier": state.tier,
+                "status": state.status,
+                "actor": step.actor,
+                "next": step.phrase,
+                "tasks": _progress(assessed.loaded.change),  # empty for a draft
+            }
+        )
     if args.json:
         print(json.dumps({"changes": rows}, indent=2))
     elif not rows:
         print(f'no open changes: run {PROG} propose "<what you want>"')
     else:
         width = max(len(row["id"]) for row in rows)
+        ticked = max(len(row["tasks"]) for row in rows)  # a column only where a row has a count
         groups = [(heading, [row for row in rows if row["actor"] == actor]) for actor, heading in GROUPS]
         for at, (heading, held) in enumerate(group for group in groups if group[1]):
             print(("\n" if at else "") + heading)
             for row in held:
-                print(f"  {row['id']:<{width}}  {row['tier']:<8}  {row['status']:<8}  {row['next']}")
+                count = f"{row['tasks']:<{ticked}}  " if ticked else ""
+                print(f"  {row['id']:<{width}}  {row['tier']:<8}  {row['status']:<8}  {count}{row['next']}")
+    if not args.json:
+        _suspects_said(workspace, living)
+        _profile_said(workspace)
     return EXIT_OK
+
+
+def _progress(change: Change) -> str:
+    """How many of a change's tasks are ticked, of how many, once it is past its draft: `3/7`. Empty for a draft, and
+    for a list off its grammar, whose fault `validate` says (the audit of 25 November, U13)."""
+    tasks = [task for group in change.tasks or () for task in group.tasks]
+    if change.state.status == "draft" or not tasks:
+        return ""
+    return f"{sum(task.done for task in tasks)}/{len(tasks)}"
+
+
+def _suspects_said(workspace: Workspace, living: Mapping[str, Spec]) -> None:
+    """One line for each capability holding a requirement whose evidence is gone from the code: `validate` names
+    them."""
+    gone = Counter(held.path for held in evidence_findings(workspace, living) if held.code == "spec.evidence-gone")
+    for path, count in sorted(gone.items()):
+        capability = Path(path or "").parent.name
+        print(f"{capability}: {counted(count, 'requirement')} suspect ({PROG} validate lists them)")
+
+
+def _profile_said(workspace: Workspace) -> None:
+    """One line where quotes of `.spec/profile.md`, which every drafting stage reads, are no longer in the code."""
+    gone, looked = profile_gone(workspace)
+    if gone:
+        said = f"{gone} of {counted(looked, 'quote')}"
+        print(f"profile: {said} no longer in the code (`{PROG} init --refresh` reads it again)")
 
 
 def _rebase(args: argparse.Namespace) -> int:
     """Record the fingerprint each modified or removed requirement has in the living spec now. New bases void an
     approval, since it was given against the old ones; unchanged bases leave everything as it was."""
     workspace = _workspace(args)
-    state = workspace.load_change(args.id).change.state
+    loaded = workspace.load_change(args.id)
+    state = loaded.change.state
     if state.status == "archived":
         print(f"{PROG}: `{args.id}` is archived already: nothing to rebase", file=sys.stderr)
         return EXIT_FINDINGS
-    living, of_specs = workspace.specs()
-    if of_specs:  # a spec that does not read would pass for one not there, and every base on it would be dropped
-        _printed(of_specs)
-        print(f"{PROG}: `{args.id}` is not rebased: a living spec does not read. Fix it first", file=sys.stderr)
-        return EXIT_FINDINGS
-    held = capture_bases(workspace.load_change(args.id).change.deltas, living)
+    living = _living(workspace, f"`{args.id}` is not rebased")  # or every base on an unread spec would be dropped
+    if unread := [
+        held for held in loaded.problems if _of_a_delta(held)
+    ]:  # found by the code review: a delta not read held no base, all dropped
+        _printed(_from_root(args.id, unread))
+        raise NotYetError(f"`{args.id}` is not rebased: a delta does not read, and its bases would be dropped")
+    held = capture_bases(loaded.change.deltas, living)
     for req_id in sorted(held):
         was = state.bases.get(req_id)
         print(f"{req_id}  {'recorded' if was is None else 'unchanged' if was == held[req_id] else 'was stale'}")
@@ -564,10 +910,11 @@ def _rebase(args: argparse.Namespace) -> int:
         print(f"{req_id}  dropped")
     if held == state.bases:
         print("nothing to record: every base stands")
-        return EXIT_OK
-    workspace.save_state(reopened(state, bases=held))
-    if state.approval is not None:
-        print(f"the approval is void: read what was stale, then run `{PROG} approve {args.id}` again")
+    else:
+        workspace.save_state(reopened(state, bases=held))
+        if state.approval is not None:
+            print("the approval is void: the bases were recorded anew")
+    _say_next(workspace, args.id, living)  # it ends on what comes next, as every command that moves a change does
     return EXIT_OK
 
 
@@ -584,22 +931,47 @@ def _based(workspace: Workspace, change_id: str, living: dict[str, Spec]) -> Non
         print(f"based     {', '.join(sorted(missing))} as the living spec holds {them} now")
 
 
-def _checked_first(workspace: Workspace, change_id: str, living: dict[str, Spec], assessed: Assessed) -> _Checked:
-    """The check an approval makes of a change whose check is missing or stale, as `check` makes it. Where no
-    provider is ready, the refusal names the way that needs none."""
+def _checked_first(
+    workspace: Workspace, change_id: str, living: dict[str, Spec], assessed: Assessed, override: str | None
+) -> _Checked | None:
+    """The check an approval makes of a change whose check is missing or stale, as `check` makes it. Where it cannot
+    be made, no provider being ready or more than a model is given to read, the refusal names the way that needs
+    none; or nothing, where a model's check found what blocks and the person's reason, on a tier that takes one,
+    sets that aside: they were shown it. Found by the code review, twice: else no such change was ever approved."""
     _load_env()
     try:
         return _check_made(workspace, change_id, living, assessed, no_model=False)
-    except (UsageError, ContextTooLargeError) as exc:  # no provider, or more than a model is given to read
-        raise UsageError(
-            f"{exc}. `approve` checks a {assessed.state.tier} change first: put that right, or run "
-            f"`{PROG} check {change_id} --no-model` and approve again"
-        ) from exc
+    except (UsageError, ContextTooLargeError) as exc:
+        tier, held = assessed.state.tier, model_holds(assessed.state, assessed.seen)
+        if held and override:  # a tier that takes no reason refused one before this
+            print(f"note      the check was not made again: {exc}. Your reason sets aside what the model's check found")
+            return None
+        # Found by the code review: `check --no-model` was named where it refuses, a model's finding standing.
+        way = f"or run `{PROG} check {change_id} --no-model` and approve again"
+        if held:
+            aside = ", or set it aside with --override and your reason" if DEMANDS[tier].override else ""
+            way = f"then approve again{aside}: only a model clears what a model found"
+        raise UsageError(f"{exc}. `approve` checks a {tier} change first: put that right, {way}") from exc
+
+
+def _said_check(made: _Checked, state: ChangeState) -> None:
+    """The check an approval made, said: what blocks, how many findings, what was left out, what it cost."""
+    stopped = blocking(state, made.findings)
+    _printed(stopped)
+    count = len(made.findings)
+    print(f"checked   {made.report}: {counted(count, 'finding')}, {len(stopped)} blocking")
+    if made.dropped:  # found by the fourth audit: said by `check` alone, never by the check `approve` makes
+        print(f"note      {left_out(made.dropped)}")
+    if made.ledger is not None:
+        print(f"tokens    {_spent(made.ledger)}")
 
 
 def _refused(change_id: str, blockers: list[Finding]) -> int:
+    """An approval refused, by the findings printed above it, which say what to do. Found by the third audit: a
+    count of its own, "1 findings block it", read against the check's "2 blocking"."""
     _printed(blockers)
-    print(f"{PROG}: `{change_id}` is not approved: {len(blockers)} findings block it", file=sys.stderr)
+    said = "the findings above block it" if len(blockers) > 1 else "the finding above blocks it"
+    print(f"{PROG}: `{change_id}` is not approved: {said}", file=sys.stderr)
     return EXIT_FINDINGS
 
 
@@ -607,12 +979,11 @@ def _approve(args: argparse.Namespace) -> int:
     """An approval, with what it needs done first: a base recorded where one is missing, and the check made where
     none is current. A person decides once; the tool's own work is no step of theirs."""
     workspace = _workspace(args)
-    living, of_specs = workspace.specs()
-    if of_specs:  # the code's check of coverage steps aside while a living spec is unread: nothing is approved so
-        _printed(of_specs)
-        raise NotYetError(f"`{args.id}` is not approved: a living spec does not read. Fix it first")
+    living = _living(workspace, f"`{args.id}` is not approved")  # coverage is unknown while a spec is unread
     _based(workspace, args.id, living)
-    assessed = _assessed(workspace, args.id, living)
+    assessed = _assessed(
+        workspace, args.id, living, drift=False
+    )  # an approval reads no drift: `_say_next` asks git once
     demands = DEMANDS[assessed.state.tier]
     if args.override and not demands.override:
         raise UsageError(f"a {assessed.state.tier} change sets no blocking finding aside: fix it, then approve again")
@@ -621,18 +992,15 @@ def _approve(args: argparse.Namespace) -> int:
     if blockers := approve_blockers(assessed.state, assessed.findings, strict=args.strict):
         return _refused(args.id, blockers)
     first = approval_checks_first(assessed.unchecked)
-    if first:
-        made = _checked_first(workspace, args.id, living, assessed)
+    made = _checked_first(workspace, args.id, living, assessed, args.override) if first else None
+    if made is not None:
         if made.failure:
             return _unfinished(f"the check did not finish, and nothing was approved: {made.failure}", made.ledger)
-        stopped = blocking(assessed.state, made.findings)
-        _printed(stopped)
-        count = len(made.findings)
-        print(f"checked   {made.report}: {count} finding{'' if count == 1 else 's'}, {len(stopped)} blocking")
-        print(f"tokens    {_spent(made.ledger)}")
-        assessed = _assessed(workspace, args.id, living)
+        _said_check(made, assessed.state)
+        assessed = _assessed(workspace, args.id, living, drift=False)
+    aside = first and made is None  # a model's check that could not be made again, set aside by a reason
     # A reason sets aside only what a person was shown: a check recorded before this run, never one it made.
-    if blockers := check_stops(assessed.unchecked, override=bool(args.override) and not first):
+    if not aside and (blockers := check_stops(assessed.unchecked, override=bool(args.override) and not first)):
         if args.override and first:
             print(
                 f"{PROG}: --override was not applied: this run made the check, so read what it found first, then "
@@ -643,12 +1011,17 @@ def _approve(args: argparse.Namespace) -> int:
     files = assessed.files  # as they were read for the assessment that found the check current: no later read
     at = datetime.now(UTC).isoformat(timespec="seconds")
     # A reason is recorded only where it set something aside: a blocking finding of the check.
-    reason = args.override if any(held.code == "check.blocking" for held in assessed.unchecked) else None
+    reason = args.override if aside or any(held.code == "check.blocking" for held in assessed.unchecked) else None
     began, commit = _where_work_begins(workspace, assessed)
     held = approve(assessed.state, files=files, by=by, at=at, override=reason, commit=commit, others=began)
     edited = edited_drafts(assessed.state, files)
     workspace.save_state(held)
+    _aids_written(workspace, args.id, _after_approval_aids(assessed.loaded.change, held))
     _said_approved(held, by, len(files))
+    # A change still owing an approval gets a `review` line next, which names them: found by the closing code review.
+    if not owes_approval(held, ()) and (overlaps := _overlaps(workspace, args.id, assessed.loaded.change.deltas)):
+        named = "; ".join(f"{req_id} ({', '.join(others)})" for req_id, others in sorted(overlaps.items()))
+        print(f"note      also changed by another open change: {named}. The second to archive is stopped: rework it")
     if edited:
         print(
             f"lessons   {', '.join(edited)} edited since drafted: say what you corrected in one line in "
@@ -656,6 +1029,14 @@ def _approve(args: argparse.Namespace) -> int:
         )
     _say_next(workspace, args.id, living)
     return EXIT_OK
+
+
+def _after_approval_aids(change: Change, held: ChangeState) -> dict[str, str | None]:
+    """The reports an approval rewrites: what a verification said and left to do goes where it was of other files,
+    or there was none; a summary it keeps names the approval as it now stands."""
+    if held.verification is None:
+        return dict.fromkeys((REMAINING, SUMMARY))
+    return {SUMMARY: render_summary(change, held)}
 
 
 def _approver(args: argparse.Namespace, assessed: Assessed) -> str:
@@ -682,11 +1063,11 @@ def _where_work_begins(workspace: Workspace, assessed: Assessed) -> tuple[dict[s
 def _said_approved(held: ChangeState, by: str, count: int) -> None:
     """What an approval says, in one line: the first of two names, or the approval, with the first name where it is
     the second. Who approves next is the next line's to say."""
-    if held.status != "approved":
+    if first_of_two(held, ()):  # found by the cleanup review: a verified change approved again is not a first of two
         said = f"once, by {by}"
     else:
         said = f"by {by}" + (f", after {held.approval.by}" if held.approval and held.approval.second else "")
-    print(f"approved `{held.id}` {said}: {count} files recorded")
+    print(f"approved  {held.id} {said}: {counted(count, 'file')} recorded")
 
 
 def _began(workspace: Workspace, state: ChangeState) -> dict[str, str]:
@@ -736,17 +1117,43 @@ def _archive(args: argparse.Namespace) -> int:
             refused += [held.model_copy(update={"path": path}) for held in exc.findings]
     if refused:
         _printed(refused)
-        print(f"{PROG}: `{args.id}` is not archived, and no file was written", file=sys.stderr)
+        print(f"{PROG}: `{args.id}` is not archived, and no spec was written", file=sys.stderr)
         if any(held.code == "delta.base-stale" for held in refused):
+            view = _view_written(workspace, args.id, loaded.change.deltas, living)
+            shown = view[0] if view else "the current requirement"
             print(
-                f"{PROG}: the living spec changed after this delta was based on it: read the current requirement, "
-                f"update the delta, then run {PROG} rebase and approve again",
+                f"{PROG}: the living spec changed after this delta was based on it: read {shown}, update the delta, "
+                f"then run `{PROG} rebase {args.id}` and approve again",
                 file=sys.stderr,
             )
         return EXIT_FINDINGS
-    workspace.write_specs(merged, state=state.model_copy(update={"status": "archived"}))
-    print(f"archived `{args.id}`: folded into {', '.join(sorted(merged)) or 'no spec'}")
+    # The lines that proved each requirement, beside its living spec: the next change and `validate` read them.
+    files, left = evidence_folded(workspace, state, loaded.change.deltas)
+    if (logged := _logged(workspace, args.id, loaded.change.deltas)) is not None:
+        files[CHANGELOG] = logged
+    workspace.write_specs(merged, state=state.model_copy(update={"status": "archived"}), files=files)
+    print(f"archived  {args.id}: folded into {', '.join(sorted(merged)) or 'no spec'}")
+    for shown in left:
+        print(f"kept      {shown}: it would not read or be written, a link or not UTF-8: nothing was added")
+    if logged is None:
+        print(
+            f"kept      {workspace.shown(workspace.home / CHANGELOG)}: it would not read or be written, a link, not "
+            f"UTF-8 or a code fence never closed: the entry of `{args.id}` was not added, so add it by hand"
+        )
+    print("next      commit .spec/ with the code")
     return EXIT_OK
+
+
+def _logged(workspace: Workspace, change_id: str, deltas: Mapping[str, Delta]) -> str | None:
+    """The changelog with this change's entry first; None where the one there does not read, which is left as it is."""
+    path = workspace.home / CHANGELOG
+    if not workspace.writable(CHANGELOG):  # a link the archive's write would refuse, and stop on
+        return None
+    try:
+        text = read_text(path) if path.is_file() else None
+        return with_entry(text, changelog_entry(change_id, date.today().isoformat(), deltas))  # the person's day
+    except NotTextError, OSError, GrammarError:  # a code fence never closed in it too: where it goes is a guess
+        return None
 
 
 # The commands that call a model, or log in to one.
@@ -758,24 +1165,43 @@ def _env_file() -> Path | None:
     return CHECKOUT / ".env" if (CHECKOUT / "pyproject.toml").is_file() else None
 
 
+#: The names the checkout's `.env` added to this process's environment: adk-spec's own, kept from a project's tests.
+_FROM_ENV_FILE: set[str] = set()
+
+
 def _load_env() -> None:
     """The checkout's `.env` read into the environment, the shell winning over the file."""
     path = _env_file()
-    if path is None:
-        return
+    if path is not None:
+        _FROM_ENV_FILE.update(_loaded(path))
+
+
+def _loaded(path: Path) -> set[str]:
+    """`.env` at `path` read into the environment, never over a variable already set: the names it added."""
     from dotenv import load_dotenv
 
+    before = set(os.environ)
     try:
         load_dotenv(path, override=False, encoding="utf-8")
     except UnicodeDecodeError as exc:
         raise UsageError(f"{path} is not UTF-8. Save it as UTF-8: Windows PowerShell 5.1's `>` writes UTF-16") from exc
+    return set(os.environ) - before
 
 
 def _line() -> str:
     """One line a person typed, or nothing where the input is over, closed, or holds bytes that are no text."""
     try:
+        # Where a person types and reads (U6): an output that goes to a pipe or a file would hold the prompt glued to
+        # its next line (the code review of phase 22).
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            # Through `input`, where `readline` edits the line: read raw, an arrow key printed `^[[D` (an outside
+            # audit of 1805963). Windows has no `readline`, and its console edits the line itself.
+            with contextlib.suppress(ImportError):
+                import readline  # noqa: F401  # its import is what turns line editing on
+
+            return input("answer> ") + "\n"
         return sys.stdin.readline()
-    except OSError, ValueError:  # a closed stream; a `UnicodeDecodeError` is a `ValueError`
+    except EOFError, OSError, ValueError:  # the input's end; a closed stream; a `UnicodeDecodeError` is a `ValueError`
         return ""
 
 
@@ -783,9 +1209,12 @@ def _answered(questions: list[dict[str, Any]]) -> list[str]:
     """A round of questions put to the person on the terminal, one at a time: the answer to each, in their order.
     A line is the answer; `=` takes the suggestion; an empty line leaves the point open; the end of the input, or
     no input at all, answers every question still to come with nothing."""
-    points = "1 point" if len(questions) == 1 else f"{len(questions)} points"
-    print(f"The brief leaves {points} open. A line answers. `yes` or `=` takes the suggestion.")
-    print("An empty line leaves the point open.")
+    points = "1 point is" if len(questions) == 1 else f"{len(questions)} points are"
+    # The audit of 25 November (U6): "A line answers" said little of what to do.
+    print(
+        f"{points} open. Type an answer and press Enter; = takes the suggestion, and yes one that says yes; an empty "
+        "line leaves it open in brief.md."
+    )
     answers: list[str] = []
     ended = sys.stdin is None  # a process started with no terminal and no pipe
     for number, question in enumerate(questions, 1):
@@ -806,7 +1235,7 @@ def _answered(questions: list[dict[str, Any]]) -> list[str]:
     return answers
 
 
-def _ran(app: Any, seed: dict[str, Any], prompt: str) -> Any:
+def _ran(app: App, seed: dict[str, Any], prompt: str) -> Run:
     """One run of `app`, with the engine's own log quieted for its length: ADK logs a failed node with its whole
     traceback, and the command says the failure in one line."""
     import asyncio
@@ -830,9 +1259,34 @@ def _on_a_terminal() -> bool:
     return stream is not None and stream.isatty()
 
 
-def _working(stage: str, again: bool) -> None:
-    """One line a model call, as it starts: a command that works for a minute is not silent for a minute."""
-    print(f"working   {stage}{', again' if again else ''}", file=sys.stderr, flush=True)
+#: What sets the test command `verify` runs, said where none is set.
+NO_TEST_COMMAND = f"set [verify] test in {ROOT_NAME}/{CONFIG}"
+#: What each stage's call does, in the words a person is shown: the audit of 25 November (U1), the stages' keys
+#: meant nothing to a person, and "review" said two things.
+DOING = {
+    "triage": "sizing the request",
+    "scout": "choosing what to read",
+    "survey": "reading the code",
+    "review": "checking the reading",
+    "brief": "writing the brief",
+    "deltas": "writing the requirements",
+    "design": "writing the design",
+    "tasks": "writing the tasks",
+    "check": "checking the files",
+    "verify": "judging the work",
+}
+
+
+def _working_since(began: float) -> Callable[[str, bool], None]:
+    """What says one line a model call, as it starts, with the time since `began`: a command that works for a minute
+    is not silent for a minute, and shows how long it has worked."""
+
+    def working(stage: str, again: bool) -> None:
+        minutes, seconds = divmod(int(time.monotonic() - began), 60)
+        doing = f"{DOING.get(stage, stage)}{', again' if again else ''}"
+        print(f"working   {doing}  {minutes}:{seconds:02}", file=sys.stderr, flush=True)
+
+    return working
 
 
 @dataclass
@@ -840,7 +1294,7 @@ class _Kept:
     """What a command says for its recording: the plugin that hears its calls, the change it is about, and how it
     ended."""
 
-    recorder: Any
+    recorder: Recorder
     change: str | None
     outcome: str = ""
 
@@ -853,7 +1307,7 @@ def _recording(workspace: Workspace, command: str, change: str | None) -> Genera
     from ..orchestration.recorder import Recorder
 
     keep = workspace.config().keep_runs
-    kept = _Kept(Recorder(heard=_working if _on_a_terminal() else None), change)
+    kept = _Kept(Recorder(heard=_working_since(_command_began) if _on_a_terminal() else None), change)
     try:
         yield kept
     except KeyboardInterrupt:
@@ -869,17 +1323,19 @@ def _recording(workspace: Workspace, command: str, change: str | None) -> Genera
                 write_run(workspace, held, keep=keep)
 
 
-def _spent(ledger: Any) -> str:
-    """What a command's stages spent, from its ledger: each stage with its calls, then the total."""
-    stages = ", ".join(
-        f"{name} {row.total:,} in {row.calls} call{'' if row.calls == 1 else 's'}" for name, row in ledger.spent.items()
-    )
-    return f"{stages}: {ledger.total.total:,} total" if stages else "nothing"
+def _spent(ledger: UsageLedger) -> str:
+    """What a command spent, from its ledger: its tokens and calls, and the ceiling they are held to where one is set.
+    The split by stage is in the run's recording: the audit of 25 November (U2), the line ran to 190 characters."""
+    spent = ledger.total
+    if not spent.calls:
+        return "nothing"
+    ceiling = f", of {ledger.ceiling:,}" if ledger.ceiling else ""
+    return f"{spent.total:,} in {counted(spent.calls, 'call')}{ceiling}"
 
 
-def _propose(args: argparse.Namespace) -> int:
-    _load_env()
-    workspace = _workspace(args)
+def _propose(args: argparse.Namespace, workspace: Workspace) -> int:
+    """`propose`, under the lock from its first read: found by an outside audit, a change read before the lock was
+    undone in silence by the revision's older copy, where a command ended in between."""
     change = _revising(workspace, args.id)  # an open change that `--id` names is revised, not taken
     if args.id and change is None:
         workspace.free(args.id)  # a name that cannot be taken is refused before anything is spent
@@ -891,8 +1347,8 @@ def _propose(args: argparse.Namespace) -> int:
     drafting = ("brief", "deltas", "design", "tasks", *(() if args.no_explore else READING))
     if why := require_ready(roles=drafting if args.tier else ("triage", *drafting)):
         raise UsageError(why)
-    with lock_held(workspace):
-        return _proposed(args, workspace, change)
+    _profile_said(workspace)  # what every stage of it reads, said before anything is spent
+    return _proposed(args, workspace, change)
 
 
 def _drafting(handler: Callable[[argparse.Namespace, Workspace], int]) -> Callable[[argparse.Namespace], int]:
@@ -912,12 +1368,12 @@ def _asked(
     workspace: Workspace,
     command: str,
     change_id: str | None,
-    build: Callable[[Any, Any], Any],
+    build: Callable[[UsageLedger, Recorder], App],
     seed: dict[str, Any],
     read: Callable[[dict[str, Any]], Any],
     *,
-    ledger: Any = None,
-) -> tuple[Any, Any, Any, str | None]:
+    ledger: UsageLedger | None = None,
+) -> tuple[Run, Any, UsageLedger, str | None]:
     """One recorded run of an app that `build` makes from the command's ledger and its recorder: the run, the
     answer `read` finds in its state, the ledger, and the failure where there is no answer to use. A command that
     makes more than one pass hands its own `ledger` on, so the ceiling is the command's and not a pass's."""
@@ -945,15 +1401,16 @@ def _learned(workspace: Workspace, state: Mapping[str, Any]) -> None:
             workspace.learn(sent_back)
 
 
-def _unfinished(sentence: str, ledger: Any) -> int:
-    """How a command ends where its model pass gave no answer to use: the sentence, what was spent, and the
-    engine's code."""
+def _unfinished(sentence: str, ledger: UsageLedger | None) -> int:
+    """How a command ends where its model pass gave no answer to use: the sentence, what was spent where a model was
+    asked, and the engine's code."""
     print(f"{PROG}: {sentence}", file=sys.stderr)
-    print(f"tokens    {_spent(ledger)}")
+    if ledger is not None:  # as `check` and `verify` say it: no tokens line where no model was asked
+        print(f"tokens    {_spent(ledger)}")
     return EXIT_ENGINE
 
 
-def _deltas_text(change: Any) -> str:
+def _deltas_text(change: Change) -> str:
     """A change's deltas as a stage reads them: each as its file, in the order of their capabilities."""
     return "\n".join(render_delta(delta) for _capability, delta in sorted(change.deltas.items()))
 
@@ -985,7 +1442,9 @@ def _optional(workspace: Workspace, read: Callable[[Workspace], str], name: str)
         return read(workspace)
     except NotTextError:
         print(f"left out  {workspace.shown(workspace.home / name)} is not UTF-8: no stage reads it")
-        return None
+    except OSError as exc:  # found by the code review: the chat left it out, and `propose` stopped on it
+        print(f"left out  {workspace.shown(workspace.home / name)} could not be opened: {exc.strerror or exc}")
+    return None
 
 
 def _with_checked(workspace: Workspace, given: Sequence[str], held: Mapping[str, str], here: Path) -> dict[str, str]:
@@ -1037,7 +1496,13 @@ def _plannable(
     task list has begun and replacing it was not asked for, or what the tasks are drafted from does not read."""
     change, state = assessed.loaded.change, assessed.state
     if state.status != "draft":  # new tasks would void what was approved
-        raise NotYetError(f"`{change_id}` is {state.status}: a plan is drafted while a change is a draft")
+        way = "Propose a new change for what is still wanted"  # `propose --id` refuses a change whose work was judged
+        if state.status == "approved":
+            way = (
+                f'To change what it asks, run `{PROG} propose "<what changes>" --id {change_id}`; to add a task, write '
+                "it in tasks.md, then approve it again"
+            )
+        raise NotYetError(f"`{change_id}` is {state.status}: a plan is drafted while a change is a draft. {way}")
     started = _ticked(workspace, change)
     if started and not replace:  # work has begun on this list: it is not thrown away unasked
         raise NotYetError(
@@ -1048,10 +1513,10 @@ def _plannable(
         _printed(of_specs)
         raise NotYetError(f"`{change_id}` is not planned: a living spec does not read. Fix it first")
     # What must be right before tasks are worth drafting: everything but the tasks themselves.
-    blocking = [held for held in assessed.findings if held.severity == "ERROR" and not of_the_plan(held)]
+    blocking = plan_blockers(assessed.findings)
     if blocking or change.brief is None:
         _printed(blocking)
-        raise NotYetError(f"`{change_id}` is not planned: its brief and deltas have errors. Fix them first")
+        raise NotYetError(f"`{change_id}` is not planned: fix the errors above first")
     return change.brief
 
 
@@ -1060,8 +1525,8 @@ class _Planned:
     """A plan as it was drafted: each file written, and whether it replaced one; the ledger of the model's pass;
     and why the pass did not end well, where it did not, in which case nothing was written."""
 
+    ledger: UsageLedger
     written: list[tuple[Path, bool]] = field(default_factory=list)
-    ledger: Any = None
     failure: str | None = None
     #: What the reading of the code before it came to, in the words a person is shown; empty where none was made.
     explored: str = ""
@@ -1074,9 +1539,10 @@ def _plan_made(
     of_specs: list[Finding],
     *,
     replace: bool,
-    ledger: Any = None,
+    ledger: UsageLedger | None = None,
     explore: bool = True,
     repositories: Mapping[str, str] | None = None,
+    sources_said: bool = False,
     lessons: str | None = None,
 ) -> _Planned:
     """A draft change's tasks drafted, and first its design where the brief owes one, from what a reading of the
@@ -1096,16 +1562,26 @@ def _plan_made(
         raise UsageError(why)
     from ..orchestration.graph import build_plan_app
     from ..orchestration.plugins import UsageLedger
-    from ..orchestration.stages import BRIEF_TEXT, CONTEXT_TEXT, DELTAS_TEXT, LESSONS_TEXT, LIVING, PROFILE_TEXT, TREE
-    from ..orchestration.stages import CONSTITUTION as RULES
+    from ..orchestration.stages import (
+        BRIEF_TEXT,
+        CONTEXT_TEXT,
+        DELTAS_TEXT,
+        LESSONS_TEXT,
+        LIVING,
+        PROFILE_TEXT,
+        REACH,
+        RULES_TEXT,
+        TREE,
+    )
     from ..orchestration.stages.design import read_design
     from ..orchestration.stages.tasks import DESIGN_TEXT, read_tasks
 
     held = state.repositories if repositories is None else repositories
     source = _source(workspace, held)
-    _said_sources(source, held)
+    if not sources_said:
+        _said_sources(source, held)
     seed = {
-        RULES: constitution_text(workspace),
+        RULES_TEXT: constitution_text(workspace),
         BRIEF_TEXT: render_brief(brief),
         DELTAS_TEXT: _deltas_text(change),
         LIVING: living_text(specs, sorted(change.deltas)),
@@ -1115,14 +1591,18 @@ def _plan_made(
     }
     if change.design and not drafts_design:  # a design a person wrote, or one the change does not owe
         seed[DESIGN_TEXT] = change.design.strip()
-    serves = {"owed": owed(change.deltas), "nameable": nameable(change.deltas, specs)}
+    serves = {"owed": tasked(change.deltas), "nameable": nameable(change.deltas, specs)}
     if ledger is None:  # one ceiling for the reading and the drafting: they are one command's
         ledger = UsageLedger(workspace.config().max_tokens or None)
     said, context = _read_code(workspace, change_id, seed, ledger, held) if explore else ("", None)
     seed[CONTEXT_TEXT] = context_text(workspace, change_id)
+    # A lead for the tasks: what imports and tests the files the reading found, from the graph its reading built.
+    found = found_paths(seed[CONTEXT_TEXT])
+    if source is not None and any(path.endswith(".py") for path in found):
+        seed[REACH] = graph_text(reach_text(source.graph(), found), "what imports and tests the files found")
     read = [(context, False)] if context else []
 
-    def build(ledger: Any, recorder: Any) -> Any:
+    def build(ledger: UsageLedger, recorder: Recorder) -> App:
         return build_plan_app(design=drafts_design, ledger=ledger, recorder=recorder, **serves)
 
     run, tasks, ledger, failure = _asked(workspace, "plan", change_id, build, seed, read_tasks, ledger=ledger)
@@ -1136,7 +1616,7 @@ def _plan_made(
     there = {name for name in files if (folder / name).is_file()}
     workspace.rewrite_change(state, files)  # the plan and the state as one set, the plan recorded as drafted
     written = [(folder / name, name in there) for name in files]
-    return _Planned([*read, *written], ledger, explored=said)
+    return _Planned(ledger, [*read, *written], explored=said)
 
 
 def _persons_design(workspace: Workspace, change_id: str, state: ChangeState) -> bool:
@@ -1146,7 +1626,7 @@ def _persons_design(workspace: Workspace, change_id: str, state: ChangeState) ->
 
 
 def _read_code(
-    workspace: Workspace, change_id: str, seed: dict[str, Any], ledger: Any, repositories: Mapping[str, str]
+    workspace: Workspace, change_id: str, seed: dict[str, Any], ledger: UsageLedger, repositories: Mapping[str, str]
 ) -> tuple[str, Path | None]:
     """The repository's code read for a change, and `context.md` written from what was kept: what to say of it, and
     the file where one was written. Nothing is read where the change has a `context.md` already, which is then a
@@ -1159,13 +1639,12 @@ def _read_code(
         # A reading that ended early is said each time it is used: nothing else would show that it is no whole one.
         early = PARTIAL in context_text(workspace, change_id)
         return ("kept: context.md is of a reading that ended early. Delete it to read again" if early else ""), None
-    from ..orchestration.stages import BRIEF_TEXT, DELTAS_TEXT, PROFILE_TEXT
-    from ..orchestration.stages import CONSTITUTION as RULES
+    from ..orchestration.stages import BRIEF_TEXT, DELTAS_TEXT, PROFILE_TEXT, RULES_TEXT
 
     read = _code_read(
         workspace,
         change_id,
-        {key: seed[key] for key in (RULES, BRIEF_TEXT, DELTAS_TEXT, PROFILE_TEXT)},
+        {key: seed[key] for key in (RULES_TEXT, BRIEF_TEXT, DELTAS_TEXT, PROFILE_TEXT)},
         ledger,
         repositories,
     )
@@ -1188,7 +1667,13 @@ _CONTEXT_TITLE = "Context"
 
 
 def _code_read(
-    workspace: Workspace, change_id: str | None, seed: dict[str, Any], ledger: Any, repositories: Mapping[str, str]
+    workspace: Workspace,
+    change_id: str | None,
+    seed: dict[str, Any],
+    ledger: UsageLedger,
+    repositories: Mapping[str, str],
+    *,
+    say_sources: bool = False,
 ) -> _Read | None:
     """One reading of the repository's code, of its installed libraries and of the repositories a change names,
     seeded with `seed` and the files a stage may name: what it came to. Nothing where there is no repository or no
@@ -1198,12 +1683,16 @@ def _code_read(
     from ..orchestration.stages import TREE
 
     source = _source(workspace, repositories, installed=True)
-    if source is None or not source.paths:
+    if source is None or not source.paths:  # found by the fourth audit: said by `init` alone
+        print("explored  nothing: no git repository here, or no file in it")
         return None
+    if say_sources:  # before their code is sent (the audit of 25 November, U4)
+        _said_sources(source, repositories)
     # Asked after only once there is code to read: a plan outside a repository needs no reading model.
     if why := require_ready(roles=ROLES):
         raise UsageError(why)
-    found, failure = _reading(workspace, "explore", change_id, {**seed, TREE: source.tree()}, ledger, source)
+    with ledger.held_to_half("the reading"):
+        found, failure = _reading(workspace, "explore", change_id, {**seed, TREE: source.tree()}, ledger, source)
     said = _explored_said(found, len(source.names), failure)
     if not found.statements:
         return _Read(said, "")
@@ -1211,49 +1700,56 @@ def _code_read(
     return _Read(said, _found_text(workspace, _CONTEXT_TITLE, found, partial=partial, others=source.commits()))
 
 
-def _context_said(workspace: Workspace, change_id: str, read: _Read | None) -> None:
-    """The reading's `context.md` written for a change propose wrote, and said: a refusal is said beside the change,
-    which stands. Found by review: said as "no change was written", with the change there to be proposed twice."""
+def _context_said(workspace: Workspace, change_id: str, read: _Read | None, answers: str) -> None:
+    """The reading's `context.md` written for a change propose wrote, with the person's `answers`, and said: a refusal
+    is said beside the change, which stands. Found by review: said as "no change was written", with the change there
+    to be proposed twice."""
     try:
-        if context := _context_written(workspace, change_id, read):
+        if context := _context_written(workspace, change_id, read, answers):
             print(f"          {workspace.shown(context)}")
     except WorkspaceError as exc:
         print(f"{PROG}: the change is written, and its context.md is not: {exc}", file=sys.stderr)
 
 
-def _context_written(workspace: Workspace, change_id: str, read: _Read | None) -> Path | None:
-    """What a reading kept, written as the change's `context.md` under the change's id: nothing where it kept
-    nothing."""
+def _context_written(workspace: Workspace, change_id: str, read: _Read | None, answers: str = "") -> Path | None:
+    """What a reading kept, written as the change's `context.md` under the change's id, with the person's `answers`
+    above it: nothing where it kept nothing."""
     if read is None or not read.text:
         return None
     titled = read.text.replace(f"# {_CONTEXT_TITLE}\n", f"# {_CONTEXT_TITLE}: {change_id}\n", 1)
+    titled = with_answers(titled, answers)
     (path,) = workspace.write_into(change_id, {CONTEXT_FILE: titled})
     return path
 
 
 def _reading(
-    workspace: Workspace, label: str, change_id: str | None, seed: dict[str, Any], ledger: Any, source: Source
-) -> tuple[Any, str | None]:
+    workspace: Workspace,
+    label: str,
+    change_id: str | None,
+    seed: dict[str, Any],
+    ledger: UsageLedger | None,
+    source: Source,
+) -> tuple[Explored, str | None]:
     """One recorded reading of the code through `source`, seeded with `seed`: what it kept, as `explored` reads it,
     and why it ended early, where it did. What it kept is in its state, also where it failed."""
     from ..orchestration.explore import build_explore_app, explored
 
-    def build(ledger: Any, recorder: Any) -> Any:
+    def build(ledger: UsageLedger, recorder: Recorder) -> App:
         return build_explore_app(source=source, ledger=ledger, recorder=recorder)
 
     run, _none, _ledger, failure = _asked(workspace, label, change_id, build, seed, lambda _state: None, ledger=ledger)
     return explored(run.state), failure
 
 
-def _explored_said(found: Any, others: int, failure: str | None) -> str:
+def _explored_said(found: Explored, others: int, failure: str | None) -> str:
     """What a reading came to, in one line: `9 files in 3 repositories: 14 statements kept, 3 left out, 2 unknown`,
     and why it ended early, where it did; or why it kept nothing."""
     if not found.statements:
         nothing = "no statement quoted what was read" if found.read else "nothing the scout named could be read"
         return f"nothing: {failure or ('the review disputed every statement' if found.disputed else nothing)}"
     files, kept, dropped = len(found.read), len(found.statements), found.dropped + found.disputed
-    said = f"{files} file{'' if files == 1 else 's'}" + (f" in {others + 1} repositories" if others else "")
-    said += f": {kept} statement{'' if kept == 1 else 's'} kept"
+    said = counted(files, "file") + (f" in {others + 1} repositories" if others else "")
+    said += f": {counted(kept, 'statement')} kept"
     said += f", {dropped} left out" if dropped else ""
     said += f", {len(found.unknown)} unknown" if found.unknown else ""
     return said + (f"; it ended early: {failure}" if failure else "")
@@ -1262,7 +1758,7 @@ def _explored_said(found: Any, others: int, failure: str | None) -> str:
 def _found_text(
     workspace: Workspace,
     title: str,
-    found: Any,
+    found: Explored,
     *,
     partial: str | None,
     others: Mapping[str, str | None] | None = None,
@@ -1274,7 +1770,7 @@ def _found_text(
         at=datetime.now(UTC).isoformat(timespec="seconds"),
         commit=_commit(workspace),
         statements=found.statements,
-        read=found.read,
+        read=(*found.read, *found.looked),
         left_out=found.left_out,
         dropped=found.dropped,
         partial=partial,
@@ -1282,6 +1778,8 @@ def _found_text(
         unknown=found.unknown,
         disputed=found.disputed,
         sections=sections,
+        over=found.over,
+        unknown_over=found.unknown_over,
     )
 
 
@@ -1329,7 +1827,7 @@ class _Checked:
     findings: list[Finding] = field(default_factory=list)
     report: str = ""
     dropped: int = 0
-    ledger: Any = None
+    ledger: UsageLedger | None = None
     failure: str | None = None
 
 
@@ -1356,36 +1854,42 @@ def _check_made(
     report = render_check(
         change_id, at, _inside(change_id, every), model=model, dropped=dropped, warnings_block=warnings_block
     )
-    path = workspace.write_report(change_id, "check.md", report)
     read = {**approval_files(texts), **_beside(workspace, assessed.loaded.change, specs)}
-    workspace.save_state(checked(assessed.state, every, files=read, at=at, model=model))
+    if model is None and model_holds(assessed.state, read):  # its report stands with it: found by the cleanup review
+        return _Checked(every, "", dropped, ledger)
+    path = workspace.write_report(change_id, "check.md", report)
+    workspace.save_state(checked(assessed.state, every, files=read, at=at, model=model, judged=judged))
     return _Checked(every, workspace.shown(path), dropped, ledger)
 
 
 def _reviewed(args: argparse.Namespace, workspace: Workspace) -> int:
     """The `check` command: the check made, and what it found said."""
-    specs, of_specs = workspace.specs()
-    if of_specs:  # which requirements exist is unknown while a living spec is unread: coverage cannot be checked
-        _printed(of_specs)
-        raise NotYetError(f"`{args.id}` is not checked: a living spec does not read. Fix it first")
+    specs = _living(workspace, f"`{args.id}` is not checked")  # coverage is unknown while a spec is unread
     assessed = _assessed(workspace, args.id, specs)
     if assessed.state.status == "archived":
         raise NotYetError(f"`{args.id}` is archived: there is nothing left to check")
     held = assessed.state.check
-    if args.no_model and held is not None and check_stands(assessed.state, assessed.seen):
+    errors = [found for found in assessed.findings if found.severity == "ERROR"]
+    # An error stands: the check by code alone below says it, and leaves a model's check as it is. Found by the code
+    # review: refused here, the error that held the model's pass went unseen.
+    if args.no_model and held is not None and not errors and model_holds(assessed.state, assessed.seen):
+        if check_stands(assessed.state, assessed.seen):
+            why = "its files have not changed since, and a check by code alone does not replace it"
+        else:
+            why = f"only a model clears what a model found: `{PROG} check {args.id}` asks the model again"
         print(
-            f"{PROG}: the check of `{args.id}` by {held.model} stands, with {held.blocking} blocking: its files have "
-            "not changed since, and a check by code alone does not replace it",
+            f"{PROG}: the check of `{args.id}` by {held.model} stands, with {held.blocking} blocking: {why}",
             file=sys.stderr,
         )
         return EXIT_FINDINGS if held.blocking else EXIT_OK
-    if any(held.severity == "ERROR" for held in assessed.findings):
+    if errors:
         print(f"{PROG}: fix what the check lists first: the model's pass waits for files that read", file=sys.stderr)
     made = _check_made(workspace, args.id, specs, assessed, no_model=args.no_model)
     if made.failure:
         return _unfinished(f"the check did not finish, and nothing was recorded: {made.failure}", made.ledger)
     _printed(made.findings)
-    print(f"wrote     {made.report}")
+    if made.report:  # none where a model's check stands, with its report
+        print(f"wrote     {made.report}")
     if made.dropped:
         print(f"note      {left_out(made.dropped)}")
     if made.ledger is not None:
@@ -1395,8 +1899,8 @@ def _reviewed(args: argparse.Namespace, workspace: Workspace) -> int:
 
 
 def _judged(
-    workspace: Workspace, change: Any, specs: dict[str, Spec], texts: dict[str, str]
-) -> tuple[list[Finding], int, Any, str | None]:
+    workspace: Workspace, change: Change, specs: dict[str, Spec], texts: dict[str, str]
+) -> tuple[list[Finding], int, UsageLedger, str | None]:
     """The model's pass of a check: its findings that point at something, each with its path in the change's
     folder; how many pointed at nothing; the ledger; and the failure, where the pass did not end well."""
     from ..orchestration.models import require_ready
@@ -1404,20 +1908,19 @@ def _judged(
     if why := require_ready(roles=("check",)):
         raise UsageError(why)
     from ..orchestration.graph import build_check_app
-    from ..orchestration.stages import CHANGE_FILES, LIVING
-    from ..orchestration.stages import CONSTITUTION as RULES
+    from ..orchestration.stages import CHANGE_FILES, LIVING, RULES_TEXT
     from ..orchestration.stages.check import read_check
 
     # What a model is shown and what its quotes are looked for in are one text: every request is scrubbed of
     # secret shapes, so a quote of a scrubbed line is found only in the scrubbed file.
     texts = {path: scrub_lines(text)[0] for path, text in texts.items()}
     seed = {
-        RULES: constitution_text(workspace),
+        RULES_TEXT: constitution_text(workspace),
         LIVING: living_text(specs, sorted(change.deltas)),
         CHANGE_FILES: files_text(texts),
     }
 
-    def build(ledger: Any, recorder: Any) -> Any:
+    def build(ledger: UsageLedger, recorder: Recorder) -> App:
         return build_check_app(ledger=ledger, recorder=recorder)
 
     _run, answer, ledger, failure = _asked(workspace, "check", change.state.id, build, seed, read_check)
@@ -1475,10 +1978,10 @@ def _starts(named: Mapping[str, str], source: Source, state: ChangeState) -> dic
 
 def _work(
     args: argparse.Namespace, workspace: Workspace, state: ChangeState, source: Source
-) -> tuple[str, dict[str, str], str, tuple[str, ...]]:
-    """The commit a change's work is compared with here and in each other repository it names, the diff from them
-    to the working trees as a stage may be shown it, and the files left out of that diff for holding a private key.
-    `UsageError` where there is nothing to compare with; `NotYetError` where nothing was done that can be shown."""
+) -> tuple[str, dict[str, str], Work]:
+    """The commit a change's work is compared with here and in each other repository it names, and the work since
+    them. `UsageError` where there is nothing to compare with; `NotYetError` where nothing was done that can be
+    shown."""
     cid, root = state.id, workspace.root
     if not is_repository(root):
         raise UsageError(f"{root} is in no git repository: verify reads what changed since the approval")
@@ -1493,16 +1996,16 @@ def _work(
         raise UsageError(f"`{named}` names no commit in this repository")
     bases = _starts(others, source, state)
     # A file that holds a private key is no part of the work a model is shown, as an excluded path is none.
-    text, held = source.work(base, bases)
-    if not text.strip():
-        beside = f"{_key_files(held, ' ')}, and nothing else" if held else "nothing"
+    work = source.work(base, bases)
+    if not work.text.strip():
+        beside = f"{_key_files(work.held, ' ')}, and nothing else" if work.held else "nothing"
         raise NotYetError(f"{beside} under {root} changed since {base[:12]}: there is nothing to verify")
-    if len(text) > DIFF_MAX_CHARS:
+    if len(work.text) > DIFF_MAX_CHARS:
         raise UsageError(
-            f"the diff since {base[:12]} holds {len(text):,} characters, past the {DIFF_MAX_CHARS:,} a stage is "
-            "given. It is never cut. Verify a smaller change, or name a later commit with --base"
+            f"the diff since {base[:12]} holds {len(work.text):,} characters, past the {DIFF_MAX_CHARS:,} a stage "
+            "is given. It is never cut. Verify a smaller change, or name a later commit with --base"
         )
-    return base, bases, text, held
+    return base, bases, work
 
 
 def _verified(args: argparse.Namespace, workspace: Workspace) -> int:
@@ -1510,7 +2013,7 @@ def _verified(args: argparse.Namespace, workspace: Workspace) -> int:
     verification recorded; the change is `verified` where every requirement is shown met, or a person says so
     with a reason."""
     specs, _of_living = workspace.specs()
-    assessed = _assessed(workspace, args.id, specs)
+    assessed = _assessed(workspace, args.id, specs, drift=False)  # the work is diffed below, once
     change, state = assessed.loaded.change, assessed.state
     if why := verify_blockers(state, assessed.stale):
         raise NotYetError(why[0])
@@ -1520,13 +2023,13 @@ def _verified(args: argparse.Namespace, workspace: Workspace) -> int:
 
         if why := require_ready(roles=("verify",)):
             raise UsageError(why)
-    runs, base, bases, text = _tested_work(args, workspace, state)
+    runs, base, bases, work = _tested_work(args, workspace, state)
     verdicts: list[Verdict] = []
     ledger, model = None, None
     if added or gone:  # a change with no delta has no requirement to judge
         from ..orchestration.models import serving
 
-        verdicts, ledger, failure = _verdicts(workspace, change, text, added, gone, render_tests(runs))
+        verdicts, ledger, failure = _verdicts(workspace, change, work.text, added, gone, render_tests(runs))
         if failure:
             return _unfinished(f"the verification did not finish, and nothing was recorded: {failure}", ledger)
         model = serving("verify")
@@ -1534,40 +2037,77 @@ def _verified(args: argparse.Namespace, workspace: Workspace) -> int:
     said = {one.id: one.verdict for one in verdicts}
     ran = {run.name or ".": run.outcome for run in runs}
     after = verified(
-        state, said, base=base, diff=sha256_of(text), at=at, model=model, override=args.override, bases=bases, tests=ran
+        state,
+        said,
+        base=base,
+        diff=work.fingerprint,
+        at=at,
+        model=model,
+        override=args.override,
+        bases=bases,
+        tests=ran,
     )
     reason = after.verification.override if after.verification else None
     report = render_verify(args.id, at, base, verdicts, model=model, override=reason, bases=bases, tests=runs)
-    path = workspace.write_report(args.id, "verify.md", report)
-    workspace.save_state(after)
-    for one in verdicts:
-        print(f"{one.verdict:<8}  {one.id}  {one.reason}")
-    print(f"wrote     {workspace.shown(path)}")
+    # The report, the lines that proved each requirement and the record, written as one set: found by the code
+    # review, written in turn, a failure between two of them lost a verification paid for, or left the record with
+    # an earlier one's evidence, which the archive then took out of the living spec with nothing put in.
+    files = {f"{REPORTS}/verify.md": report}
+    if proofs := kept(verdicts, added=added, change=args.id, at=at, repositories=state.repositories):
+        files[EVIDENCE] = render_evidence(args.id, proofs)
+    wrote = workspace.save_state(after, files=files)[:1]
+    if not proofs:  # another verification's, which the archive ignores, whether or not it goes
+        workspace.drop(args.id, EVIDENCE)
+    # What is left, where the next step points, and what a reviewer of the pull request reads, an override's reason
+    # with it: aids each, written after the record, so neither loses it.
+    names = _requirement_names(change)
+    touched = frozenset(path for path, _text in parts_of_diff(work.text) if path)
+    left = remaining(verdicts, change.tasks or (), touched) if after.status != "verified" else []
+    aids = {
+        SUMMARY: render_summary(change, after),
+        REMAINING: render_remaining(args.id, left, last=DEMANDS[state.tier].closing, names=names) if left else None,
+    }
+    wrote += _aids_written(workspace, args.id, aids)
+    _said_verdicts(verdicts, names, after.verification, verified=after.status == "verified")
+    _wrote(workspace, wrote)
     if ledger is not None:
         print(f"tokens    {_spent(ledger)}")
-    _say_next(workspace, args.id, specs)
+    _say_next(workspace, args.id, specs, drift=False)  # found by the fourth audit: the diff was made a third time
     return EXIT_OK if after.status == "verified" else EXIT_FINDINGS
+
+
+def _aids_written(workspace: Workspace, change_id: str, aids: Mapping[str, str | None]) -> list[Path]:
+    """Each report of `aids` written under the change's `reports/`, or removed where its text is None; one that
+    cannot be written is left out of what is said written, as the command's record is saved already."""
+    wrote = []
+    for name, text in aids.items():
+        with contextlib.suppress(OSError, WorkspaceError):
+            if text is None:
+                workspace.drop(change_id, f"{REPORTS}/{name}")
+            else:
+                wrote.append(workspace.write_report(change_id, name, text))
+    return wrote
 
 
 def _tested_work(
     args: argparse.Namespace, workspace: Workspace, state: ChangeState
-) -> tuple[list[TestRun], str, dict[str, str], str]:
+) -> tuple[list[TestRun], str, dict[str, str], Work]:
     """The work a verification judges, and the runs of the tests before it: refused first where there is nothing
     to judge, then the tests, then the work read again, as it stands after them. A run may write to the work, a
     lock file say: judged and fingerprinted before it, the change would drift the moment it is verified."""
     source = _sources(workspace, state.repositories)
-    base, bases, text, held = _work(args, workspace, state, source)
+    base, bases, work = _work(args, workspace, state, source)
     for name, commit in bases.items():
         print(f"with      {name} from {state.repositories[name]}, since {commit[:12]}")
     runs = _tested(workspace, source)
     if runs:
-        judged = text
-        base, bases, text, held = _work(args, workspace, state, _sources(workspace, state.repositories))
-        if text != judged:
+        judged = work.text
+        base, bases, work = _work(args, workspace, state, _sources(workspace, state.repositories))
+        if work.text != judged:
             print("changed   the tests changed the work: it is judged as it stands after them")
-    if held:
-        print(f"left out  {_key_files(held, ': ')}")
-    return runs, base, bases, text
+    if work.held:
+        print(f"left out  {_key_files(work.held, ': ')}")
+    return runs, base, bases, work
 
 
 def _tested(workspace: Workspace, source: Source) -> list[TestRun]:
@@ -1576,19 +2116,80 @@ def _tested(workspace: Workspace, source: Source) -> list[TestRun]:
     ever run."""
     config = workspace.config()
     asked = [("", workspace.root, config.test, config.test_timeout)] if config.test else []
+    every = [*asked, *source.tests()]
+    if not asked:  # found by the fourth audit: a `met` read as tested, with no test run here
+        print(f"tests     none named{' here' if every else ''}: {NO_TEST_COMMAND}")
+    tool = os.environ.get(TOOL_CALL) == "1"
+    if tool:
+        _committed_tests(every)
+    keys = PROVIDER_KEYS if tool else ()  # a tool's call runs code an assistant wrote: no provider key for it
+    without = frozenset({*_FROM_ENV_FILE, TOOL_CALL, *keys})
     runs = []
-    for name, root, argv, timeout in [*asked, *source.tests()]:
+    for name, root, argv, timeout in every:
         print(f"testing   {f'{name}: ' if name else ''}{scrub(' '.join(argv))[0]}")
-        done = run_tests(root, argv, timeout=timeout, name=name)
+        done = run_tests(root, argv, timeout=timeout, name=name, without=without)
         took = "" if done.seconds is None else f" in {done.seconds:.1f} s"
         print(f"tests     {f'{name} ' if name else ''}{done.outcome}{took}")
         runs.append(done)
     return runs
 
 
+def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]]) -> None:
+    """`UsageError` where a test command a tool's call would run is not the one its repository's checked-out commit
+    holds, with its timeout, before any test runs: the command as read is held to the commit's `.spec/config.toml`,
+    read the same way, so no index flag or status setting hides an edit, and an edit that leaves the command alone is
+    no refusal. Found by the audit of 25 November: an assistant that edited the test command, which an editor may let
+    it do with no prompt, and then called the `verify` tool ran a command no person approved. A committed command still
+    runs the project's own files, which an assistant may have written: running the work's tests is what `verify` is
+    for."""
+    config = f"{ROOT_NAME}/{CONFIG}"
+    for name, root, argv, timeout in every:
+        try:
+            text = committed_text(root, config, trust=not name)
+            committed = None if text is None else load_config(root / config, text)
+        except GitError, ConfigError:
+            committed = None
+        if committed is None or (committed.test, committed.test_timeout) != (argv, timeout):
+            raise UsageError(
+                f"{f'{name}: ' if name else ''}{config}: the test command is not the committed one, and a tool's call "
+                f"runs only a committed test command. Ask the person to review it and commit it, or to run "
+                f"`{PROG} verify` in a terminal"
+            )
+
+
+def _requirement_names(change: Change) -> dict[str, str]:
+    """Each requirement the change adds, modifies or removes, by its ID: its name."""
+    return {req: one.name for req, one in by_id(change.deltas).items()}
+
+
+def _said_verdicts(
+    verdicts: list[Verdict], names: Mapping[str, str], recorded: Verification | None, *, verified: bool
+) -> None:
+    """Each verdict, its requirement named, and the model's reason where it is not met, the one a person acts on;
+    then how the verification ended. The audit of 25 November (U3): requirements were named by ID alone, and the
+    outcome was the next line's to imply."""
+    for one in verdicts:
+        why = "" if one.verdict == "met" else f": {one.reason}"
+        print(f"{one.verdict:<8}  {one.id}  {names.get(one.id, '')}{why}".rstrip())
+    met = sum(one.verdict == "met" for one in verdicts)
+    if recorded is None or not recorded.tests:
+        tests = "no tests run"
+    else:  # as `verified` and the next step read the runs: one rule; a run that timed out did not fail, nor pass
+        tests = "tests passed" if recorded.tests_passed else "tests did not pass"
+    judged = f"{met} of {len(verdicts)} met, " if verdicts else ""
+    by = ", by override" if recorded is not None and recorded.override else ""  # the code review of phase 22
+    print(f"verified  {'yes' if verified else 'no'}{by}: {judged}{tests}")
+
+
+def _wrote(workspace: Workspace, paths: Sequence[Path]) -> None:
+    """The files a command wrote, one a line."""
+    for at, path in enumerate(paths):
+        print(f"{'wrote' if at == 0 else '':<10}{workspace.shown(path)}")
+
+
 def _verdicts(
-    workspace: Workspace, change: Any, text: str, added: frozenset[str], gone: frozenset[str], tests: str
-) -> tuple[list[Verdict], Any, str | None]:
+    workspace: Workspace, change: Change, text: str, added: frozenset[str], gone: frozenset[str], tests: str
+) -> tuple[list[Verdict], UsageLedger, str | None]:
     """The model's verdicts on a diff, each held to the lines the diff really holds; the ledger; and the failure,
     where the run did not end well."""
     from ..orchestration.graph import build_verify_app
@@ -1606,7 +2207,7 @@ def _verdicts(
         TESTS: tests,
     }
 
-    def build(ledger: Any, recorder: Any) -> Any:
+    def build(ledger: UsageLedger, recorder: Recorder) -> App:
         return build_verify_app(ledger=ledger, required=added | gone, recorder=recorder)
 
     _run, answer, ledger, failure = _asked(workspace, "verify", change.state.id, build, seed, read_verify)
@@ -1627,12 +2228,25 @@ def _tier_of(args: argparse.Namespace, change: Change | None) -> Tier | None:
     return args.tier
 
 
+def _of_a_delta(held: Finding) -> bool:
+    """Whether a fault is of a change's delta: one that did not read is known to no command that writes the change."""
+    return (held.path or "").startswith(f"{SPECS}/")
+
+
 def _revising(workspace: Workspace, change_id: str | None) -> Change | None:
     """The open change `change_id` names, to be revised by the request, or nothing where it names none. A verified
     or archived change is refused: its work was judged against what it says."""
     if not change_id or change_id not in workspace.changes():
         return None
-    change = workspace.load_change(change_id).change
+    loaded = workspace.load_change(change_id)
+    change = loaded.change
+    # Found by the fourth audit: a delta that did not read was unknown to the revision, which deleted it; and by the
+    # code review, a file that would not open read as empty, and was written over.
+    if unread := [held for held in loaded.problems if _of_a_delta(held) or held.code == UNREAD]:
+        _printed(_from_root(change_id, unread))
+        raise NotYetError(
+            f"`{change_id}` is not revised: a revision would write over a file that does not read. Fix it first"
+        )
     if (status := change.state.status) in ("verified", "archived"):
         raise NotYetError(
             f"`{change_id}` is {status}: a change whose work was judged is not revised. Propose a new change for "
@@ -1643,27 +2257,24 @@ def _revising(workspace: Workspace, change_id: str | None) -> Change | None:
 
 def _proposed(args: argparse.Namespace, workspace: Workspace, change: Change | None) -> int:
     """A request drafted into a change, or the open change `change` revised by it."""
+    from ..domain.drafts import BriefDraft
     from ..orchestration.gate import FAILURE
     from ..orchestration.graph import Known
     from ..orchestration.plugins import UsageLedger
-    from ..orchestration.stages import CAPABILITIES, LESSONS_TEXT, REQUEST, TIER
-    from ..orchestration.stages import CONSTITUTION as RULES
+    from ..orchestration.stages import CAPABILITIES, LESSONS_TEXT, REQUEST, RULES_TEXT, TIER
+    from ..orchestration.stages.brief import ANSWERS
     from ..orchestration.stages.brief import KEY as BRIEF_KEY
     from ..orchestration.stages.deltas import KEY as DELTAS_KEY
     from ..orchestration.stages.triage import read_triage
 
     held = change.state.repositories if change else {}
     repositories = _with_checked(workspace, args.with_, held, Path(args.root))  # checked before any call
-    specs, of_specs = workspace.specs()
-    if of_specs:  # a spec that does not read would pass for a capability not yet there
-        _printed(of_specs)
-        print(f"{PROG}: nothing was drafted: a living spec does not read. Fix it first", file=sys.stderr)
-        return EXIT_FINDINGS
+    specs = _living(workspace, "nothing was drafted")
     taken = frozenset(workspace.taken(specs))
     known = Known(living=specs, taken=taken, kept=kept_ids(change.deltas) if change else {})
     # One ledger for every run of this command: the count and the ceiling are the command's.
     ledger = UsageLedger(workspace.config().max_tokens or None)
-    seed = {REQUEST: args.request, CAPABILITIES: capability_index(specs), RULES: constitution_text(workspace)}
+    seed = {REQUEST: args.request, CAPABILITIES: capability_index(specs), RULES_TEXT: constitution_text(workspace)}
     lessons = _optional(workspace, lessons_text, LESSONS)
     seed |= {LESSONS_TEXT: lessons or "", **_as_it_stands(workspace, change)}
     # A new change's code is read before its brief, and once: the plan keeps what this reading found.
@@ -1694,24 +2305,40 @@ def _proposed(args: argparse.Namespace, workspace: Workspace, change: Change | N
             print(f"tokens    {_spent(ledger)}")
             return EXIT_USAGE
         kept.outcome = "written"
-        _context_said(workspace, kept.change, read)
+        _context_said(workspace, kept.change, read, state.get(ANSWERS) or "")
     keep = _tasks_kept(workspace, change, changed) if change else None
     change_id = kept.change or ""
-    # A tier that reads first stops here: the plan is drafted once a person read the brief and the specs.
-    review = _plan_command(workspace, change_id, change, args.no_explore) if DEMANDS[tier].read_first else None
+    # A tier that reads first stops here: the plan is drafted once a person read the brief and the specs. Not an
+    # approved change, which `plan` refuses: found by the code review, said to wait beside a step to implement it.
+    drafted = workspace.state(change_id).status == "draft"
+    review = (
+        _plan_command(workspace, change_id, change, args.no_explore) if DEMANDS[tier].read_first and drafted else None
+    )
     # The plan reads the lessons again, with any this run learned; a file that is no text was said already.
-    planned = {"keep": keep, "review": review, "lessons": "" if lessons is None else None}
-    return _then_planned(workspace, change_id, specs, of_specs, ledger, **planned)
+    # A reading says the other repositories before their code is sent, and is made only where there is code (U4).
+    planned = {"keep": keep, "review": review, "lessons": "" if lessons is None else None, "sources_said": bool(read)}
+    # With no question asked, each open point is printed with its suggestion, for an assistant to put to the person.
+    # Found by the third audit: the editor's tools promised them in the output, which held their count alone.
+    unasked = questions_of(BriefDraft.model_validate(state[BRIEF_KEY]), every=True) if args.no_input else []
+    return _then_planned(workspace, change_id, specs, [], ledger, **planned, unasked=unasked)
+
+
+def _open_said(unasked: Sequence[Mapping[str, str]]) -> None:
+    """Each open point a run asked no one about, and the answer it suggests."""
+    for one in unasked:
+        print(f"open      {plain(one['question'])}")
+        if one["suggested"]:
+            print(f"          suggested: {plain(one['suggested'])}")
 
 
 def _plan_command(workspace: Workspace, change_id: str, change: Change | None, no_explore: bool) -> str:
-    """The `plan` that goes on after a stop: with `--replace` where a revised change's task is ticked, and with
-    `--no-explore` where the person gave it, the change is revised, or a `context.md` is there to keep. Found by
-    review: said always, it kept a plan from reading where propose's reading wrote nothing."""
-    flags = [" --replace"] if change is not None and _ticked(workspace, change) else []
+    """The `plan` that goes on after a stop, with `--no-explore` where the person gave it or the change is revised,
+    and no `context.md` is there, which makes `plan` skip the reading anyway (the audit of 25 November, U9). Found by
+    review: said always, it kept a plan from reading where propose's reading wrote nothing. Never with `--replace`: a
+    ticked list is the person's to throw away, as the `kept` line says."""
     there = (workspace.home / CHANGES / change_id / CONTEXT_FILE).is_file()
-    flags += [" --no-explore"] if no_explore or change is not None or there else []
-    return f"`{PROG} plan {change_id}{''.join(flags)}`"
+    flags = " --no-explore" if (no_explore or change is not None) and not there else ""
+    return f"`{PROG} plan {change_id}{flags}`"
 
 
 def _tasks_kept(workspace: Workspace, change: Change, changed: bool) -> str | None:
@@ -1719,10 +2346,16 @@ def _tasks_kept(workspace: Workspace, change: Change, changed: bool) -> str | No
     again. A ticked box is never lost, and a list whose requirements did not change is not paid for again."""
     cid = change.state.id
     if _ticked(workspace, change):
-        return f"a task is ticked. `{PROG} plan {cid} --replace` drafts it again"
-    if not changed and change.tasks is not None:
-        return f"no requirement changed. `{PROG} plan {cid}` drafts it again"
-    return None
+        why, flags = "a task is ticked", " --replace"
+    elif not changed and change.tasks is not None:
+        why, flags = "no requirement changed", ""
+    else:
+        return None
+    # `plan` drafts for a draft alone: found by the code review, an approved change the revision left as it stood
+    # was sent to a `plan` that refused.
+    if workspace.state(cid).status == "draft":
+        return f"{why}. `{PROG} plan {cid}{flags}` drafts it again"
+    return f"{why}: to change it, edit tasks.md, then run `{PROG} approve {cid}` again"
 
 
 def _then_planned(
@@ -1730,32 +2363,50 @@ def _then_planned(
     change_id: str,
     specs: dict[str, Spec],
     of_specs: list[Finding],
-    ledger: Any,
+    ledger: UsageLedger,
     *,
     keep: str | None,
     review: str | None = None,
     lessons: str | None = None,
+    unasked: Sequence[Mapping[str, str]] = (),
+    sources_said: bool = False,
 ) -> int:
     """What `propose` does once its change is written: the plan, in the same command and under the same ceiling.
     An open point comes before it, since its answer shapes the tasks: none is drafted on a guess. A revised change
     keeps its task list where `keep` says why. A change of a tier that reads first stops here for a person to read its
     brief and specs: `review` is the command that goes on."""
-    waiting = [held for held in _assessed(workspace, change_id, specs).findings if held.code == _OPEN_POINT]
-    if waiting or keep or review:
+    found = _assessed(workspace, change_id, specs).findings
+    waiting = [held for held in found if held.code == _OPEN_POINT]
+    # Found by the code review: a base kept that no longer holds is an error the plan refuses; asked anyway, the
+    # revision ended as an engine failure, naming a `plan` that refused again.
+    blocked = plan_blockers(found)
+    if waiting or keep or review or blocked:
         count = len(waiting)
         print(f"tokens    {_spent(ledger)}")
-        if waiting:
-            print(f"plan      waits: the brief leaves {count} point{'' if count == 1 else 's'} open")
+        if blocked:
+            _printed(blocked)
+            print("plan      waits: the errors above are fixed first")
+        elif waiting:
+            print(f"plan      waits: the brief leaves {counted(count, 'point')} open")
+            _open_said(unasked)
         elif review:
-            print(f"plan      waits: a strict change is read first. Read brief.md and the specs, then {review}")
+            print("plan      waits: the change is read before it is planned")
         if keep:
             print(f"kept      tasks.md: {keep}")
-        _say_next(workspace, change_id, specs)
-        return EXIT_OK
+        _say_next(workspace, change_id, specs, plan=review)  # the step `status` names, with the plan's flags
+        return EXIT_FINDINGS if blocked else EXIT_OK
     # The change is written by now: a plan that does not end well leaves it a draft, and `plan` finishes it.
     try:
         made = _plan_made(  # the code was read before the brief, or is not to be: the plan reads none
-            workspace, change_id, specs, of_specs, replace=False, ledger=ledger, explore=False, lessons=lessons
+            workspace,
+            change_id,
+            specs,
+            of_specs,
+            replace=False,
+            ledger=ledger,
+            explore=False,
+            lessons=lessons,
+            sources_said=sources_said,
         )
     except NotYetError as exc:  # the calls so far are paid for: what stopped the plan is said as any other failure
         made = _Planned(ledger=ledger, failure=str(exc))
@@ -1768,8 +2419,7 @@ def _then_planned(
     for path, _replaced in made.written:
         print(f"          {workspace.shown(path)}")
     print(f"tokens    {_spent(ledger)}")
-    print(f"read      {_first_reads(workspace, change_id)} first")
-    _say_next(workspace, change_id, specs)
+    _say_next(workspace, change_id, specs, first=_first_reads(workspace, change_id))
     return EXIT_OK
 
 
@@ -1806,6 +2456,8 @@ def _rewritten(
     print(f"revised   {said}")
     if change.state.approval is not None and not same:
         print(f"the approval is void: read what changed, then run `{PROG} approve {change.state.id}` again")
+    for name in gone:  # a person's file, taken out: said by name, never in silence
+        print(f"removed   {workspace.shown(folder / name)}")
     _said_written(workspace, folder, files, "")
     return bool(added or changed or dropped)
 
@@ -1836,7 +2488,7 @@ def _first_reads(workspace: Workspace, change_id: str) -> str:
     first = [f"{name} ({len(lines_of(texts[name]))} lines)" for name in (BRIEF_FILE, DESIGN_FILE) if name in texts]
     # What the brief assumed is read with it: found live, a standard brief assumed where it might have asked.
     if first and first[0].startswith(BRIEF_FILE) and (assumed := _assumed(texts[BRIEF_FILE])):
-        first[0] = first[0][:-1] + f", {assumed} assumption{'' if assumed == 1 else 's'})"
+        first[0] = first[0][:-1] + f", {counted(assumed, 'assumption')})"
     # What a reading could not establish is read before the plan that was drafted around it.
     if unknown := unknown_count(context_text(workspace, change_id)):
         first.append(f"{CONTEXT_FILE} ({unknown} unknown)")
@@ -1846,9 +2498,9 @@ def _first_reads(workspace: Workspace, change_id: str) -> str:
 def _drafts(
     args: argparse.Namespace,
     workspace: Workspace,
-    known: Any,
-    ledger: Any,
-    recorder: Any,
+    known: Known,
+    ledger: UsageLedger,
+    recorder: Recorder,
     seed: dict[str, Any],
     change: Change | None,
     repositories: Mapping[str, str],
@@ -1860,26 +2512,36 @@ def _drafts(
     what the reading kept and what the profile says. Facts are adk-spec's to find; decisions are the person's. A
     revision is drafted from the `context.md` its change keeps."""
     from ..orchestration.gate import FAILURE
-    from ..orchestration.stages import BRIEF_TEXT, CONTEXT_TEXT, DELTAS_TEXT, PROFILE_TEXT, REQUEST, SIZED, TIER
-    from ..orchestration.stages import CONSTITUTION as RULES
-    from ..orchestration.stages.triage import read_triage
+    from ..orchestration.stages import (
+        BRIEF_TEXT,
+        CONTEXT_TEXT,
+        DELTAS_TEXT,
+        PROFILE_TEXT,
+        REQUEST,
+        RULES_TEXT,
+        SIZED,
+        TIER,
+    )
+    from ..orchestration.stages.triage import read_triage, sized_text
 
     tier = args.tier
     if tier is None:
-        sized = _sized_first(workspace, ledger, recorder, seed)
+        sized = _sized_first(workspace, known, ledger, recorder, seed)
         tier = sized.get(TIER)
         if sized.get(FAILURE) or tier in (None, "none"):
             return sized, None
         # The brief starts from the capabilities triage found. Found live: told nothing of them, a brief named three
         # for a two-function change triage had sized as one, and the deltas stage could not fill them.
         if not isinstance(found := read_triage(sized), str):
-            seed = {**seed, SIZED: ", ".join(found.capabilities)}
+            seed = {**seed, SIZED: sized_text(found)}
+            # Said before the reading spends: a wrong tier is stopped here, and named with --tier.
+            print(f"sized     {tier}: {plain(found.reason)}")
     profile = _optional(workspace, profile_text, PROFILE) or ""
     read = None
     if explore:  # aimed by the request, the brief to come
         asked = f"# A change is requested\n\n## The request\n\n{seed[REQUEST].strip()}\n"
-        aim = {RULES: seed[RULES], BRIEF_TEXT: asked, DELTAS_TEXT: "", PROFILE_TEXT: profile}
-        read = _code_read(workspace, None, aim, ledger, repositories)
+        aim = {RULES_TEXT: seed[RULES_TEXT], BRIEF_TEXT: asked, DELTAS_TEXT: "", PROFILE_TEXT: profile}
+        read = _code_read(workspace, None, aim, ledger, repositories, say_sources=True)
         if read is not None:
             print(f"explored  {read.said}")
     context = context_of(read.text) if read is not None and read.text else ""
@@ -1889,12 +2551,15 @@ def _drafts(
     return _rounds(args, workspace, known, ledger, recorder, seed, tier), read
 
 
-def _sized_first(workspace: Workspace, ledger: Any, recorder: Any, seed: dict[str, Any]) -> dict[str, Any]:
-    """The request sized alone: its tier under the state's key, or the failure that stopped it."""
+def _sized_first(
+    workspace: Workspace, known: Known, ledger: UsageLedger, recorder: Recorder, seed: dict[str, Any]
+) -> dict[str, Any]:
+    """The request sized alone: its tier under the state's key, or the failure that stopped it, the living specs it
+    names past what a stage is given among them."""
     from ..orchestration.gate import FAILURE
     from ..orchestration.graph import build_triage_app
 
-    run = _ran(build_triage_app(ledger=ledger, recorder=recorder), seed, "propose")
+    run = _ran(build_triage_app(known, ledger=ledger, recorder=recorder), seed, "propose")
     _learned(workspace, run.state)
     return {**run.state, FAILURE: run.state.get(FAILURE) or run.failure}
 
@@ -1902,9 +2567,9 @@ def _sized_first(workspace: Workspace, ledger: Any, recorder: Any, seed: dict[st
 def _rounds(
     args: argparse.Namespace,
     workspace: Workspace,
-    known: Any,
-    ledger: Any,
-    recorder: Any,
+    known: Known,
+    ledger: UsageLedger,
+    recorder: Recorder,
     seed: dict[str, Any],
     tier: Tier | None,
 ) -> dict[str, Any]:
@@ -1920,7 +2585,7 @@ def _rounds(
         app = build_propose_app(known, ask=not args.no_input, entry=entry, ledger=ledger, recorder=recorder)
         run = _ran(app, seed, "propose")
         _learned(workspace, run.state)
-        state = {**run.state, FAILURE: run.state.get(FAILURE) or run.failure}
+        state: dict[str, Any] = {**run.state, FAILURE: run.state.get(FAILURE) or run.failure}
         if state[FAILURE] or state.get(ASKING) is None:
             return state
         if why := ledger.refusal():  # asking costs no call, so nothing else would stop it: no answer could be used
@@ -1931,7 +2596,7 @@ def _rounds(
 def _written(
     args: argparse.Namespace,
     workspace: Workspace,
-    known: Any,
+    known: Known,
     state: dict[str, Any],
     tier: Tier,
     repositories: Mapping[str, str],
@@ -1944,7 +2609,7 @@ def _written(
     made = drafted(state, known)
     files = files_of(made)
     fields: dict[str, Any] = {
-        "bases": capture_bases(made.deltas, known.living),
+        "bases": kept_bases(change.state.bases if change is not None else {}, made.deltas, known.living),
         "needs_design": owes_design(tier, made.needs_design),
         "repositories": dict(repositories),
     }
@@ -2060,6 +2725,18 @@ def _smoked(args: argparse.Namespace) -> int:
     return EXIT_ENGINE if failure else EXIT_OK
 
 
+def interrupt_on_signals() -> None:
+    """A stop asked of the command from outside, a terminal closed (SIGHUP), a `kill` or a server's cancel (SIGTERM),
+    heard as Ctrl-C is: the interrupt path stops the tests it started in a session of their own, lets the lock go and
+    records the run. Found by the audit of 25 November: only Ctrl-C was heard, and the tests ran on with no timeout
+    kept. Windows has no SIGHUP, and ends a process with no signal it could hear."""
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is None or (name == "SIGHUP" and signal.getsignal(number) is signal.SIG_IGN):
+            continue  # Windows has no SIGHUP; one `nohup` ignores stays ignored, and a SIGTERM is always heard
+        signal.signal(number, signal.default_int_handler)
+
+
 def run() -> int:
     """The process boundary of the installed `adk-spec`."""
     # A Windows console is not UTF-8 by default, and an answer piped in there is read in the ANSI code page. What
@@ -2069,8 +2746,13 @@ def run() -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors=errors)
     tie_children()  # on Windows, what this run starts ends with it: a test run's leftovers too
+    interrupt_on_signals()
     try:
         return main(sys.argv[1:])
     except KeyboardInterrupt:
-        print(f"{PROG}: interrupted", file=sys.stderr)
+        with contextlib.suppress(OSError):  # a terminal closed (SIGHUP) takes the stream the line would go to
+            print(
+                f"{PROG}: interrupted: nothing more was written. `{PROG} status` says where things stand",
+                file=sys.stderr,
+            )
         return EXIT_INTERRUPTED

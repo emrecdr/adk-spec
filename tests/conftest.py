@@ -12,12 +12,13 @@ shows (`survey_quoting`).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
 import stat
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Generator, Iterator
 from pathlib import Path
 
 import pytest
@@ -101,7 +102,7 @@ CANNED_TASKS = {
                 },
                 {
                     "description": "Implement the passkey handler",
-                    "requirements": ["REQ-AUTH-004", "REQ-AUTH-002"],
+                    "requirements": ["REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001"],
                     "files": ["src/auth/passkey.py"],
                     "verify": "uv run pytest tests/test_passkey.py",
                     "parallel": False,
@@ -180,24 +181,18 @@ def canned_for(schema: type[BaseModel]) -> dict:
 
 
 #: A delta's section headings and requirement headings, the ID as the domain's own grammar spells one.
-_OWED = re.compile(
-    rf"^## (?P<section>ADDED|MODIFIED|REMOVED) Requirements\s*$|^### (?P<req>{REQ_ID.pattern}):", re.MULTILINE
-)
+_OWED = re.compile(rf"^### (?P<req>{REQ_ID.pattern}):", re.MULTILINE)
 
 
 def tasks_serving(instruction: str) -> dict:
-    """The canned tasks, naming the requirements the deltas of `instruction` add or modify where those are not the
-    canned ones: a task list must serve what its change owes, and a change `propose` drafts owes IDs of its own."""
+    """The canned tasks, naming the requirements the deltas of `instruction` add, modify or remove where those are not
+    the canned ones: a task list must serve what its change owes, and a change `propose` drafts owes IDs of its own."""
     try:
         deltas = between(instruction, "deltas")
     except ValueError:
         return CANNED_TASKS
-    section, owed = "", []
-    for found in _OWED.finditer(deltas):
-        if found["section"]:
-            section = found["section"]
-        elif section != "REMOVED" and found["req"] not in owed:
-            owed.append(found["req"])
+    # Every requirement a delta names, a removed one owed the task that takes its code out.
+    owed = list(dict.fromkeys(found["req"] for found in _OWED.finditer(deltas)))
     named = {req for group in CANNED_TASKS["groups"] for task in group["tasks"] for req in task["requirements"]}
     if not owed or set(owed) == named:
         return CANNED_TASKS
@@ -251,10 +246,26 @@ class FakeProvider:
     def __init__(self) -> None:
         self.rules: list[tuple[str, object]] = []
         self.requests: list[LlmRequest] = []
+        self._matched: set[int] = set()  # each rule a request matched, and each default `answers_if_asked` set
 
-    def clear(self) -> None:
+    def clear(self, *, check: bool = True) -> None:
+        """Every rule and request forgotten, after naming each rule no request matched: a test that clears part-way
+        through is held to its first rules too (the code review of phase 21). Forgotten all the same, so that none
+        reaches the next test."""
+        missed = self.unmatched() if check else []
         self.rules.clear()
         self.requests.clear()
+        self._matched.clear()
+        assert not missed, f"no request matched {missed}: a stage's opening changed, or the rule is not needed"
+
+    def unmatched(self) -> list[str]:
+        """The text of each rule no request matched, but for a default `answers_if_asked` set."""
+        return [text for at, (text, _rule) in enumerate(self.rules) if at not in self._matched]
+
+    def answers_if_asked(self, text: str, payload: dict | str) -> None:
+        """As `answers_when`, for a stage a test may not reach: a default, which no request need match."""
+        self._matched.add(len(self.rules))
+        self.answers_when(text, payload)
 
     def raises_when(self, text: str, exc: BaseException) -> None:
         self.rules.append((text, exc))
@@ -280,8 +291,9 @@ class FakeProvider:
 
     def answer(self, llm_request: LlmRequest) -> dict | str | None:
         instruction = str(llm_request.config.system_instruction or "")
-        for text, rule in self.rules:
+        for at, (text, rule) in enumerate(self.rules):
             if text in instruction:
+                self._matched.add(at)
                 if isinstance(rule, BaseException):
                     raise rule
                 if isinstance(rule, dict | str | LlmResponse):
@@ -338,11 +350,22 @@ LLMRegistry.register(FakeModel)  # process-wide, once; `fake.*` matches nothing 
 
 
 @pytest.fixture
-def fake_provider() -> Iterator[FakeProvider]:
-    """The fake's behaviour for one test; whatever a test sets is gone before the next."""
-    PROVIDER.clear()
+def fake_provider(request: pytest.FixtureRequest) -> Iterator[FakeProvider]:
+    """The fake's behaviour for one test; whatever a test sets is gone before the next, and a rule no request matched
+    fails it. Not where the test's body failed already: it may never have reached the rule (the code review)."""
+    PROVIDER.clear(check=False)
     yield PROVIDER
-    PROVIDER.clear()
+    body = getattr(request.node, "body_report", None)
+    PROVIDER.clear(check=body is None or body.passed)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item: pytest.Item, call: pytest.CallInfo) -> Iterator[None]:
+    """Each test's body's report kept on the test, for `fake_provider` to read at teardown."""
+    report = yield
+    if call.when == "call":
+        item.body_report = report  # pyrefly: ignore[missing-attribute] - pytest's own items take attributes
+    return report
 
 
 def pytest_configure() -> None:
@@ -350,6 +373,13 @@ def pytest_configure() -> None:
     and fetches its model map from the network."""
     os.environ["LITELLM_MODE"] = "PRODUCTION"
     os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+
+
+@pytest.fixture(autouse=True)
+def _no_disk_flush(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test waits on a disk flush for each file it writes: thousands of them, slow where the system really flushes.
+    The one test of the flush asks for it itself."""
+    monkeypatch.setattr(os, "fsync", lambda _fd: None)
 
 
 @pytest.fixture(autouse=True)
@@ -385,6 +415,10 @@ def _nothing_from_the_shell(monkeypatch: pytest.MonkeyPatch, tmp_path_factory: p
         "GITHUB_COPILOT_API_BASE",
         "GITHUB_COPILOT_ACCESS_TOKEN_FILE",
         "GITHUB_COPILOT_API_KEY_FILE",
+        # Nor a CI run's: found by the code review, `validate` annotated and wrote the job's summary under GitHub.
+        "GITHUB_ACTIONS",
+        "GITHUB_STEP_SUMMARY",
+        "GITHUB_WORKSPACE",
     ]:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("GITHUB_COPILOT_TOKEN_DIR", str(tmp_path_factory.getbasetemp() / "no-copilot-login"))
@@ -594,3 +628,16 @@ def python_environment(root: Path, files: dict[str, str] | None = None, *, windo
     listed = [*held, "httpx-0.28.1.dist-info/METADATA", "httpx/__pycache__/x.cpython-314.pyc", "../../bin/httpx"]
     (info / "RECORD").write_text("".join(f"{path},sha256=x,1\n" for path in listed), encoding="utf-8")
     return site
+
+
+@contextlib.contextmanager
+def shut(path: Path) -> Generator[None]:
+    """`path` with no mode at all while the block runs, as a file another program holds or a cloud placeholder is:
+    skipped where the account reads it anyway (Windows, root, an ACL), and given its mode back after."""
+    path.chmod(0)
+    try:
+        if os.access(path, os.R_OK):
+            pytest.skip("this account reads a file with no mode")
+        yield
+    finally:
+        path.chmod(0o644)

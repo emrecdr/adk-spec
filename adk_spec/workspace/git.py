@@ -21,8 +21,10 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from ..domain.verify import parts_of_diff
 from .layout import ROOT_NAME
 from .process import Completed, TimedOut, on_path, run
+from .skill import SKILL_PARTS
 
 #: How long one git command may run, in seconds.
 GIT_TIMEOUT_S: float = 30
@@ -32,6 +34,9 @@ DIFF_MAX_CHARS = 200_000
 #: Past this many files that git neither tracks nor ignores, a diff is refused: a virtual environment or a build
 #: folder nobody ignored would be read file by file as new work.
 UNTRACKED_MAX = 500
+#: Past this many bytes of files git neither tracks nor ignores, a diff is refused by their size, before each is
+#: diffed and held whole: four times what a stage may be given, as such a diff is refused once read anyway.
+UNTRACKED_MAX_BYTES = 4 * DIFF_MAX_CHARS
 #: Settings that change what git prints, reads or runs, fixed for every call. Set through the environment, they
 #: outrank every config file, the repository's own included.
 _SETTLED = {
@@ -44,9 +49,10 @@ _SETTLED = {
     "diff.noprefix": "false",  # a diff's paths are read by their `a/` and `b/`
     "diff.mnemonicPrefix": "false",
 }
-_PLAIN = ("--no-color", "--no-ext-diff", "--no-textconv", "-M")
-#: The folder's own files, without this package's tree: a pathspec git reads from the folder it runs in.
-_HERE = ("--", ".", f":(exclude){ROOT_NAME}")
+_PLAIN = ("--no-color", "--no-ext-diff", "--no-textconv")
+#: The folder's own files, without this package's tree or the skill `init` writes: a pathspec git reads from the
+#: folder it runs in. Found by the code review: listed with the code, the skill's rules read as the code's own.
+_LEFT_OUT = (f":(exclude,icase){ROOT_NAME}", f":(exclude,icase){'/'.join(SKILL_PARTS[:-1])}")
 
 
 class GitError(Exception):
@@ -163,27 +169,61 @@ def resolves(root: Path, ref: str, *, trust: bool = True) -> str | None:
     return _answered(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", no=(1,), trust=trust) or None
 
 
+def committed_text(root: Path, path: str, *, trust: bool = True) -> str | None:
+    """`path` as the commit `root` has checked out holds it, or nothing where it holds none or there is no commit: read
+    from the commit itself, from `root` as the folder `path` is in (`./`: plain, git reads it from the repository's
+    top), and with no byte-order mark, as `files.read_text` reads a file. Found by the code review of phase 20: asked
+    of `git status`, a file untracked where status lists none (`status.showUntrackedFiles`), or one the index marks
+    unchanged, read as committed."""
+    held = _answered(root, "show", f"HEAD:./{path}", no=(128,), trust=trust)
+    return None if held is None else held.removeprefix("\ufeff")
+
+
 def head(root: Path, *, trust: bool = True) -> str | None:
     """The commit checked out in `root`, or nothing: no repository, or no commit yet."""
     return resolves(root, "HEAD", trust=trust)
 
 
-def _here(exclude: Sequence[str]) -> tuple[str, ...]:
-    """What limits a git command to the files under the folder it runs in: none of `.spec/`, and none a person
-    excluded. Each of `exclude` is read as a `.gitignore` reads the common patterns, and never as less: one with no
-    slash, `*.pem` or `secrets`, names a file or a folder at any depth, one with a slash a path from that folder,
-    and letters match in either case. Handed to git as written, `*.pem` kept only the top folder's keys out, and
+def committed(root: Path, *, suffixes: Sequence[str], trust: bool = True) -> tuple[str, list[str]] | None:
+    """The commit checked out in `root` and its files under `root` ending in one of `suffixes`, where those are exactly
+    the commit's: none changed or untracked, and none git is told to look past, assume-unchanged or outside a sparse
+    checkout, which `status` does not show (as `committed_text` found). Nothing otherwise. What a kept code graph is
+    labelled by (the code review of phase 30)."""
+    commit = head(root, trust=trust)
+    if commit is None:
+        return None
+    spec = _here((), within=[f":(glob)**/*{one}" for one in suffixes])
+    if git(root, "status", "--porcelain", "--untracked-files=normal", *spec, trust=trust).strip():
+        return None
+    tagged = [one for one in git(root, "ls-files", "-v", "-z", *spec, trust=trust).split("\0") if one]
+    if any(one[0] == "S" or one[0].islower() for one in tagged):
+        return None
+    return commit, [one[2:] for one in tagged]
+
+
+def _here(exclude: Sequence[str], within: Sequence[str] = (".",)) -> tuple[str, ...]:
+    """What limits a git command to the files under the folder it runs in, or those of it `within` names: none of
+    `.spec/`, and none a person excluded. Each of `exclude` is read as a `.gitignore` reads the common patterns, and
+    never as less: `as_globs` says how. Handed to git as written, `*.pem` kept only the top folder's keys out, and
     `vendor/**` nothing of a `Vendor/` on a system where the two are one folder."""
-    return (*_HERE, *(f":(exclude,glob,icase){one}" for one in as_globs(exclude)))
+    return ("--", *within, *_LEFT_OUT, *(f":(exclude,glob,icase){one}" for one in as_globs(exclude)))
 
 
 def as_globs(exclude: Sequence[str]) -> tuple[str, ...]:
-    """Each of `exclude` as the globs it is read as, from the workspace's root: one with no slash, at any depth, as a
-    file or a folder; one with a slash, as written. Matched in either case. What git is handed, and what the installed
-    libraries are held to, so that one pattern keeps a path out of both."""
-    return tuple(
-        one for pattern in exclude for one in ((pattern,) if "/" in pattern else (f"**/{pattern}", f"**/{pattern}/**"))
-    )
+    """Each of `exclude` as the globs it is read as, from the workspace's root, as `.gitignore` reads it: one with a
+    slash at its start or before its end, as a path from the root; one with none, or with a slash at its end alone,
+    at any depth;
+    either one as a file, or a folder and all it holds. Matched in either case. What git is handed, and what the
+    installed libraries are held to, so that one pattern keeps a path out of both. Found by the third audit: `secrets/`
+    was taken for a path from the root, and `config/secrets/b.txt` reached every command."""
+    globs: list[str] = []
+    for pattern in exclude:
+        bare = pattern.removeprefix("/").rstrip("/")
+        if not bare:
+            continue
+        base = bare if "/" in pattern.rstrip("/") else f"**/{bare}"  # a slash at its start anchors it too
+        globs += [base] if base.endswith("/**") else [base, f"{base}/**"]
+    return tuple(globs)
 
 
 def _listed(root: Path, *which: str, exclude: Sequence[str], trust: bool = True) -> list[str]:
@@ -196,6 +236,12 @@ def files(root: Path, *, exclude: Sequence[str], trust: bool = True) -> list[str
     person excluded. Paths from `root`, with forward slashes. `exclude` has no default, here or in any reader of
     the repository: a caller that forgot it would read what a person asked to keep out, and no test would fail."""
     return sorted(set(_listed(root, "--cached", "--others", "--exclude-standard", exclude=exclude, trust=trust)))
+
+
+def tracked(root: Path, *, exclude: Sequence[str], trust: bool = True) -> list[str]:
+    """Every file under `root` that git tracks, as `files` lists them, less the files it does not track yet: a list
+    that leaving a file out of a pull request's own `.gitignore` adds nothing to."""
+    return sorted(set(_listed(root, "--cached", exclude=exclude, trust=trust)))
 
 
 #: How many lines of one file a search gives back.
@@ -211,23 +257,77 @@ def grep(root: Path, term: str, *, exclude: Sequence[str], trust: bool = True) -
 
 
 def diff(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", trust: bool = True) -> str:
-    """`base` against the working tree under `root`, as one unified diff with paths from `root`. A file git does
-    not track yet reads as added: new work is new files, and a person may not have added them. `.spec/` is left
-    out. `GitError` where `base` names no commit, or too many files are neither tracked nor ignored."""
+    """`base` against the working tree under `root`, as a stage is shown it: the first of `diffs`."""
+    return diffs(root, base, exclude=exclude, prefix=prefix, trust=trust)[0]
+
+
+def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", trust: bool = True) -> tuple[str, str]:
+    """`base` against the working tree under `root`: one unified diff with paths from `root`, a moved file in it as
+    a move, as a stage is shown it; and the text the work's fingerprint is taken of, which git's index does not
+    move. A file git does not track yet reads as added: new work is new files, and a person may not have added them.
+    `.spec/` is left out. `GitError` where `base` names no commit, or too many files are neither tracked nor ignored."""
     commit = resolves(root, base, trust=trust)
     if commit is None:
         raise GitError(f"`{base}` names no commit in {root}")
     # Paths as `a/` and `b/` say, whatever a person's settings say, and under `prefix` for another repository's diff.
     named = (f"--src-prefix=a/{prefix}", f"--dst-prefix=b/{prefix}")
-    changed = git(root, "diff", *_PLAIN, *named, "--relative", commit, *_here(exclude), trust=trust)
+    # Two runs of git, one for each text: a write between them, by a watcher say, is accepted, as one between the
+    # verdicts and the fingerprint would be by any single run.
+    changed = git(root, "diff", *_PLAIN, "-M", *named, "--relative", commit, *_here(exclude), trust=trust)
+    unmoved = git(root, "diff", *_PLAIN, "--no-renames", *named, "--relative", commit, *_here(exclude), trust=trust)
     new = _listed(root, "--others", "--exclude-standard", exclude=exclude, trust=trust)
     if len(new) > UNTRACKED_MAX:
         raise GitError(
             f"{len(new):,} files under {root} are neither tracked nor ignored. Add them to git, or ignore what is "
             "no source, such as a virtual environment or a build folder"
         )
-    added = [
+    sizes = {path: _size(root / path) for path in new}
+    if sum(sizes.values()) > UNTRACKED_MAX_BYTES:  # past the limit: what the repository's attributes show as binary
+        for path in _binary(root, list(sizes), trust=trust):
+            sizes[path] = 0
+    if (size := sum(sizes.values())) > UNTRACKED_MAX_BYTES:  # the audit of 25 November, H2
+        raise GitError(
+            f"{size:,} bytes of files under {root} are neither tracked nor ignored, past what a diff is read for. Add "
+            "them to git, or ignore what is no source, such as a data file or a build folder"
+        )
+    added = "".join(
         git(root, "diff", *_PLAIN, *named, "--no-index", "--", "/dev/null", path, ok=(0, 1), trust=trust)
         for path in new
-    ]
-    return changed + "".join(added)
+    )
+    return changed + added, _settled(unmoved + added)
+
+
+def _binary(root: Path, paths: list[str], *, trust: bool) -> list[str]:
+    """Which of `paths` the repository's own `.gitattributes` makes binary, `binary` or `-diff`, so that a diff shows
+    each on one line: asked of git once, where the bytes alone were past the limit (the code review of phase 24)."""
+    said = git(root, "check-attr", "-z", "binary", "diff", "--", *paths, trust=trust).split("\0")
+    held = zip(said[0::3], said[1::3], said[2::3], strict=False)
+    return [path for path, name, value in held if (name, value) in (("binary", "set"), ("diff", "unset"))]
+
+
+def _size(path: Path) -> int:
+    """The bytes a file adds to a diff: what it holds, a link's own; none where it is gone, or where git shows it as
+    binary, on one line, as it does a file whose first 8,000 bytes hold a NUL (the cleanup review of phase 24: an
+    untracked image was counted whole)."""
+    try:
+        if path.is_symlink():
+            return path.lstat().st_size
+        with path.open("rb") as held:
+            if b"\0" in held.read(8000):
+                return 0
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def _settled(text: str) -> str:
+    """A diff as the work's fingerprint is taken of it: a moved file as a deletion and an addition, no `index` line,
+    whose names are as short as the repository allows, and each file's part in order. Found by the fourth audit: a
+    new file came after every tracked one until it was added, and a moved file read as a move once it was, so a
+    change verified and then committed read as drifted. The diff a stage is shown keeps a move short. Lines are
+    broken at a newline alone: `splitlines` breaks at a form feed too, and a line's tail could pass for a header."""
+    kept = (
+        "\n".join(line for line in part.split("\n") if not line.startswith("index "))
+        for _n, part in parts_of_diff(text)
+    )
+    return "".join(sorted(kept))

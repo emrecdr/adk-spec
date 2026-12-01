@@ -11,7 +11,7 @@ from adk_spec.orchestration.explore import build_explore_app, explored
 from adk_spec.orchestration.gate import FAILURE
 from adk_spec.orchestration.plugins import UsageLedger
 from adk_spec.orchestration.run import run_seeded
-from adk_spec.orchestration.stages import BRIEF_TEXT, CONSTITUTION, DELTAS_TEXT, TREE
+from adk_spec.orchestration.stages import BRIEF_TEXT, DELTAS_TEXT, RULES_TEXT, TREE
 from adk_spec.workspace import context, source
 from adk_spec.workspace.context import tree_text
 from adk_spec.workspace.source import Source
@@ -37,10 +37,11 @@ def survey(*statements: dict, files: tuple[str, ...] = ()) -> dict:
     return {"statements": list(statements), "more_files": list(files), "more_folders": [], "more_searches": []}
 
 
-async def read(root, files: dict[str, str] | None = None):
+async def read(root, files: dict[str, str] | None = None, extra: dict | None = None):
     repository(root, files or FILES)
     held = Source.of(root, exclude=())
-    seed = {BRIEF_TEXT: "# Sign in with a passkey\n", DELTAS_TEXT: "", CONSTITUTION: "", TREE: tree_text(held.paths)}
+    seed = {BRIEF_TEXT: "# Sign in with a passkey\n", DELTAS_TEXT: "", RULES_TEXT: "", TREE: tree_text(held.paths)}
+    seed |= extra or {}
     return await run_seeded(build_explore_app(source=held, ledger=UsageLedger()), state=seed, prompt="explore")
 
 
@@ -125,6 +126,7 @@ async def test_no_more_statements_are_kept_than_the_budget(tmp_path, monkeypatch
     fake_provider.answers_when(SURVEY, survey(APP, more, {**APP, "kind": "risk"}, files=("src/auth/session.py",)))
     found = explored((await read(tmp_path)).state)
     assert len(found.statements) == 2 and len(sent(fake_provider, SURVEY)) == 1, "a full budget ends the reading"
+    assert found.over == 1, "phase 18: the statement past the budget is counted"
 
 
 @pytest.mark.asyncio
@@ -146,6 +148,33 @@ async def test_a_reader_that_fails_on_a_later_look_loses_no_statement_already_ma
     fake_provider.answers_when(SURVEY, survey(APP, files=("src/auth/session.py",)))
     run = await read(tmp_path)
     assert [one.path for one in explored(run.state).statements] == ["src/app.py"] and len(looks) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["src/big.py::Big", "src/big.py:3-62"], ids=["a definition", "a range"])
+async def test_a_definition_or_a_range_cut_at_the_cap_is_read_on_when_named_again(
+    tmp_path, monkeypatch, fake_provider, asked
+) -> None:
+    """An outside audit of 1805963: a read cut at the cap and named again was taken as answered, nothing was read, and
+    the reading ended a round early, though the survey is told a file cut is read on from where it stopped."""
+    monkeypatch.setattr(source, "FILE_MAX_CHARS", 200)
+    big = (
+        "import os\n\nclass Big:\n"
+        + "".join(f"    x{n} = {n}\n" for n in range(1, 60))
+        + "\n\ndef after():\n    pass\n"
+    )
+    held = {"kind": "exists", "file": "src/big.py", "quote": "class Big:", "note": "Big holds the settings."}
+    fake_provider.answers_when(SCOUT, {"files": [asked], "folders": [], "searches": [], "reason": "Big."})
+    fake_provider.answers_each_time(
+        SURVEY, iter([survey(held, files=(asked,)), survey(held, files=(asked,)), survey()])
+    )
+    found = explored((await read(tmp_path, {**FILES, "src/big.py": big})).state)
+    first, second, third = found.read
+    upto = int(first.removeprefix("src/big.py (lines 3 to ").partition(" ")[0])
+    assert second.startswith(f"src/big.py (lines {upto + 1} to ") and second.endswith(" of 66)")
+    assert third.startswith("src/big.py (lines ") and int(third.split()[2]) > upto + 1, (
+        "each time from where it stopped"
+    )
 
 
 @pytest.mark.asyncio
@@ -229,7 +258,7 @@ async def test_unknowns_are_kept_plain_and_at_most_eight(tmp_path, fake_provider
     asked = [(f"Who owns sessions?\x1b[31m {n}", "the API\nrepository") for n in range(10)]
     fake_provider.answers_when(REVIEW, reviewed(unknown=asked))
     found = explored((await read(tmp_path)).state)
-    assert len(found.unknown) == explore.UNKNOWN_BUDGET == 8
+    assert len(found.unknown) == explore.UNKNOWN_BUDGET == 8 and found.unknown_over == 2
     assert found.unknown[0] == ("Who owns sessions? [31m 0", "the API repository")
 
 
@@ -295,7 +324,7 @@ async def test_a_statement_quoting_an_installed_library_is_kept(tmp_path, fake_p
     quoted = {"kind": "exists", "file": "python:httpx/_client.py", "quote": "timeout=5.0", "note": "Five seconds."}
     fake_provider.answers_when(SURVEY, survey(quoted))
     held = Source.of(tmp_path, exclude=(), installed=True)
-    seed = {BRIEF_TEXT: "# Time out slow calls\n", DELTAS_TEXT: "", CONSTITUTION: "", TREE: held.tree()}
+    seed = {BRIEF_TEXT: "# Time out slow calls\n", DELTAS_TEXT: "", RULES_TEXT: "", TREE: held.tree()}
     run = await run_seeded(build_explore_app(source=held, ledger=UsageLedger()), state=seed, prompt="explore")
     found = explored(run.state)
     assert [(one.path, one.line) for one in found.statements] == [("python:httpx/_client.py", 2)]
@@ -311,8 +340,50 @@ async def test_the_survey_and_the_review_are_shown_the_libraries_they_may_ask_fo
     repository(tmp_path, {".gitignore": ".venv/\n", "src/app.py": "import httpx\n"})
     python_environment(tmp_path)
     held = Source.of(tmp_path, exclude=(), installed=True)
-    seed = {BRIEF_TEXT: "# Time out slow calls\n", DELTAS_TEXT: "", CONSTITUTION: "", TREE: held.tree()}
+    seed = {BRIEF_TEXT: "# Time out slow calls\n", DELTAS_TEXT: "", RULES_TEXT: "", TREE: held.tree()}
     await run_seeded(build_explore_app(source=held, ledger=UsageLedger()), state=seed, prompt="explore")
     for opening in (SURVEY, REVIEW):
         (told,) = sent(fake_provider, opening)[:1]
         assert "httpx 0.28.1" in told and "python:<path>" in told, opening
+
+
+@pytest.mark.asyncio
+async def test_the_searches_and_folders_a_reading_made_are_said(tmp_path, fake_provider) -> None:
+    """Phase 18: a search and a folder listing were shown to the survey and never said in what was read."""
+    asks = {"statements": [APP], "more_files": [], "more_folders": ["src/auth"], "more_searches": ["password"]}
+    fake_provider.answers_each_time(SURVEY, iter([asks, survey(SESSION)]))
+    found = explored((await read(tmp_path)).state)
+    assert any(one.startswith("search: password (") for one in found.looked)
+    assert any(one.startswith("src/auth/ (") for one in found.looked)
+
+
+@pytest.mark.asyncio
+async def test_a_review_naming_one_unknown_twice_keeps_it_once(tmp_path, fake_provider) -> None:
+    """Found by phase 18's code review: a question named twice took two of the eight places."""
+    asked = [("Who owns sessions?", ""), *((f"Q{n}?", "") for n in range(8)), ("Who owns sessions?", "src")]
+    fake_provider.answers_when(REVIEW, reviewed(unknown=asked))
+    found = explored((await read(tmp_path)).state)
+    assert found.unknown[0] == ("Who owns sessions?", "src"), "first named stays first, with where it may be answered"
+    assert len(found.unknown) == 8 and found.unknown_over == 1
+
+
+@pytest.mark.asyncio
+async def test_the_scout_is_shown_the_files_the_code_graph_ranks_first(tmp_path, fake_provider) -> None:
+    """Ranked by the reading itself from the brief: a hint beside the tree, never in its place."""
+    await read(tmp_path, {**FILES, "src/auth/passkey.py": "def sign_in_with_passkey(user):\n    return user\n"})
+    (scout,) = sent(fake_provider, SCOUT)
+    assert between(scout, "ranked") == "- src/auth/passkey.py: defines `sign_in_with_passkey`"
+    assert "src/auth/session.py" in between(scout, "tree")
+
+
+@pytest.mark.asyncio
+async def test_the_review_is_given_the_leads_the_code_graph_finds(tmp_path, fake_provider) -> None:
+    """The owner: the graph finds what the reading missed, and the review, which reads it, confirms each or not."""
+    files = {**FILES, "src/auth/passkey.py": "class Passkey:\n    def sign_in(self):\n        pass\n"}
+    fake_provider.answers_when(SURVEY, survey({**APP, "note": "`Passkey.sign_in` and `Passkey.revoke` decide it."}))
+    await read(tmp_path, files)
+    (review,) = sent(fake_provider, REVIEW)
+    assert between(review, "leads") == (
+        "- Ranked first for this change, and not read: src/auth/passkey.py\n"
+        "- Statement 1 names `Passkey.revoke`, which the code defines nowhere"
+    )
