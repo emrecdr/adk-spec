@@ -365,6 +365,33 @@ def test_lines_written_together_pass_the_same_filter() -> None:
     stream = io.StringIO()
     cli._Shown(stream).writelines(["\x1b]0;owned\x07", "kept\n"])
     assert stream.getvalue() == "\\x1b]0;owned\\x07kept\n"
+    assert cli._Shown(stream).write("\x1b") == 1, "the count is of what was given, as `TextIOBase.write` says"
+
+
+def test_help_holds_no_colour_the_filter_would_spell_out(monkeypatch) -> None:
+    """Found by the code review of phase 36: Python 3.14's argparse colours its help on a terminal, and the filter
+    spelled each colour out, `\\x1b[1;34musage:`, on every `--help` and usage error."""
+    from adk_spec.interfaces import cli
+
+    for name in ("NO_COLOR", "PYTHON_COLORS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    parser = cli._parser()
+    assert "\x1b" not in parser.format_help() + parser.commands.choices["validate"].format_help()
+
+
+def test_a_command_with_no_stream_to_print_to_still_does_its_work(tmp_path, monkeypatch) -> None:
+    """Found by the code review of phase 36: with stdout closed, or under `pythonw`, the filter wrapped no stream and
+    every line printed raised, where Python's `print` writes nothing."""
+    import sys
+
+    from adk_spec.interfaces import cli
+
+    seeded(tmp_path)
+    monkeypatch.setattr("sys.stdout", None)
+    monkeypatch.setattr("sys.stderr", sys.stderr)
+    monkeypatch.setattr("sys.argv", ["adk-spec", "--root", str(tmp_path), "validate"])
+    assert cli.run() == 0
 
 
 def test_the_installed_command_reads_what_a_person_types_as_utf8(monkeypatch) -> None:

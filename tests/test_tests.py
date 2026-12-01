@@ -181,6 +181,12 @@ def test_output_in_the_code_page_is_read_line_by_line(monkeypatch) -> None:
     assert tests._tail(paged + utf8, cut=False) == both
     cut = tests._tail(utf8[4:] + utf8, cut=True)
     assert cut.endswith("\nok \u2713 \u00c7a\u011fr\u0131") and "\ufffd" not in cut
+    # Found by the code review of phase 36: a carriage return ends a line too, and a window with no line end at all
+    # kept its half character, so that whole line was read in the code page.
+    line = utf8.rstrip(b"\n")
+    returned = tests._tail(b"step1\r" + line + b"\rstep2\nlast\n", cut=True)
+    assert returned.endswith("\nok \u2713 \u00c7a\u011fr\u0131\nstep2\nlast") and "step1" not in returned
+    assert tests._tail(line[11:] + line, cut=True).endswith("\nr\u0131ok \u2713 \u00c7a\u011fr\u0131")
 
 
 def test_a_run_is_given_the_persons_environment_not_adk_specs_own(tmp_path, monkeypatch) -> None:

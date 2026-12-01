@@ -14,7 +14,7 @@ from typing import Literal
 
 from ..domain.text import sha256_of
 from .files import read_text, write_text
-from .paths import inside
+from .paths import inside, linked
 
 #: Where the skill stands, from the repository's root: the folder's name is the skill's, as the standard asks.
 SKILL_PARTS = (".claude", "skills", "adk-spec", "SKILL.md")
@@ -96,8 +96,8 @@ def write_skill(root: Path, parts: tuple[str, ...], *, make: bool) -> Literal["w
     """The skill written into the repository at `root`, at `parts`: `wrote` where it had none and `make` says so,
     `replaced` where it held a text adk-spec wrote before, `kept` where a person edited it, which is theirs; nothing
     where it holds the text now, or where it is not there to `make`."""
-    if not make and not root.joinpath(*parts).is_file():
-        return None
+    if not make and (linked(root, "/".join(parts)) or not root.joinpath(*parts).is_file()):
+        return None  # a copy reached through a link is the file it leads to (the code review of phase 36)
     path = inside(root, *parts)
     if not path.exists():
         write_text(path, SKILL_TEXT)

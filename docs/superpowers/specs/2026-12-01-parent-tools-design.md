@@ -120,3 +120,29 @@ failed first:
   first, and telling them apart costs more than the delay. Test output in the OEM code page (`dotnet test`): which one
   a program writes is unknown, and the locale's is goal 9's case. One loop for the capability folders `specs()` and a
   change's reading both walk: it predates the phase.
+
+## After the owner's second code review
+
+The owner ran a deeper code review after the merge; its findings applied in one pass, each by a test that failed
+first:
+
+- **Help in no colour**: Python 3.14's argparse colours help on a terminal, and the filter spelled each colour out
+  (`\x1b[1;34musage:`) on every `--help` and usage error. The parsers are made with `color=False`. A traceback, a
+  bug's, still has its colours spelled out: Python's own switch for them is private or reaches the programs a run
+  starts.
+- **No stream, no wrapping**: with stdout closed, or under `pythonw`, the filter wrapped `None`, and `init` stopped
+  after making `.spec`. A missing stream stays missing, and `print` writes nothing to it, as before.
+- **A marker the living spec holds is none of the draft's**: a removal names its requirement as the living spec does,
+  and one named with a marker before this phase could never be removed. The send-back now says how to name the
+  syntax: quote it as code.
+- **A cut test output starts at a line end, a carriage return too**: cut at a line feed alone, a progress line's every
+  update went with the first line; and a window with no line end kept half a character, so that line was read in
+  the code page. What is left of the character is dropped instead.
+- **The home folder however it is spelled**: `resolve` keeps the letter case typed, so `/users/emrec` passed the
+  guard on macOS and `init` wrote there. The folders are compared as files (`samefile`).
+- **Smaller**: a copy of the skill reached through a link is the file it leads to, never skipped at each refresh; a
+  removal of a retired target is told it is removed already, not to add it back; `write` returns the count it was
+  given.
+- **Left**: the brief counts a marker in code as an open point still: its markers are rendered from its open points by
+  code, never quoted, and changing what it counts reaches the question round and the approval. `git check-attr` is
+  asked 100 paths a call, not by length: past the limit takes paths of more than 327 characters on average.

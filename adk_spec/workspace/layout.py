@@ -149,12 +149,12 @@ class Workspace:
     def find(cls, start: Path) -> Workspace:
         """The workspace `start` is in: the nearest folder at or above it that holds `.spec`. `PathError` where that
         tree is a link or holds one, before any command reads it: `refuse_links`, which passes over Emacs' lock."""
-        person, passed = _home(), ""
+        passed = ""
         for folder in (start, *start.parents):
             home = folder / ROOT_NAME
             if not (home.is_dir() or home.is_symlink() or home.is_junction()):
                 continue
-            if folder.resolve() == person:  # holds no workspace: one made before phase 36 is passed over, and named
+            if _is_home(folder):  # holds no workspace: one made before phase 36 is passed over, and named
                 passed = f": {home} is passed over, as your home folder holds none"
                 continue
             refuse_links(home)
@@ -166,7 +166,7 @@ class Workspace:
     @classmethod
     def init(cls, repo: Path) -> Workspace:
         """The tree made under `repo`, which must hold none yet, and not be the home folder."""
-        if repo.resolve() == _home():
+        if _is_home(repo):
             raise WorkspaceError(f"{repo} is your home folder. Run `adk-spec init` in a repository's root")
         workspace = cls(repo)
         if workspace.home.exists(follow_symlinks=False):  # a dangling link too: written through, it leads elsewhere
@@ -495,11 +495,15 @@ def _text_or_bytes(path: Path) -> str:
         return f"(the file could not be opened: {exc.strerror or exc})"
 
 
-def _home() -> Path:
-    """The person's home folder, which holds no workspace: the skill written there is one their assistant loads in
-    every project, and every repository below would find it (phase 36, from OpenSpec ee9038a). `expanduser` never
-    raises where `Path.home` may."""
-    return Path(os.path.expanduser("~")).resolve()
+def _is_home(folder: Path) -> bool:
+    """Whether `folder` is the person's home folder, which holds no workspace: the skill written there is one their
+    assistant loads in every project, and every repository below would find it (phase 36, from OpenSpec ee9038a).
+    The same folder however it is spelled: `resolve` keeps the letter case typed, which macOS and Windows do not
+    tell apart (the code review of phase 36). `expanduser` never raises where `Path.home` may."""
+    try:
+        return os.path.samefile(folder, os.path.expanduser("~"))
+    except OSError:  # one that is not there is no home
+        return False
 
 
 def _listed(folder: Path, file: str) -> tuple[list[str], list[str]]:

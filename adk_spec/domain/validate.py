@@ -13,7 +13,7 @@ from collections.abc import Iterable, Mapping, Sequence
 
 from .brief_md import MARKER_BUDGET, malformed, markers
 from .ids import REQ_ID, capability_of, slug_problem
-from .model import Brief, Change, Delta, Finding, Requirement, Severity, Spec, TaskGroup
+from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup
 from .spec_md import fingerprint
 
 #: The code of a file whose text was not read, one that would not open or is no UTF-8: no command writes over it.
@@ -186,7 +186,7 @@ def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str], 
         if req.id in taken
     ]
     for target in targets:
-        found += _of_target(target.id, held, retired, bases, delta.capability, change)
+        found += _of_target(target, held, retired, bases, delta.capability, change)
     found += [
         finding(
             "delta.drops-scenario",
@@ -233,7 +233,7 @@ def _of_purpose(delta: Delta, living: Spec | None) -> list[Finding]:
 
 
 def _of_target(
-    req_id: str,
+    target: Requirement | Removal,
     held: Mapping[str, Requirement],
     retired: Mapping[str, str],
     bases: Mapping[str, str],
@@ -241,15 +241,17 @@ def _of_target(
     change: str,
 ) -> list[Finding]:
     """What a modified or removed ID shows: it must be in the living spec, and unchanged there since it was based.
-    One another change retired is said so: its number is never given again, so ADDED cannot take it back."""
+    One another change retired is said so: its number is never given again, so ADDED cannot take it back, and a
+    removal of it is done already (the code review of phase 36: it was told to add it back)."""
+    req_id = target.id
     if req_id in retired:
-        return [
-            finding(
-                "delta.target-missing",
-                f"{req_id} was removed from `{capability}` by `{retired[req_id]}`. Take it out of this delta; to "
-                "keep it, add its behaviour under ADDED as a new requirement.",
-            )
-        ]
+        by = f"{req_id} was removed from `{capability}` by `{retired[req_id]}`"
+        said = (
+            f"{by} already. Take it out of this delta."
+            if isinstance(target, Removal)
+            else f"{by}. Take it out of this delta; to keep it, add its behaviour under ADDED as a new requirement."
+        )
+        return [finding("delta.target-missing", said)]
     if req_id not in held:
         return [
             finding(
