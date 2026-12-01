@@ -144,7 +144,7 @@ from ..workspace.paths import PathError
 from ..workspace.process import TOOL_CALL, on_path, tie_children, without_own
 from ..workspace.runs import Recording
 from ..workspace.runs import write as write_run
-from ..workspace.skill import SKILL_PARTS, write_skill
+from ..workspace.skill import COPY_PARTS, SKILL_PARTS, write_skill
 from ..workspace.source import NAME, Source, SourceError, Work, repositories_named
 from ..workspace.tests import PROVIDER_KEYS, run_tests
 
@@ -428,15 +428,16 @@ def _skill(workspace: Workspace) -> None:
     """How an assistant uses adk-spec, written where the repository has none, and its text now where it holds one
     adk-spec wrote: a refresh gives it to a workspace made before it. One that cannot be written is a line, never a
     failed `init`: found by the code review, a `.claude` that was a file or a link failed the command after the tree
-    was made, and every refresh after it."""
-    shown = workspace.shown(workspace.root.joinpath(*SKILL_PARTS))
-    try:
-        done = write_skill(workspace.root)
-    except (NotTextError, PathError, OSError) as exc:
-        _skipped(shown, exc)
-        return
-    if done is not None:  # a skill the repository holds already may be its own: said as not adk-spec's, not edited
-        print(f"{done:<10}{shown}{': not the text adk-spec wrote' if done == 'kept' else ''}")
+    was made, and every refresh after it. The copy the README names for Antigravity is refreshed too, never made."""
+    for parts in (SKILL_PARTS, COPY_PARTS):
+        shown = workspace.shown(workspace.root.joinpath(*parts))
+        try:
+            done = write_skill(workspace.root, parts)
+        except (NotTextError, PathError, OSError) as exc:
+            _skipped(shown, exc)
+            continue
+        if done is not None:  # a skill the repository holds already may be its own: said as not adk-spec's, not edited
+            print(f"{done:<10}{shown}{': not the text adk-spec wrote' if done == 'kept' else ''}")
 
 
 def _skipped(shown: str, exc: Exception) -> None:
@@ -485,7 +486,13 @@ def _editor_finds(name: str) -> bool:
 
 def _unheld(root: Path) -> Path:
     """`root`, where no folder above it holds a workspace already: `init` there would make a second one, read only
-    this folder, and every command run from here would find it instead of the real one."""
+    this folder, and every command run from here would find it instead of the real one. Not a folder that is not
+    there, nor the home folder, where the skill would be one the person's assistant loads in every project and every
+    repository below would find the workspace (phase 36, from OpenSpec 137404b and ee9038a)."""
+    if not root.is_dir():
+        raise UsageError(f"there is no folder {root}. Run `{PROG} init` in the repository's root")
+    if root.resolve() == Path(os.path.expanduser("~")).resolve():
+        raise UsageError(f"{root} is your home folder. Run `{PROG} init` in a repository's root")
     try:
         above = Workspace.find(root)
     except WorkspaceError:
@@ -732,9 +739,25 @@ def _printed(found: list[Finding]) -> None:
         print(f"{held.severity} {held.code} {place(held)}  {held.message}")
 
 
+def _config_found(workspace: Workspace) -> list[Finding]:
+    """`config.toml` as every other command reads it: one that refuses them is an ERROR of the merge gate's, which
+    passed it (phase 36, from OpenSpec ae7ad75)."""
+    path = workspace.home / CONFIG
+    try:
+        workspace.config()
+    except ConfigError as exc:
+        said = str(exc).removeprefix(f"{path} ")
+    except (NotTextError, OSError) as exc:
+        said = f"does not read: {exc.strerror if isinstance(exc, OSError) and exc.strerror else exc}"
+    else:
+        return []
+    return [finding("config.invalid", f"The file {said}. Every other command refuses it.", path=workspace.shown(path))]
+
+
 def _validate(args: argparse.Namespace) -> int:
     workspace = _workspace(args)
     living, found = _of_specs(workspace)
+    found += workspace.unread() + _config_found(workspace)
     if (size := len(constitution_text(workspace))) > CONSTITUTION_MAX_CHARS:
         found.append(
             finding(

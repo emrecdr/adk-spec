@@ -89,6 +89,41 @@ def test_a_code_fence_that_is_never_closed_is_refused_at_its_opening_line() -> N
     assert caught.value.line == 13 and "never closed" in caught.value.message
 
 
+def test_a_statement_opening_with_inline_code_keeps_the_next_requirement_its_own() -> None:
+    """Phase 36, from OpenSpec a6cd3bc: a line opening with inline code was read as a fence, and two of them took
+    the requirement between into the first one's statement, with no finding."""
+    first = SPEC.replace("The system SHALL let", f"{FENCE}make{FENCE} builds it. The system SHALL let")
+    both = first.replace("The system SHALL lock", f"{FENCE}lock{FENCE} runs. The system SHALL lock")
+    spec = parse_spec(both)
+    assert [held.id for held in spec.requirements] == ["REQ-AUTH-001", "REQ-AUTH-002"]
+    assert spec.requirements[0].statement.startswith(f"{FENCE}make{FENCE} builds it.")
+    assert len(parse_spec(first).requirements) == 2
+
+
+@pytest.mark.parametrize(
+    "fenced",
+    [
+        "~~~\n### not a heading\n## Retired\n~~~",
+        f"````markdown\n{FENCE}yaml\n### not a heading\n{FENCE}\n## Retired\n````",
+        f"{FENCE}markdown\n{FENCE}python\n### not a heading\n{FENCE}",
+        f"~~~\n{FENCE}\n### not a heading\n~~~",
+    ],
+    ids=["tildes", "a longer fence round a shorter", "an info string closes nothing", "the other character"],
+)
+def test_a_fence_is_read_as_commonmark_reads_one(fenced: str) -> None:
+    """Phase 36: a tilde fence, a longer fence, and a line of the other character or with an info string after it,
+    each as CommonMark reads it."""
+    spec = parse_spec(SPEC.replace("email and password.", f"email and password.\n\n{fenced}"))
+    assert len(spec.requirements) == 2 and "### not a heading" in spec.requirements[0].statement
+    assert parse_spec(render_spec(spec)) == spec
+
+
+def test_a_fence_closed_by_a_shorter_line_is_never_closed() -> None:
+    with pytest.raises(GrammarError) as caught:
+        parse_spec(SPEC.replace("email and password.", f"email and password.\n\n````\nexample\n{FENCE}"))
+    assert caught.value.line == 13 and "never closed" in caught.value.message
+
+
 def test_text_before_the_first_section_is_refused_inside_a_fence_too() -> None:
     """Deferred by the review: fenced text between the title and the purpose parsed, and was gone on the next render."""
     with pytest.raises(GrammarError) as caught:

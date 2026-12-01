@@ -288,19 +288,53 @@ class Workspace:
         """Each delta of each change not archived, as text, with its change: one that is off its grammar, mid-edit,
         still holds its IDs. A change whose state does not read is taken to be open, so its IDs are never handed out
         twice; a delta that will not open stops the command (found by the code review: its IDs went free)."""
-        for change_id in self.changes():
-            folder = self._folder(change_id)
-            try:
-                archived = self._state(folder, change_id).status == "archived"  # history grows, and is not read
-            except WorkspaceError:
-                archived = False
-            if archived:
-                continue
+        for change_id in self._open():
+            folder = self.home / CHANGES / change_id
             for capability in self._holding(folder / SPECS, SPEC_FILE):
                 yield (
                     change_id,
                     (folder / SPECS / capability / SPEC_FILE).read_bytes().decode("utf-8", errors="replace"),
                 )
+
+    def _open(self) -> Iterator[str]:
+        """Each folder under `changes/` whose change is not archived: one whose state does not read is taken to be open,
+        and so is one that holds no state (phase 36, from OpenSpec 09a999b: the IDs its deltas spell went free)."""
+        for name in self.names_held():
+            folder = self.home / CHANGES / name
+            if not folder.is_dir():
+                continue
+            try:
+                archived = self._state(folder, name).status == "archived"  # history grows, and is not read
+            except WorkspaceError:
+                archived = False
+            if not archived:
+                yield name
+
+    def unread(self) -> list[Finding]:
+        """What stands where a command looks and none reads: under `changes/`, a name that is no folder holding
+        `change.json`; under `specs/`, the living one or an open change's, one that is no folder holding `spec.md`
+        (phase 36, from OpenSpec 09a999b and e01ed07). A name with a leading dot, `.gitkeep` say, is passed over."""
+        changes = self.home / CHANGES
+        found = [
+            finding(
+                "change.unread",
+                f"No command reads it: a change is a folder of {CHANGES}/ holding {STATE_FILE}. Restore its "
+                f"{STATE_FILE}, or move it out of {CHANGES}/.",
+                path=self.shown(changes / name),
+            )
+            for name in _strays(changes, STATE_FILE)
+        ]
+        held = [changes / name / SPECS for name in self._open() if (changes / name / STATE_FILE).is_file()]
+        for folder in (self.home / SPECS, *held):
+            found += [
+                finding(
+                    "spec.unread",
+                    f"No command reads it: a spec is <capability>/{SPEC_FILE}. Move it there, or out of {SPECS}/.",
+                    path=self.shown(folder / name),
+                )
+                for name in _strays(folder, SPEC_FILE)
+            ]
+        return found
 
     def _placed(self, folder: Path, files: Mapping[str, str]) -> dict[Path, str]:
         """Each of `files` by the path it takes in `folder`. `WorkspaceError` for a path that leaves it."""
@@ -464,6 +498,15 @@ def _text_or_bytes(path: Path) -> str:
             return path.read_bytes().decode("utf-8", errors="replace")
     except OSError as exc:  # found by the fourth audit: one file that would not open stopped every command
         return f"(the file could not be opened: {exc.strerror or exc})"
+
+
+def _strays(folder: Path, file: str) -> list[str]:
+    """The sorted names in `folder` that are neither a folder holding `file` nor a name with a leading dot."""
+    if not folder.is_dir():
+        return []
+    return sorted(
+        entry.name for entry in folder.iterdir() if not entry.name.startswith(".") and not (entry / file).is_file()
+    )
 
 
 def _misnamed(why: str, shown: str) -> Finding:

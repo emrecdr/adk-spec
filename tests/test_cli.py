@@ -507,6 +507,44 @@ def test_one_change_whose_state_does_not_read_stops_no_other(tmp_path, capsys) -
     assert "REQ-BILLING-001" in workspace.taken(living)
 
 
+def test_validate_refuses_a_config_every_other_command_refuses(tmp_path, capsys) -> None:
+    """Phase 36, from OpenSpec ae7ad75: the merge gate passed a broken `config.toml` that `new` refused."""
+    seeded(tmp_path)
+    write_text(tmp_path / ".spec/config.toml", "this is [ no toml\n")
+    assert run(tmp_path, "new", "by-hand") == 2
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 1
+    assert "ERROR config.invalid .spec/config.toml  The file is not valid TOML: " in capsys.readouterr().out
+    assert run(tmp_path, "validate", "--json") == 1 and json.loads(capsys.readouterr().out)["failed"] is True
+    (tmp_path / ".spec/config.toml").unlink()
+    assert run(tmp_path, "validate") == 1
+    assert "config.invalid .spec/config.toml  The file does not read: No such file" in capsys.readouterr().out
+
+
+def test_validate_names_what_no_command_reads_and_its_ids_stay_taken(tmp_path, capsys) -> None:
+    """Phase 36, from OpenSpec 09a999b and e01ed07: a change folder with no `change.json`, a spec beside its folder
+    and a delta beside its own were read by no command, and the IDs the first spelled were handed out again."""
+    workspace = seeded(tmp_path)
+    write_text(tmp_path / ".spec/changes/half/brief.md", "# Brief\n")
+    write_text(tmp_path / ".spec/changes/half/specs/billing/spec.md", "### REQ-BILLING-001: Invoices\n")
+    write_text(tmp_path / ".spec/specs/billing.md", "# billing\n")
+    write_text(tmp_path / ".spec/changes/passkeys/specs/billing.md", "# Delta: billing\n")
+    write_text(tmp_path / ".spec/changes/.gitkeep", "")
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    unread = [line for line in capsys.readouterr().out.splitlines() if ".unread " in line]
+    assert unread == [
+        "WARNING change.unread .spec/changes/half  No command reads it: a change is a folder of changes/ holding "
+        "change.json. Restore its change.json, or move it out of changes/.",
+        "WARNING spec.unread .spec/specs/billing.md  No command reads it: a spec is <capability>/spec.md. Move it "
+        "there, or out of specs/.",
+        "WARNING spec.unread .spec/changes/passkeys/specs/billing.md  No command reads it: a spec is "
+        "<capability>/spec.md. Move it there, or out of specs/.",
+    ]
+    assert run(tmp_path, "validate", "--strict") == 1
+    assert "REQ-BILLING-001" in workspace.taken(workspace.specs()[0])
+
+
 def test_new_waits_its_turn_as_every_command_that_writes_a_change_does(tmp_path, capsys) -> None:
     """Found by the third audit: `new` wrote a change's folder while another run held the workspace, and could write
     over the change that run was writing."""

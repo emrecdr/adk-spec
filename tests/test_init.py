@@ -364,3 +364,43 @@ def test_init_shows_the_reading_the_most_imported_files(tmp_path, fake_provider)
     scout = sent_to(fake_provider, SCOUT)
     assert between(scout, "ranked") == "- lib/core.py: imported by 2 files"
     assert between(sent_to(fake_provider, REVIEW), "leads") == "- Most imported, and not read: lib/core.py"
+
+
+def test_init_refuses_the_home_folder_and_a_root_that_is_not_there(tmp_path, monkeypatch, capsys) -> None:
+    """Phase 36, from OpenSpec ee9038a and 137404b: in the home folder `init` wrote a skill Claude Code loads in every
+    project, and each repository below found that workspace; a mistyped root was made, as an empty folder."""
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    assert run(home, "init", "--no-explore") == 2
+    assert "home folder" in capsys.readouterr().err
+    assert not (home / ".spec").exists() and not home.joinpath(*SKILL_PARTS).exists()
+    assert run(tmp_path / "typo", "init", "--no-explore") == 2
+    assert "no folder" in capsys.readouterr().err and not (tmp_path / "typo").exists()
+
+
+def test_the_copy_for_antigravity_is_refreshed_never_made_and_no_part_of_the_code(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    """Phase 36, from OpenSpec a0993e9: the README has a person copy the skill to `.agents/skills/` for Antigravity.
+    Listed with the code, its rules read as the code's own, and a refresh left it at the text it was copied with."""
+    from adk_spec.domain.text import sha256_of
+    from adk_spec.workspace import skill
+    from adk_spec.workspace.git import files
+
+    copy = "/".join(skill.COPY_PARTS)
+    repository(tmp_path, FILES)
+    assert run(tmp_path, "init", "--no-explore") == 0
+    assert not (tmp_path / copy).exists() and copy not in capsys.readouterr().out
+    older = "---\nname: adk-spec\ndescription: an older text\n---\n"
+    monkeypatch.setattr(skill, "SHIPPED", skill.SHIPPED | {sha256_of(older)})
+    write_text(tmp_path / copy, older)
+    write_text(tmp_path / ".agents/skills/release/SKILL.md", "---\nname: release\ndescription: mine\n---\n")
+    listed = files(tmp_path, exclude=())
+    assert copy not in listed and ".agents/skills/release/SKILL.md" in listed
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert read_text(tmp_path / copy) == skill.SKILL_TEXT and f"replaced  {copy}" in capsys.readouterr().out
+    write_text(tmp_path / copy, older + "Mine.\n")
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert f"kept      {copy}: not the text adk-spec wrote" in capsys.readouterr().out

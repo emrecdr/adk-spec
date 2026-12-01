@@ -110,7 +110,7 @@ def test_an_approved_change_edited_since_is_given_the_view_again(tmp_path) -> No
 
 
 def test_a_heading_inside_a_fence_is_no_change() -> None:
-    fenced = OTHER.replace("### REQ-AUTH-002:", "```\n### REQ-AUTH-002:", 1).replace("ten failed", "ten failed\n```", 1)
+    fenced = OTHER.replace("### REQ-AUTH-002:", "```\n### REQ-AUTH-002:", 1).replace("attempts.", "attempts.\n```", 1)
     assert changed_ids(OTHER) == ["REQ-AUTH-002"] and changed_ids(fenced) == []
 
 

@@ -24,7 +24,7 @@ from pathlib import Path
 from ..domain.verify import parts_of_diff
 from .layout import ROOT_NAME
 from .process import Completed, TimedOut, on_path, run
-from .skill import SKILL_PARTS
+from .skill import COPY_PARTS, SKILL_PARTS
 
 #: How long one git command may run, in seconds.
 GIT_TIMEOUT_S: float = 30
@@ -50,9 +50,12 @@ _SETTLED = {
     "diff.mnemonicPrefix": "false",
 }
 _PLAIN = ("--no-color", "--no-ext-diff", "--no-textconv")
-#: The folder's own files, without this package's tree or the skill `init` writes: a pathspec git reads from the
-#: folder it runs in. Found by the code review: listed with the code, the skill's rules read as the code's own.
-_LEFT_OUT = (f":(exclude,icase){ROOT_NAME}", f":(exclude,icase){'/'.join(SKILL_PARTS[:-1])}")
+#: The folder's own files, without this package's tree, the skill `init` writes or the copy the README names: a
+#: pathspec git reads from the folder it runs in. Found by the code review: listed with the code, the skill's rules
+#: read as the code's own.
+_LEFT_OUT = tuple(
+    f":(exclude,icase){path}" for path in (ROOT_NAME, *("/".join(parts[:-1]) for parts in (SKILL_PARTS, COPY_PARTS)))
+)
 
 
 class GitError(Exception):
