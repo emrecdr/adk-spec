@@ -16,6 +16,7 @@ import pytest
 from conftest import seeded
 from mcp.server.mcpserver.exceptions import ToolError
 
+from adk_spec.domain.text import flat
 from adk_spec.interfaces import cli, mcp_server
 from adk_spec.interfaces.mcp_server import INSTRUCTIONS, build_server, child_environment
 from adk_spec.workspace.lock import _alive
@@ -237,6 +238,14 @@ async def test_every_parameter_says_what_it_is_and_the_assistant_is_told_how_to_
             assert held.get("description"), f"{tool.name}.{name}"
     for said in ("tasks.md", "tick", "voids the approval", "minutes"):
         assert said in INSTRUCTIONS, said
+
+
+def test_the_skill_and_the_server_say_where_planning_stops() -> None:
+    """An outside audit of 1805963: neither text said that a request to build something through adk-spec writes no
+    code before the person approves the change, nor that no file in `.spec/` is made by hand, `init` being the
+    person's. Its code review: an edit `status` names stays allowed."""
+    for said in ("edit no project code until status shows it approved", "no file in `.spec/` by hand", "adk-spec init"):
+        assert said in flat(INSTRUCTIONS) and said in flat(SKILL_TEXT), said
 
 
 def test_the_skill_init_writes_keeps_the_rules_the_server_gives() -> None:

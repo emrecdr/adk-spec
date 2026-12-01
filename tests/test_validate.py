@@ -164,6 +164,14 @@ def test_a_change_that_says_it_changes_no_spec_needs_no_delta() -> None:
     assert _change(drop=("deltas",), skip_specs=True) == []
 
 
+def test_a_change_that_says_it_changes_no_spec_needs_no_capability_in_its_brief() -> None:
+    """An outside audit of 1805963: such a brief was refused for an empty `Capabilities` section, a change of no
+    spec naming none."""
+    bare = BRIEF.replace("## Capabilities\n\n- auth\n", "## Capabilities\n\n")
+    assert _change(brief=bare, drop=("deltas",), skip_specs=True) == []
+    assert [one.code for one in _change(brief=bare)] == ["brief.section-empty"]
+
+
 def test_warnings_fail_only_under_strict() -> None:
     warning = Finding(severity="WARNING", code="spec.no-shall", message="m")
     assert failed([warning]) is False and failed([warning], strict=True) is True

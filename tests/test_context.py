@@ -18,7 +18,7 @@ from adk_spec.workspace.context import (
     profile_text,
 )
 from adk_spec.workspace.files import write_text
-from adk_spec.workspace.layout import PROFILE, Workspace
+from adk_spec.workspace.layout import LESSONS, PROFILE, Workspace
 
 
 def test_the_index_gives_each_capability_its_purpose(tmp_path) -> None:
@@ -106,6 +106,24 @@ def test_the_profile_is_read_as_it_stands_and_cut_past_its_cap(tmp_path, monkeyp
     assert profile_text(ws) == "# This repository\n\nA profile a person edited."
     monkeypatch.setattr(context, "PROFILE_MAX_CHARS", 10)
     assert profile_text(ws).startswith("# This rep\n(cut here: profile.md is longer than a stage is given)")
+
+
+@pytest.mark.parametrize("cap", [26, 30, 38], ids=["in the value", "past its head", "on its closing quote"])
+def test_a_text_past_its_cap_is_scrubbed_before_it_is_cut(tmp_path, monkeypatch, cap) -> None:
+    """An outside audit of 1805963: a file was cut at its cap before the Scrub plugin saw it, and a secret across the
+    cut lost the shape a pattern needs, its closing quote: its head reached the model. Every file is scrubbed whole
+    before anything is cut from it, as `source.py` says."""
+    from adk_spec.workspace.context import context_of, lessons_text
+
+    secret = 'DB_PASSWORD = "SuperSecret99!Value"'
+    ws = Workspace.init(tmp_path)
+    for name in ("PROFILE_MAX_CHARS", "LESSONS_MAX_CHARS", "CONTEXT_FILE_MAX_CHARS"):
+        monkeypatch.setattr(context, name, cap)
+    after = "\n- more" * 10
+    write_text(ws.home / PROFILE, f"{secret}{after}\n")
+    write_text(ws.home / LESSONS, f"# Lessons\n\n- {secret}{after}\n")
+    for shown in (profile_text(ws), lessons_text(ws), context_of(f"{secret}{after}")):
+        assert "SuperSe" not in shown and "cut here" in shown, shown
 
 
 def test_a_full_profile_reaches_a_stage_with_its_risks_and_unknowns(tmp_path) -> None:

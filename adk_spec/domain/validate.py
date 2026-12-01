@@ -284,9 +284,10 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
     return found
 
 
-def validate_brief(brief: Brief, raw: str) -> list[Finding]:
-    """What a brief shows. `raw` is its text, where the clarification markers are counted."""
-    needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": brief.capabilities}
+def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[Finding]:
+    """What a brief shows. `raw` is its text, where the clarification markers are counted. A change that says it
+    changes no spec (`skip_specs`) names no capability (an outside audit of 1805963)."""
+    needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": skip_specs or brief.capabilities}
     found = [
         finding("brief.section-empty", f"The brief's `{name}` section is empty. Fill it in.")
         for name, held in needed.items()
@@ -332,7 +333,7 @@ def validate_change(change: Change, living: Mapping[str, Spec]) -> list[Finding]
     if change.brief is None:
         about("brief.md", [finding("change.missing-brief", "The change has no brief.md. Write its brief first.")])
     else:
-        about("brief.md", validate_brief(change.brief, change.brief_raw or ""))
+        about("brief.md", validate_brief(change.brief, change.brief_raw or "", skip_specs=change.state.skip_specs))
     if not change.deltas and not change.state.skip_specs:
         no_delta = "The change holds no delta. Add specs/<capability>/spec.md, or set skip_specs where no spec changes."
         about("specs", [finding("change.no-deltas", no_delta)])

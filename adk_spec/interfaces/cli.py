@@ -141,7 +141,7 @@ from ..workspace.layout import (
 from ..workspace.lock import held as lock_held
 from ..workspace.mcp_setup import MCP_FILE, OLDER_PARTS, write_mcp
 from ..workspace.paths import PathError
-from ..workspace.process import TOOL_CALL, on_path
+from ..workspace.process import TOOL_CALL, on_path, without_own
 from ..workspace.runs import Recording
 from ..workspace.runs import write as write_run
 from ..workspace.skill import SKILL_PARTS, write_skill
@@ -477,11 +477,10 @@ def _mcp(workspace: Workspace) -> None:
 
 
 def _editor_finds(name: str) -> bool:
-    """Whether an editor would find the program `name` on PATH: not in this run's own environment, which `uv run`
-    puts first on PATH and an editor's PATH does not hold (the code review of phase 28)."""
-    found = on_path(name)
-    own = os.path.normcase(str(Path(sys.executable).parent))
-    return found is not None and os.path.normcase(str(Path(found).parent)) != own
+    """Whether an editor would find the program `name` on PATH: PATH less this run's own environment, which `uv run`
+    puts first and an editor's PATH does not hold (the code review of phase 28), and with what stands after it (an
+    outside audit of 1805963: the installed tool behind it was never looked for)."""
+    return on_path(name, without_own(os.environ.get("PATH", ""))) is not None
 
 
 def _unheld(root: Path) -> Path:
@@ -1195,9 +1194,14 @@ def _line() -> str:
         # Where a person types and reads (U6): an output that goes to a pipe or a file would hold the prompt glued to
         # its next line (the code review of phase 22).
         if sys.stdin.isatty() and sys.stdout.isatty():
-            print("answer> ", end="", flush=True)
+            # Through `input`, where `readline` edits the line: read raw, an arrow key printed `^[[D` (an outside
+            # audit of 1805963). Windows has no `readline`, and its console edits the line itself.
+            with contextlib.suppress(ImportError):
+                import readline  # noqa: F401  # its import is what turns line editing on
+
+            return input("answer> ") + "\n"
         return sys.stdin.readline()
-    except OSError, ValueError:  # a closed stream; a `UnicodeDecodeError` is a `ValueError`
+    except EOFError, OSError, ValueError:  # the input's end; a closed stream; a `UnicodeDecodeError` is a `ValueError`
         return ""
 
 

@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import os
 import sys
-from pathlib import Path
 
 import pytest
 from conftest import run
@@ -68,10 +67,10 @@ def test_a_vscode_setup_that_starts_adk_spec_already_is_not_doubled(tmp_path, ca
 
 
 def test_init_names_the_install_where_adk_spec_mcp_is_not_on_path(tmp_path, capsys, monkeypatch) -> None:
-    monkeypatch.setattr(cli, "on_path", lambda _name: None)
+    monkeypatch.setattr(cli, "on_path", lambda *_: None)
     out = _initialised(tmp_path / "missing", capsys)
     assert "adk-spec-mcp is not on PATH" in out and "uv tool install --editable " in out
-    monkeypatch.setattr(cli, "on_path", lambda name: f"/bin/{name}")
+    monkeypatch.setattr(cli, "on_path", lambda name, *_: f"/bin/{name}")
     assert "not on PATH" not in _initialised(tmp_path / "found", capsys)
 
 
@@ -85,16 +84,27 @@ def test_an_mcp_json_that_is_a_link_is_not_written_through(tmp_path, capsys) -> 
     assert elsewhere.read_text(encoding="utf-8") == "{}" and "skipped   .mcp.json: " in out and "real file" in out
 
 
-def test_the_runs_own_environment_is_not_an_editors_path(tmp_path, capsys, monkeypatch) -> None:
+def test_the_runs_own_environment_is_not_an_editors_path_and_an_install_after_it_is(tmp_path, monkeypatch) -> None:
     """Found by the code review of phase 28: under `uv run`, the checkout's own `.venv` is on PATH, which an editor's
-    PATH does not hold, and the hint was never said."""
-    monkeypatch.setattr(cli, "on_path", lambda name: str(Path(sys.executable).parent / name))
-    assert "adk-spec-mcp is not on PATH" in _initialised(tmp_path, capsys)
+    PATH does not hold, and the hint was never said. An outside audit of 1805963: it stands first there, and the
+    installed tool after it was never looked for, so every `init` named an install already made."""
+    own, tool = tmp_path / "venv" / "bin", tmp_path / "tool-bin"
+    for folder in (own, tool):
+        folder.mkdir(parents=True)
+        program = folder / ("adk-spec-mcp.exe" if os.name == "nt" else "adk-spec-mcp")
+        program.write_bytes(b"")
+        program.chmod(0o755)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "base"))
+    monkeypatch.setenv("PATH", str(own))
+    assert not cli._editor_finds("adk-spec-mcp")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(own), str(tool)]))
+    assert cli._editor_finds("adk-spec-mcp")
 
 
 def test_the_install_named_is_editable_only_from_a_checkout(tmp_path, capsys, monkeypatch) -> None:
     """Found by the code review of phase 28: installed from a wheel, `--editable` named a site-packages folder."""
-    monkeypatch.setattr(cli, "on_path", lambda _name: None)
+    monkeypatch.setattr(cli, "on_path", lambda *_: None)
     monkeypatch.setattr(cli, "CHECKOUT", tmp_path / "site-packages")
     out = _initialised(tmp_path / "repo", capsys)
     assert "--editable" not in out and "uv tool install" in out

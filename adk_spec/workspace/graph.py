@@ -9,9 +9,11 @@ graph's facts: adk-review ranks nothing."""
 
 from __future__ import annotations
 
+import abc
 import builtins
 import math
 import re
+import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
@@ -96,6 +98,17 @@ _COMMON = frozenset(
     ]
 )
 _MEMBER = re.compile(r"`([A-Z]\w*)\.([A-Za-z_]\w*)`")
+#: The bases outside the repository whose members Python can list: a member none of them has is no member of a class
+#: built on them. Any other outside base is open.
+_KNOWN_BASES: dict[str, object] = {
+    **{name: held for name, held in vars(builtins).items() if isinstance(held, type)},
+    "ABC": abc.ABC,
+    "abc.ABC": abc.ABC,
+    "Protocol": typing.Protocol,
+    "typing.Protocol": typing.Protocol,
+    "Generic": typing.Generic,
+    "typing.Generic": typing.Generic,
+}
 #: Each repository's graph, built once a command however many sources ask: by its root and its Python files.
 _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
@@ -169,34 +182,60 @@ def reach_text(graph: Graph, paths: Sequence[str]) -> str:
     return "\n".join(lines)
 
 
-def undefined(graph: Graph, statements: Sequence[Statement]) -> list[tuple[int, str]]:
-    """Each `Class.member` a statement's note names where the class is this repository's and neither it nor a base it
-    inherits defines the member, with the statement's number: a lead for the review, which may dispute it. Only that
-    form: measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
-    defined nowhere. A risk is left out, as it may name what is missing."""
-    classes: dict[str, list[Symbol]] = {}
+def undefined(
+    graph: Graph, statements: Sequence[Statement], lines: Callable[[str], list[str] | str]
+) -> list[tuple[int, str]]:
+    """Each `Class.member` a statement's note names where the class is this repository's and the code may truly not
+    define the member, with the statement's number: a lead for the review, which may dispute it. Only that form:
+    measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
+    defined nowhere. A risk is left out, as it may name what is missing. `lines` gives a file as a reading shows
+    it."""
+    symbols = {one.id: one for one in graph.symbols}
+    classes: dict[str, list[str]] = {}
     for symbol in graph.symbols:
         if symbol.kind == "class":
-            classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol)
+            classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol.id)
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if cls in classes and member not in vars(builtins) and not _member_of(graph, classes[cls], member):
+            if (
+                cls in classes
+                and member not in vars(builtins)
+                and not _member_of(graph, symbols, classes[cls], member, lines)
+            ):
                 found.append((number, f"{cls}.{member}"))
     return found[:UNDEFINED_SAID]
 
 
-def _member_of(graph: Graph, held: Sequence[Symbol], member: str) -> bool:
-    """Whether any class of that name, or a base it inherits from this repository, defines `member`."""
-    todo, seen = [one.id for one in held], set()
+def _member_of(
+    graph: Graph,
+    symbols: Mapping[str, Symbol],
+    held: Sequence[str],
+    member: str,
+    lines: Callable[[str], list[str] | str],
+) -> bool:
+    """Whether a class of that name, or a base it inherits, may define `member` (the outside audit of 1805963 found 8
+    of 11 real members named defined nowhere): the graph holds it; the class sets it through `self.` or `cls.`, which
+    the graph does not hold; or a base outside the repository may define it, as pydantic's `BaseModel` does, or one the
+    repository makes some other way than a class (`Base = declarative_base()`). Python's own bases, `object`,
+    `Exception`, `ABC`, are asked. A class whose lines the reading cannot give is not checked."""
+    todo, seen = list(held), set()
+    said = re.compile(rf"\b(?:self|cls)\.{re.escape(member)}\b")
     while todo:
         if (cls := todo.pop()) in seen:
             continue
         seen.add(cls)
-        path, _, qualname = cls.partition("::")
-        if any(one.path == path and one.qualname == f"{qualname}.{member}" for one in graph.symbols):
+        if f"{cls}.{member}" in symbols:
             return True
-        todo += [base for base in graph.parents(cls) if "::" in base]
+        symbol = symbols[cls]
+        text = lines(symbol.path)
+        if not isinstance(text, list) or said.search("\n".join(text[symbol.first - 1 : symbol.last])):
+            return True
+        for base in graph.parents(cls):
+            if base in symbols and symbols[base].kind == "class":
+                todo.append(base)
+            elif base in symbols or base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member):
+                return True  # made otherwise, or outside, where any member may be defined; or Python's own has it
     return False
 
 

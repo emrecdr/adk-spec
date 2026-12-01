@@ -96,6 +96,7 @@ project, never inside adk-spec's own folder:
 │   ├── specs/             the living specs: one folder per capability
 │   └── changes/           one folder per change: brief.md, specs/, context.md, design.md, tasks.md, reports/
 ├── .claude/skills/adk-spec/SKILL.md   written by init: how your coding assistant uses adk-spec; commit it too
+├── .mcp.json              written by init: how your editor starts adk-spec's MCP server; commit it too
 ├── src/
 └── tests/
 ```
@@ -319,10 +320,10 @@ Where your repository holds Python, the reading also has a code graph beside it
 shown, and none past 10 MB of Python. It is a second opinion, never the source of truth: the scout sees the files it
 ranks first for your request beside the list of files, and a stage may read one definition by its name
 (`src/app.py::Reader.read`); the review is told of files ranked first that no round read and of a member a statement
-names that its class defines nowhere; the plan is told what imports the files the reading found and which tests import
-them. Each is a lead a stage confirms by reading. Where the graph is exactly a commit's (no Python file changed,
-untracked, excluded or withheld), it is kept in `.codegraph/` at your project's root, a folder that ignores itself,
-so adk-review and other tools use the same one.
+names that the code may not define (its class neither holds nor sets it, and no base may); the plan is told what
+imports the files the reading found and which tests import them. Each is a lead a stage confirms by reading. Where
+the graph is exactly a commit's (no Python file changed, untracked, excluded or withheld), it is kept in `.codegraph/`
+at your project's root, a folder that ignores itself, so adk-review and other tools use the same one.
 
 `tasks.md` is the work, test first, each task naming the requirements it serves, its files and how to check it:
 

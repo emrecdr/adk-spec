@@ -13,6 +13,7 @@ from pathlib import Path
 
 from ..domain.lessons_md import as_read
 from ..domain.model import Spec
+from ..domain.secrets import scrub
 from ..domain.spec_md import render_spec
 from ..domain.text import counted, first_of, lines_of
 from .files import read_text
@@ -125,6 +126,12 @@ def _capped(path: Path, cap: int) -> str:
 
 
 def _cut(text: str, name: str, cap: int) -> str:
+    """`text` cut past `cap`, saying so: scrubbed whole first, as every file is before anything is cut from it (an
+    outside audit of 1805963: a secret across the cut lost the shape a pattern needs, and its head reached the model).
+    One within the cap reaches the `Scrub` plugin whole."""
+    if len(text) <= cap:
+        return text
+    text = scrub(text)[0]
     return text if len(text) <= cap else text[:cap] + f"\n(cut here: {name} is longer than a stage is given)"
 
 

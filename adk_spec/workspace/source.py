@@ -40,6 +40,7 @@ from typing import NamedTuple
 from codegraph import Graph, store
 from codegraph.extract import PYTHON
 
+from ..domain.model import Statement
 from ..domain.secrets import KEY_WORDS, holds_a_key, scrub_lines
 from ..domain.text import counted, lines_of, normalise, plain, sha256_of
 from ..domain.verify import parts_of_diff
@@ -48,7 +49,7 @@ from .context import tree_text
 from .files import NotTextError, read_text
 from .git import GitError, committed, diffs, grep, head, is_repository, top
 from .git import files as listed_by_git
-from .graph import GRAPH_MAX_BYTES, built, empty, shared
+from .graph import GRAPH_MAX_BYTES, built, empty, shared, undefined
 from .installed import Environment, environments
 from .layout import CONFIG, ROOT_NAME
 from .paths import linked
@@ -117,6 +118,8 @@ class Gathered:
     deferred: tuple[str, ...] = ()
     #: Each search made and folder listed, with what it found: phase 18, they were shown and never said.
     looked: tuple[str, ...] = ()
+    #: A definition or a range cut at the cap, as it was asked, and the range that reads on from where it stopped.
+    cut: dict[str, str] = field(default_factory=dict)
 
 
 def merged(one: str, other: str) -> str:
@@ -136,6 +139,7 @@ class _Round:
     reached: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     deferred: list[str] = field(default_factory=list)
     looked: list[str] = field(default_factory=list)
+    cut: dict[str, str] = field(default_factory=dict)
 
     def shows(self, block: str) -> bool:
         """Whether `block` still fits the round, in which case it is taken."""
@@ -455,6 +459,12 @@ class Source:
                 store.save(graph, here.root)
         return graph
 
+    def undefined(self, statements: Sequence[Statement]) -> list[tuple[int, str]]:
+        """Each `Class.member` a statement names that the code may not define, with the statement's number: leads for
+        the review, checked against this repository's files as the graph was built from them (the code review of
+        phase 31: a path under another repository's name was read from that one)."""
+        return undefined(self.graph(), statements, self._here.lines)
+
     def libraries(self) -> str:
         """The installed libraries as a stage is told of them, and how to read one: nothing where none are read."""
         return _libraries_shown(self._installed) if self._installed else ""
@@ -518,7 +528,14 @@ class Source:
             got.parts.append(f"=== not shown, for room. Ask again for what is still needed: {named}")
         shown = "\n".join(got.parts)
         return Gathered(
-            got.texts, shown, tuple(got.read), tuple(got.left_out), got.reached, tuple(got.deferred), tuple(got.looked)
+            got.texts,
+            shown,
+            tuple(got.read),
+            tuple(got.left_out),
+            got.reached,
+            tuple(got.deferred),
+            tuple(got.looked),
+            got.cut,
         )
 
     def without_keys(self, diff: str) -> tuple[str, tuple[str, ...]]:
@@ -604,9 +621,10 @@ class Source:
             return
         total = len(lines)
         first = min(max(first or 1, 1), max(total, 1))
+        end = min(last or total, total)
         kept: list[str] = []
         size = 0
-        for line in lines[first - 1 : min(last or total, total)]:
+        for line in lines[first - 1 : end]:
             if kept and size + len(line) + 1 > FILE_MAX_CHARS:
                 break
             kept.append(line)
@@ -620,6 +638,8 @@ class Source:
             return
         got.read.append(f"{path} ({said})")
         got.reached[path] = (first, upto, total)
+        if asked.strip() != path and upto < end:  # a path alone reads on by `reached`
+            got.cut[asked.strip()] = f"{path}:{upto + 1}-{end}"
         got.holds(path, first, text)
 
     def _canonical(self, asked: str) -> str:

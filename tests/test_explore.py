@@ -151,6 +151,33 @@ async def test_a_reader_that_fails_on_a_later_look_loses_no_statement_already_ma
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("asked", ["src/big.py::Big", "src/big.py:3-62"], ids=["a definition", "a range"])
+async def test_a_definition_or_a_range_cut_at_the_cap_is_read_on_when_named_again(
+    tmp_path, monkeypatch, fake_provider, asked
+) -> None:
+    """An outside audit of 1805963: a read cut at the cap and named again was taken as answered, nothing was read, and
+    the reading ended a round early, though the survey is told a file cut is read on from where it stopped."""
+    monkeypatch.setattr(source, "FILE_MAX_CHARS", 200)
+    big = (
+        "import os\n\nclass Big:\n"
+        + "".join(f"    x{n} = {n}\n" for n in range(1, 60))
+        + "\n\ndef after():\n    pass\n"
+    )
+    held = {"kind": "exists", "file": "src/big.py", "quote": "class Big:", "note": "Big holds the settings."}
+    fake_provider.answers_when(SCOUT, {"files": [asked], "folders": [], "searches": [], "reason": "Big."})
+    fake_provider.answers_each_time(
+        SURVEY, iter([survey(held, files=(asked,)), survey(held, files=(asked,)), survey()])
+    )
+    found = explored((await read(tmp_path, {**FILES, "src/big.py": big})).state)
+    first, second, third = found.read
+    upto = int(first.removeprefix("src/big.py (lines 3 to ").partition(" ")[0])
+    assert second.startswith(f"src/big.py (lines {upto + 1} to ") and second.endswith(" of 66)")
+    assert third.startswith("src/big.py (lines ") and int(third.split()[2]) > upto + 1, (
+        "each time from where it stopped"
+    )
+
+
+@pytest.mark.asyncio
 async def test_a_file_left_out_for_room_is_read_when_it_is_asked_for_again(
     tmp_path, monkeypatch, fake_provider
 ) -> None:

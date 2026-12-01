@@ -4,6 +4,7 @@
 - **`[Built: Phases 1–13]`** — Implemented, reviewed and merged; every phase on the roadmap in [plans/README.md](superpowers/plans/README.md) is built. Brought up to date with the code on 22 November 2026.
 - **`[Built: Phase 15]`** — Research during planning: `propose` reads the code and the project's installed libraries offline before the brief, which asks only what the code cannot answer, in order of what depends on what; `yes` takes a suggestion.
 - **`[Built: Phase 14]`** — The second interface, decided by the owner on 22 November 2026 and built: `adk-spec-mcp`, an MCP server inside coding assistants.
+- **`[Built: Phases 16–31]`** — Each in the roadmap's table. In this guide: the approver's view, the reports and the evidence (P16–P18); the skill and `.mcp.json` that `init` writes for your coding assistant (P23, P28); the code graph beside the reading (P29–P30). Brought up to date on 1 December 2026.
 
 > **Core Thesis:** **Models draft, explore, clarify, and judge; Python owns the files, requirement IDs, structural checks, SHA-256 approvals, secret/key guards, and atomic spec merge.** Every capability—whether you run `adk-spec` today or after Phase 13—keeps human decisions cleanly separated from deterministic guardrails.
 
@@ -130,7 +131,9 @@ adk-spec models
 #        with the code it quotes; every later reading starts from it
 #      - rules already true of the code, drafted into .spec/constitution.md while it is the template, each marked
 #        as drafted with its evidence, for you to keep, edit or delete
-#    (--no-explore keeps init offline, with no model call; --refresh reads the code again later.)
+#      - .claude/skills/adk-spec/SKILL.md and .mcp.json: how your coding assistant uses adk-spec [Built: P23, P28]
+#    (--no-explore keeps init offline, with no model call; --refresh reads the code again later, and gives the
+#    skill adk-spec's text now where it holds one adk-spec wrote, keeping one you edited.)
 adk-spec init
 ```
 
@@ -225,7 +228,7 @@ Point your coding agent at `.spec/changes/let-users-sign-in-with-a-passkey/` (`b
 adk-spec verify let-users-sign-in-with-a-passkey
 ```
 What happens inside `verify`:
-- **Phase 9 `[Built]`:** Runs your `[verify] test` command (`uv run pytest -q`) first, says what it runs, and shows the model and the report the end of its output, scrubbed. A failing run blocks "verified" whatever the verdicts, unless `--override "<reason>"`.
+- **Phase 9 `[Built]`:** Runs your `[verify] test` command (`uv run pytest -q`) first, says what it runs, and shows the model and the report the end of its output, scrubbed. A failing run blocks "verified" whatever the verdicts, unless `--override "<reason>"`. A change with nothing to judge and no test run (one set to change no spec, with no test command) is not verified either: its next step names the test command to set, or `--override` `[Built: P31]`.
 - **Phase 3 & 6 `[Built]`:** Computes the real diff (tracked + untracked non-ignored files, minus `.spec/`, `[repository] exclude`, and private-key files), scrubs secret shapes, asks the LLM for per-requirement verdicts (`met`/`unmet`/`unclear`) with exact line quotes, and **downgrades any `met` whose quote isn't literally in the diff to `unclear`**.
 - Writes `reports/verify.md`. Re-run `verify` as many times as you need while finishing code! Once all requirements read `met`, `next` says `run adk-spec archive ...`.
 - **Phase 16 `[Built]`:** also writes, as one set with the record, the change's `evidence.md`: each quote a `met` verdict of
@@ -458,4 +461,8 @@ The owner decided on 23 November 2026, in grilling rounds, how a change is resea
 
 ### Phase 14: inside a coding assistant (`[Built]`)
 
-The owner decided on 22 November 2026 how `adk-spec` is used alongside the terminal: **inside coding assistants, as an MCP server**, and it is built. `adk-spec-mcp` serves `propose` (revising too), `plan`, `check`, `verify`, `status` and `validate` as tools to VS Code GitHub Copilot and Claude Code, each run as the terminal runs it, on adk-spec's own models, with the same files, checks and approvals; points a brief leaves open come back in the output for the assistant to put to you. Approving and archiving stay yours, in a terminal, and so does naming another repository: a change spanning several starts with `propose --with` in a terminal, and the tools keep them. The README shows the `.vscode/mcp.json` and `claude mcp add` setup. A standalone Web Workbench or TUI was not chosen.
+The owner decided on 22 November 2026 how `adk-spec` is used alongside the terminal: **inside coding assistants, as an MCP server**, and it is built. `adk-spec-mcp` serves `propose` (revising too), `plan`, `check`, `verify`, `status` and `validate` as tools to VS Code GitHub Copilot and Claude Code, each run as the terminal runs it, on adk-spec's own models, with the same files, checks and approvals; points a brief leaves open come back in the output for the assistant to put to you. Approving and archiving stay yours, in a terminal, and so does naming another repository: a change spanning several starts with `propose --with` in a terminal, and the tools keep them. `init` adds the server to the repository's `.mcp.json`, which both read, and writes the skill `.claude/skills/adk-spec/SKILL.md`, which tells an assistant in a terminal the same rules (Phases 23 and 28); the README shows the setup. A standalone Web Workbench or TUI was not chosen.
+
+### Phases 29–30: the code graph beside the reading (`[Built]`)
+
+The owner's: `codegraph`, a library of its own shared with adk-review and pinned by commit, maps the repository's Python files (their definitions, imports and tests) with no model. It checks the reading and never decides: the scout sees the files ranked for the request beside the tree, `init` the most imported; a stage may read one definition by `path::Name`; the review is told files ranked first that no round read, and a `Class.member` a statement names that the code may not define; the tasks stage is told what imports and tests the files found. A graph that is exactly a commit's is kept in `.codegraph/`, which ignores itself, for every tool. Nothing is printed, and no command was added.

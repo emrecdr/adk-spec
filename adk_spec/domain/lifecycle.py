@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .model import PASSED, Approval, ChangeState, Checked, Delta, Finding, GrammarError, Seconded, Spec, Verification
+from .model import Approval, ChangeState, Checked, Delta, Finding, GrammarError, Seconded, Spec, Verification
 from .spec_md import fingerprint
 from .tasks_md import parse_tasks, render_tasks
 from .text import first_of, sha256_of
@@ -247,22 +247,21 @@ def verified(
     """The state with a verification recorded. The change is `verified` where every requirement's verdict is `met`
     and every run of the project's tests passed, or a person says so with a reason, which is kept only where it was
     needed. Otherwise it is `approved`, also where it was verified before: the newest judgement is the one that
-    stands."""
-    ran = dict(tests or {})
-    met = all(verdict == "met" for verdict in verdicts.values()) and all(one == PASSED for one in ran.values())
-    reason = None if met else (override or None)
+    stands. Nothing judged and no test run shows nothing met (an outside audit of 1805963: a change of no spec with
+    no test command came out verified)."""
     held = Verification(
         at=at,
         base=base,
         diff=diff,
         verdicts=dict(verdicts),
-        override=reason,
         model=model,
         bases=dict(bases or {}),
-        tests=ran,
+        tests=dict(tests or {}),
     )
+    met = held.judged and held.tests_passed and all(verdict == "met" for verdict in verdicts.values())
+    reason = None if met else (override or None)
     status = "verified" if met or reason else "approved"
-    return state.model_copy(update={"verification": held, "status": status})
+    return state.model_copy(update={"verification": held.model_copy(update={"override": reason}), "status": status})
 
 
 #: What a change's check can owe that an approval settles by itself: it makes the check where none is current.
@@ -476,9 +475,12 @@ def _after_approval(
         return Step("run", f"run `adk-spec verify {cid}` again: the work changed since it was verified")
     if state.status == "verified":
         return Step("run", f"run `adk-spec archive {cid}`")
+    why = f'`adk-spec verify {cid} --override "<why>"`'
     if state.verification and not state.verification.tests_passed:
-        why = f'`adk-spec verify {cid} --override "<why>"`'
         return Step("you", f"the tests failed: fix them and run `adk-spec verify {cid}`, or {why}")
+    if state.verification and not state.verification.judged:  # the code review of phase 31: verify again ended alike
+        test = f"set [verify] test in .spec/config.toml and run `adk-spec verify {cid}`"
+        return Step("you", f"nothing was judged and no test ran: {test}, or {why}")
     if unmet := _unmet(state):
         return unmet
     return Step("you", f"implement tasks.md, then run `adk-spec {DEMANDS[state.tier].closing} {cid}`")

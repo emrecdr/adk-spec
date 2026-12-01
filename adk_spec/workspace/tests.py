@@ -19,7 +19,7 @@ from ..domain.model import PASSED
 from ..domain.secrets import mentions_a_key, scrub
 from ..domain.text import normalise
 from ..domain.verify import TestRun
-from .process import on_path, run_kept
+from .process import on_path, run_kept, without_own
 
 #: How much of a run's output, its end, a model and the report are shown.
 TAIL_MAX_CHARS = 6_000
@@ -75,18 +75,8 @@ def _environment(root: Path) -> dict[str, str]:
         return env
     if env.get("VIRTUAL_ENV") and Path(env["VIRTUAL_ENV"]).resolve() == own:
         del env["VIRTUAL_ENV"]
-    entries = env.get("PATH", "").split(os.pathsep)
-    env["PATH"] = os.pathsep.join(entry for entry in entries if _not_own(entry, own))
+    env["PATH"] = without_own(env.get("PATH", ""))
     return env
-
-
-def _not_own(entry: str, own: Path) -> bool:
-    """Whether a PATH entry is not in adk-spec's own virtual environment. One that cannot be resolved, as an
-    unmounted drive on Windows, is kept as it was given: it is no folder of adk-spec's."""
-    try:
-        return Path(entry).resolve().parent != own
-    except OSError, ValueError:
-        return True
 
 
 def _program(word: str, path: str) -> tuple[str | None, str]:

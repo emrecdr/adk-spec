@@ -59,13 +59,16 @@ plan waits for the person to read its brief and specs: call plan for it once the
 spans other repositories is started by the person in a terminal, with `adk-spec propose --with`; the tools then keep
 them.
 
-A change lives in `.spec/changes/<id>/`. Approving and archiving are the person's decisions: when a change is ready,
-tell them to run `adk-spec approve <id>` in a terminal, and once it is verified `adk-spec archive <id>`. Never
-approve, archive or set a finding aside for them. Once it is approved, implement it: read brief.md, the specs,
-context.md and design.md in its folder, then work through tasks.md in order, test first, and tick each task's box,
-`- [x]`, when it is done. Ticking a box keeps the approval; any other edit of the change's files voids the approval.
-Then call status and do the step it names: verify, where the change owes a verification. Put
-.spec/changes/<id>/reports/summary.md, which verify writes, in the pull request."""
+A change lives in `.spec/changes/<id>/`. A request to build or fix something is planned first: once propose ends,
+edit no project code until status shows it approved. Create no file in `.spec/` by hand: propose writes a change,
+and where the repository has no `.spec/`, ask the person to run `adk-spec init` in a terminal. Approving and
+archiving are the person's decisions: when a change is ready, tell them to run `adk-spec approve <id>` in a
+terminal, and once it is verified `adk-spec archive <id>`. Never approve, archive or set a finding aside for them.
+Once it is approved, implement it: read brief.md, the specs, context.md and design.md in its folder, then work
+through tasks.md in order, test first, and tick each task's box, `- [x]`, when it is done. Ticking a box keeps the
+approval; any other edit of the change's files voids the approval. Then call status and do the step it names: verify,
+where the change owes a verification. Put .spec/changes/<id>/reports/summary.md, which verify writes, in the pull
+request."""
 
 
 #: What each way a command ends says to an assistant. Found by the fourth audit: exit 1, findings or a refusal, is

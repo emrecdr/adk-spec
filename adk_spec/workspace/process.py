@@ -14,6 +14,7 @@ import os
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Mapping
@@ -38,6 +39,25 @@ def on_path(name: str, path: str | None = None) -> str | None:
     """`name` by its full path, as the absolute entries of `path`, PATH where none is given, find it, or nothing:
     never from the current folder."""
     return _found(name, os.environ.get("PATH", "") if path is None else path)
+
+
+def without_own(path: str) -> str:
+    """PATH less the folders of adk-spec's own virtual environment, which `uv run` or an installed tool puts first and
+    no other program's PATH holds: the project's tests and an editor look on without them. PATH as it is where adk-spec
+    runs in none."""
+    if sys.prefix == sys.base_prefix:
+        return path
+    own = Path(sys.prefix).resolve()
+    return os.pathsep.join(entry for entry in path.split(os.pathsep) if _not_own(entry, own))
+
+
+def _not_own(entry: str, own: Path) -> bool:
+    """Whether a PATH entry is not in adk-spec's own virtual environment. One that cannot be resolved, as an
+    unmounted drive on Windows, is kept as it was given: it is no folder of adk-spec's."""
+    try:
+        return Path(entry).resolve().parent != own
+    except OSError, ValueError:
+        return True
 
 
 @functools.cache

@@ -31,16 +31,16 @@ command run from a shell has no offline model.
 
 Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at 1.106.2
 because `google-adk` 2.15.0 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code graph,
-shared with adk-review) is a uv git source pinned by commit: a bump is a reviewed change of the rev, decided with
-adk-review's session.
+shared with adk-review) is pinned by commit in the dependency itself (PyPI's `codegraph` is another author's): a
+bump is a reviewed change of the commit, decided with adk-review's session.
 
 ## Architecture
 
 Four layers, each importing only itself and the ones before it: `domain` → `workspace` → `orchestration` →
 `interfaces`. `tests/test_layering.py` enforces it and more: each layer's `__init__.py` docstring says what it may
-import; `domain` does no I/O; `workspace` imports no network module; only `workspace/process.py` starts a program;
-`interfaces/cli.py` imports no engine module at its top, so offline commands start without ADK; nothing builds at
-import except `adk_spec/agent.py`, the shape `adk web` loads.
+import; `domain` does no I/O; `workspace` imports no network module; only `workspace/process.py` imports
+`subprocess` and starts a program; `interfaces/cli.py` imports no engine module at its top, so offline commands start
+without ADK; nothing builds at import except `adk_spec/agent.py`, the shape `adk web` loads.
 
 - **domain**: pure. Pydantic models (`model.py`), the Markdown grammars each rendered and parsed back (`*_md.py`; a
   draft that does not read back as written is refused), validation, the change's life (`lifecycle.py`), secret
@@ -51,7 +51,7 @@ import except `adk_spec/agent.py`, the shape `adk web` loads.
   refresh replaces one whose text is in `SHIPPED`), the MCP entry it adds to the root `.mcp.json` (`mcp_setup.py`), the
   code graph beside the reading, a hint and leads a stage confirms, never the source of truth, kept in the root's
   `.codegraph/` for every tool (`graph.py`), config, what
-  stages are given (`context.py`), running the project's tests (`tests.py`, `process.py`).
+  stages are given (`context.py`), running the project's tests and other programs (`tests.py`, `process.py`).
 - **orchestration**: ADK `Workflow` graphs (`graph.py`), one schema-bound `LlmAgent` per stage (`stages/`), the gate
   after each stage (`gate.py`), the code reading (`explore.py`), plugins every app carries (`plugins.py`: schema
   mismatch, token ledger, scrub), the two provider arms (`models.py`, `settings.py`).
@@ -73,8 +73,10 @@ Rules that span files and are easy to break:
   a task box does not. `change.json` also records what adk-spec drafted, so `approve` can name a draft a person
   edited. An older adk-spec refuses a `change.json` with a field it does not know.
 - **Secrets never reach a model or a recording**: `secrets.scrub`/`scrub_lines` on everything sent, the `Scrub`
-  plugin on every app (fail closed), and files or test output holding a private key withheld whole. A link under
-  `.spec/` is refused once, where `Workspace.find` opens the tree (`paths.refuse_links`), not at each read.
+  plugin on every app (fail closed), and files or test output holding a private key withheld whole. A text is
+  scrubbed whole before anything is cut from it (`context._cut`, `source.py`), as a secret across a cut loses the
+  shape a pattern needs. A link under `.spec/` is refused once, where `Workspace.find` opens the tree
+  (`paths.refuse_links`), not at each read.
 - **`propose` reads before it drafts**: triage alone, then the reading (`explore.py`) aimed by the request, then the
   brief and deltas from its `context.md` and the profile; the plan reuses that `context.md`. A brief's open points
   name what they wait on (`depends_on`), and a round asks only those answerable now.

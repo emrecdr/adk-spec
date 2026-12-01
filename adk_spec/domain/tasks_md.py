@@ -92,5 +92,7 @@ def render_tasks(groups: Sequence[TaskGroup], *, unchecked: bool = False) -> str
 
 
 def task_path(named: str) -> str:
-    """A task's file as a path: written by a person or a model, it may be quoted in backticks or open on `./`."""
-    return named.strip().strip("`").replace("\\", "/").removeprefix("./").rstrip("/")
+    """A task's file as a path: written by a person or a model, it may be quoted in backticks or open on `./`. The
+    top folder, `.` or `./`, is the empty path: it names no file (the code review of phase 31)."""
+    path = named.strip().strip("`").replace("\\", "/").removeprefix("./").rstrip("/")
+    return "" if path == "." else path
