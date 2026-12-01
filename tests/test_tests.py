@@ -179,8 +179,8 @@ def test_output_in_the_code_page_is_read_line_by_line(monkeypatch) -> None:
     utf8 = "ok \u2713 \u00c7a\u011fr\u0131\n".encode()
     both = "test_m\u00fc\u015fteri_ad\u0131 failed\nok \u2713 \u00c7a\u011fr\u0131"
     assert tests._tail(paged + utf8, cut=False) == both
-    assert tests._tail(utf8[4:] + utf8, cut=True).endswith("\nok \u2713 \u00c7a\u011fr\u0131")
-    assert "\ufffd" not in tests._tail(utf8[4:] + utf8, cut=True)
+    cut = tests._tail(utf8[4:] + utf8, cut=True)
+    assert cut.endswith("\nok \u2713 \u00c7a\u011fr\u0131") and "\ufffd" not in cut
 
 
 def test_a_run_is_given_the_persons_environment_not_adk_specs_own(tmp_path, monkeypatch) -> None:

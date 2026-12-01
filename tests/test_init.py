@@ -180,6 +180,19 @@ def test_refresh_with_no_explore_writes_what_needs_no_model_and_reads_nothing(tm
     assert f"wrote     {SKILL}" in said and "reading" not in said and fake_provider.requests == []
 
 
+def test_a_refresh_writes_what_it_can_where_the_config_is_not_utf8(tmp_path, capsys, fake_provider) -> None:
+    """Found by the cleanup review of phase 36: a config that did not read escaped as a `NotTextError`, which `init`'s
+    guard for a config fault let past, and the refresh ended as a refusal after the skill was written."""
+    repository(tmp_path, FILES)
+    assert run(tmp_path, "init", "--no-explore") == 0
+    config = tmp_path / ".spec/config.toml"
+    config.write_bytes(config.read_text(encoding="utf-8").encode("utf-16"))
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0 and fake_provider.requests == []
+    assert run(tmp_path, "validate") == 1
+    assert "ERROR config.invalid .spec/config.toml  The file is not UTF-8. Save it as UTF-8" in capsys.readouterr().out
+
+
 def test_init_asks_for_the_whole_repository_and_for_conventions_as_rules(tmp_path, fake_provider) -> None:
     """Measured live: the profile leaned on the newest feature, and most drafted rules were descriptions."""
     from conftest import between
@@ -380,8 +393,11 @@ def test_init_refuses_the_home_folder_and_a_root_that_is_not_there(tmp_path, mon
     assert "no folder" in capsys.readouterr().err and not (tmp_path / "typo").exists()
     (home / ".spec").mkdir()  # one made before phase 36: no command below finds it, and none writes there
     (home / "proj").mkdir()
+    capsys.readouterr()
     assert run(home / "proj", "init", "--refresh", "--no-explore") == 2
     assert not home.joinpath(*SKILL_PARTS).exists() and not (home / ".mcp.json").exists()
+    # Found by the code review of phase 36: the one passed over is named, not taken for no folder at all.
+    assert f"{home / '.spec'} is passed over" in capsys.readouterr().err
 
 
 def test_the_copy_for_antigravity_is_refreshed_never_made_and_no_part_of_the_code(

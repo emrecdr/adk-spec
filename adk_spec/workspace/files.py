@@ -107,8 +107,9 @@ def write_all(files: Mapping[Path, str]) -> None:
 
 
 def _replace(temporary: Path, path: Path) -> None:
-    """`temporary` moved over `path`. On Windows a PermissionError is tried again a few times, briefly: a file another
-    program holds a moment is free a moment later. Elsewhere it is a refusal, said at once."""
+    """`temporary` moved over `path`. On Windows a PermissionError is tried again for about 5 s, each wait doubling:
+    a file another program holds a moment is free a moment later. One that never frees, a read-only `path` say, is
+    refused after the last try. Elsewhere it is a refusal, said at once."""
     for attempt in range(REPLACE_TRIES if WINDOWS else 1):
         try:
             os.replace(temporary, path)

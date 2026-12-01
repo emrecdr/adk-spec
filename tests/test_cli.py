@@ -356,6 +356,17 @@ def test_the_installed_command_prints_no_control_character_a_file_holds(tmp_path
     assert not any(ord(char) < 0x20 and char not in "\t\n" for char in said)
 
 
+def test_lines_written_together_pass_the_same_filter() -> None:
+    """Found by the code review of phase 36: `writelines` went past the filter to the stream itself."""
+    import io
+
+    from adk_spec.interfaces import cli
+
+    stream = io.StringIO()
+    cli._Shown(stream).writelines(["\x1b]0;owned\x07", "kept\n"])
+    assert stream.getvalue() == "\\x1b]0;owned\\x07kept\n"
+
+
 def test_the_installed_command_reads_what_a_person_types_as_utf8(monkeypatch) -> None:
     """Found by review: stdout and stderr were set to UTF-8 and stdin was not, so an answer piped in on Windows was
     read in the ANSI code page."""
@@ -562,6 +573,19 @@ def test_validate_names_what_no_command_reads_and_its_ids_stay_taken(tmp_path, c
     ]
     assert run(tmp_path, "validate", "--strict") == 1
     assert "REQ-BILLING-001" in workspace.taken(workspace.specs()[0])
+
+
+def test_a_stray_beside_the_specs_or_the_deltas_stops_no_command(tmp_path, capsys) -> None:
+    """Found by the code review of phase 36: a `README.md` under `specs/` stopped every command that reads the living
+    specs, as a spec that does not read, and a note beside a change's deltas stopped `rebase` as a delta that does
+    not read. A stray is no fault of a file that is read: `validate` alone names it."""
+    workspace = seeded(tmp_path)
+    write_text(tmp_path / ".spec/specs/README.md", "# Specs\n")
+    write_text(tmp_path / ".spec/changes/passkeys/specs/notes.md", "Notes.\n")
+    assert workspace.specs()[1] == [] and workspace.load_change("passkeys").problems == []
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0 and run(tmp_path, "approve", "passkeys") == 0
+    assert "unread" not in "".join(capsys.readouterr())
 
 
 def test_new_waits_its_turn_as_every_command_that_writes_a_change_does(tmp_path, capsys) -> None:

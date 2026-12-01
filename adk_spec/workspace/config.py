@@ -6,9 +6,10 @@ from __future__ import annotations
 import tomllib
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from ..domain.model import TIERS, Tier
-from .files import read_text
+from .files import NotTextError, read_text
 
 #: What `adk-spec init` writes.
 DEFAULT = """\
@@ -57,13 +58,23 @@ KNOWN = {
 }
 
 
-def load_config(path: Path, text: str | None = None) -> Config:
-    """The settings `path` holds, or `text` read as that file, as a commit holds it. `ConfigError` names what is
-    unknown, missing or wrong."""
+def _toml(path: Path, text: str | None) -> dict[str, Any]:
+    """The tables `path` holds, or `text` read as that file. `ConfigError` where it does not read, too (the cleanup
+    review of phase 36: `init`'s guard for a config fault let a `NotTextError` past)."""
     try:
-        held = tomllib.loads(read_text(path) if text is None else text)
+        return tomllib.loads(read_text(path) if text is None else text)
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(path, f"is not valid TOML: {exc}") from exc
+    except NotTextError as exc:
+        raise ConfigError(path, "is not UTF-8. Save it as UTF-8: Windows PowerShell 5.1's `>` writes UTF-16") from exc
+    except OSError as exc:
+        raise ConfigError(path, f"does not read: {exc.strerror or exc}") from exc
+
+
+def load_config(path: Path, text: str | None = None) -> Config:
+    """The settings `path` holds, or `text` read as that file, as a commit holds it. `ConfigError` names what is
+    unknown, missing or wrong, or why the file does not read."""
+    held = _toml(path, text)
     for table, keys in held.items():
         if table not in KNOWN:
             raise ConfigError(path, f"holds `{table}`, which adk-spec does not read. Its tables are {', '.join(KNOWN)}")

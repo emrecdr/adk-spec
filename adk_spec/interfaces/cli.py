@@ -744,16 +744,12 @@ def _printed(found: list[Finding]) -> None:
 def _config_found(workspace: Workspace) -> list[Finding]:
     """`config.toml` as every other command reads it: one that refuses them is an ERROR of the merge gate's, which
     passed it (phase 36, from OpenSpec ae7ad75)."""
-    path = workspace.home / CONFIG
     try:
         workspace.config()
     except ConfigError as exc:
-        said = exc.reason
-    except (NotTextError, OSError) as exc:
-        said = f"does not read: {_why(exc)}"
-    else:
-        return []
-    return [finding("config.invalid", f"The file {said}. Every other command refuses it.", path=workspace.shown(path))]
+        path = workspace.shown(workspace.home / CONFIG)
+        return [finding("config.invalid", f"The file {exc.reason}. Every other command refuses it.", path=path)]
+    return []
 
 
 def _validate(args: argparse.Namespace) -> int:
@@ -780,7 +776,7 @@ def _validate(args: argparse.Namespace) -> int:
             continue
         if state.status != "archived":  # folded in, an archived change's delta has no base now: nothing to check
             assessed = _assessed(workspace, change_id, living, drift=False)
-            found += assessed.findings + _gated(workspace, assessed)
+            found += assessed.findings + _gated(workspace, assessed) + workspace.unread(change_id)
     found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
     stops = failed(found, strict=args.strict)
     if args.json:
@@ -2777,6 +2773,10 @@ class _Shown:
 
     def write(self, text: str) -> int:
         return self._stream.write(text.translate(_ESCAPED))
+
+    def writelines(self, lines: Iterable[str]) -> None:  # found by the code review: it went to the stream itself
+        for line in lines:
+            self.write(line)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._stream, name)

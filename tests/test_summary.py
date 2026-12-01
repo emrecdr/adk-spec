@@ -160,9 +160,9 @@ def test_approving_a_verified_change_again_keeps_it_verified_and_names_the_new_a
 def test_a_changelog_whose_longer_fence_holds_a_line_of_three_takes_the_entry_above_its_first() -> None:
     """Phase 36: the owner's open item, a valid longer fence holding a line of three read as one never closed."""
     text = "# Changelog\n\n````\n```\n## a, 2026-02-01\n````\n\n## b, 2026-01-01\n"
-    entry = changelog_entry("passkeys", "2026-11-24", DELTAS)
-    assert with_entry(text, entry).index("## passkeys, 2026-11-24") < with_entry(text, entry).index("## b, 2026")
-    assert "````\n```\n## a, 2026-02-01\n````" in with_entry(text, entry)
+    merged = with_entry(text, changelog_entry("passkeys", "2026-11-24", DELTAS))
+    assert merged.index("## passkeys, 2026-11-24") < merged.index("## b, 2026")
+    assert "````\n```\n## a, 2026-02-01\n````" in merged
 
 
 def test_a_changelog_whose_code_fence_is_never_closed_is_left_and_the_change_archived(tmp_path, capsys) -> None:

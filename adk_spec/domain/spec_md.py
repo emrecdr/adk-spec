@@ -38,7 +38,7 @@ def fenced_lines(lines: list[str]) -> list[bool]:
             closing = line.rstrip()
             if closing.startswith(fence) and not closing.strip(fence[0]):
                 fence = ""
-        elif line[:3] in ("```", "~~~") and (found := _OPENS.fullmatch(line)):
+        elif found := _OPENS.fullmatch(line):
             held.append(True)
             fence, opened = found[1] or found[2], at
         else:

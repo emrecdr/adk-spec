@@ -62,10 +62,11 @@ How it is applied in every phase below:
 | 33 | codegraph 0.2.7, used fully | `2026-12-01-codegraph-026-design.md` | The owner's question, "are we using codegraph properly and fully?", put to codegraph's session and checked by probe: the pin moves to 0.2.7 (an overloaded function read by name showed its stub; aliases, star imports, library code, a class named as its base); a withheld file is listed unread, so imports reach it and adk-spec's own repository keeps a graph; the plan's reach counts a re-export's users; the review's member leads ask codegraph (`lookup`, `open_bases`); `path::name` finds the one definition of that name. Decided with codegraph's and adk-review's sessions. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review, agreed with adk-review (amb #772) |
 | 34 | codegraph 0.2.8 | `2026-12-01-codegraph-026-design.md` | The pin moves to `d356835`: a base that is a call (`namedtuple(...)`) is an open base, so a member its fields give is no lead (adk-review counted 17 such classes in the standard library), and an outside base reads by its import's full name. Nothing else adk-spec uses changes. | Built test first; merged after its gate |
 | 35 | One setup for the three repositories | `2026-12-01-one-setup-design.md` | The owner's: adk-review, adk-spec and codegraph share one Python, uv's settings and three-day cooldown, and one version of each shared library and tool, the newest past the cooldown, agreed with both sessions: codegraph 0.2.9, the lock upgraded (14 packages within the cooldown), a package's definitions ranked by its name; CI's uv kept at 0.13.9, the newest the pinned setup-uv holds a checksum for. google-adk 2.15.1 and pyrefly 1.5.1 held, with reasons. | Built test first; merged after its gate and code review |
+| 36 | What the parent tools met | `2026-12-01-parent-tools-design.md` | The owner's: OpenSpec and Spec Kit read as implemented, their fix commits since August mined by four reviewers and each failure checked here: a code fence read as CommonMark reads one (a statement opening with inline code took the next requirement into its own, with no finding); a target another change retired named, with the way out; `validate` reads `config.toml` and names what no command reads, and no ID is handed out twice; `init` refuses the home folder and a missing root, and no command finds a workspace there; the skill's copy for Antigravity refreshed and no code; a marker in a delta or task sent back; control characters and direction overrides escaped on the way out; test output in a Windows code page read; a held file waited for 5 s on Windows; attributes asked 100 paths at a time; `PLW1514`. Left, with reasons, in the design. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
 
 ## The plan being followed now
 
-Phases 19 to 35 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
+Phases 19 to 36 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
 live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code and Claude Code), each on a go-ahead in so many
 words; and, each measured first, ranking by a re-export's users and a definition's signature where the whole is past a
 read's cap (phase 33's design), and a job of each Windows test run's own (phase 32's). Phase 18's second step, which
@@ -532,8 +533,7 @@ and a step moves to code only where its output is a function of its input with n
   the next `verify` replaces and an archive never folds; a person's own entries in another form,
   `## [1.2.0] - 2026-01-01`, are read as introduction, so adk-spec's go below them. From the reviews after: a strict
   change's first approval whose view cannot be written names its overlaps nowhere until `archive` stops the second;
-  a changelog whose valid longer fence (four backticks, or `~~~`) holds a line of three is read as one never closed,
-  and left, or its fence not seen; a change with no spec left keeps the view of those it held; the archive's `kept`
+  a change with no spec left keeps the view of those it held; the archive's `kept`
   line for an evidence file still says "nothing was added" where a removal's lines were left too.
 
 - Whether `approve` should refuse where the approver's view is out of date: a spec edited by hand after the last
@@ -561,6 +561,12 @@ and a step moves to code only where its output is a function of its input with n
 - Whether the merge gate holds a draft change in a pull request. Today `validate` warns of an approved change edited
   since and of verified work that moved, but a change a revision or `rebase` sent back to a draft reads as any draft:
   holding drafts would also hold a pull request that carries a spec for review. Found by phase 16's code review.
+
+- Phase 36's: whether a strict change's drafting gate sends back the warnings its approval blocks (`propose` can
+  write a strict change its own approval refuses; it adds model retries, so a live measurement first), and with it a
+  strict change that drops a scenario on purpose, which no approval can pass as a warning blocks there with no
+  override; whether git's settled environment keeps a global clean filter (Git LFS), so that an unchanged file does
+  not read as changed after a checkout: shared with adk-review, so decided with its session.
 
 - A smoke run on the Gemini arm. It needs a `GOOGLE_API_KEY`.
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.

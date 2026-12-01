@@ -149,15 +149,19 @@ class Workspace:
     def find(cls, start: Path) -> Workspace:
         """The workspace `start` is in: the nearest folder at or above it that holds `.spec`. `PathError` where that
         tree is a link or holds one, before any command reads it: `refuse_links`, which passes over Emacs' lock."""
-        person = _home()
+        person, passed = _home(), ""
         for folder in (start, *start.parents):
             home = folder / ROOT_NAME
-            if folder.resolve() == person:
-                continue  # holds no workspace: one made before phase 36 is passed over
-            if home.is_dir() or home.is_symlink() or home.is_junction():
-                refuse_links(home)
-                return cls(folder)
-        raise WorkspaceError(f"no {ROOT_NAME} folder at or above {start}. Run `adk-spec init` in the repository's root")
+            if not (home.is_dir() or home.is_symlink() or home.is_junction()):
+                continue
+            if folder.resolve() == person:  # holds no workspace: one made before phase 36 is passed over, and named
+                passed = f": {home} is passed over, as your home folder holds none"
+                continue
+            refuse_links(home)
+            return cls(folder)
+        raise WorkspaceError(
+            f"no {ROOT_NAME} folder at or above {start}{passed}. Run `adk-spec init` in the repository's root"
+        )
 
     @classmethod
     def init(cls, repo: Path) -> Workspace:
@@ -195,9 +199,7 @@ class Workspace:
         """Every living spec that reads, by capability, and the faults of the rest, their paths from the root."""
         specs: dict[str, Spec] = {}
         problems: list[Finding] = []
-        held, strays = _listed(self.home / SPECS, SPEC_FILE)
-        problems += [_unread_spec(self.shown(self.home / SPECS / name)) for name in strays]
-        for capability in held:
+        for capability in self.capabilities():
             path = self.home / SPECS / capability / SPEC_FILE
             if why := slug_problem(capability):
                 problems.append(_misnamed(why, self.shown(path)))
@@ -284,8 +286,9 @@ class Workspace:
         text, as `taken` reads it, but an ID counts only as a requirement's heading under the MODIFIED or REMOVED
         section: one a statement mentions is not changed by it."""
         held: dict[str, set[str]] = {}
+        changes = set(self.changes())  # a folder that holds none is never archived, and stops no change's archive
         for other, text in self._open_deltas():
-            if other != change_id:
+            if other != change_id and other in changes:
                 for req_id in changed_ids(text):
                     held.setdefault(req_id, set()).add(other)
         return {req_id: sorted(others) for req_id, others in held.items()}
@@ -308,11 +311,17 @@ class Workspace:
                     (folder / SPECS / capability / SPEC_FILE).read_bytes().decode("utf-8", errors="replace"),
                 )
 
-    def unread(self) -> list[Finding]:
-        """What stands under `changes/` and no command reads: a name that is no folder holding `change.json`, but one
-        with a leading dot, `.gitkeep` say (phase 36, from OpenSpec 09a999b). One under a `specs/` folder is said where
-        that folder is read."""
-        return [
+    def unread(self, change_id: str | None = None) -> list[Finding]:
+        """What stands where a command looks and none reads: a name under the living `specs/` that is no folder
+        holding `spec.md`, and one under `changes/` that is no folder holding `change.json`; or, given a change, one
+        under its `specs/` (phase 36, from OpenSpec 09a999b and e01ed07). A name with a leading dot, `.gitkeep` say, is
+        passed over. `validate` alone says them: a stray is no fault of a file that is read, and every command that
+        reads a folder stops on such a fault (the code review of phase 36: a `README.md` stopped `rebase`)."""
+        specs = self._folder(change_id) / SPECS if change_id else self.home / SPECS
+        found = [_unread_spec(self.shown(specs / name)) for name in _listed(specs, SPEC_FILE)[1]]
+        if change_id:
+            return found
+        return found + [
             finding(
                 "change.unread",
                 f"No command reads it: a change is a folder of {CHANGES}/ holding {STATE_FILE}. Restore its "
@@ -450,9 +459,7 @@ class Workspace:
             _read(folder / TASKS_FILE, parse_tasks, TASKS_FILE, problems) if (folder / TASKS_FILE).is_file() else None
         )
         deltas = {}
-        held, strays = _listed(folder / SPECS, SPEC_FILE)
-        problems += [_unread_spec(f"{SPECS}/{name}") for name in strays]
-        for capability in held:
+        for capability in self._holding(folder / SPECS, SPEC_FILE):
             shown = f"{SPECS}/{capability}/{SPEC_FILE}"
             if why := slug_problem(capability):
                 problems.append(_misnamed(why, shown))

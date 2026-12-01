@@ -223,7 +223,8 @@ Then:
 `init --no-explore` makes the tree with no model call; `init --refresh` reads the code again later and rewrites the
 profile, and writes the skill into a repository that has none, as one set up before adk-spec wrote it. That reading
 calls a model: `init --refresh --no-explore` adds the skill alone, with no model call. adk-spec reads the skill as
-none of your code, as it reads `.spec/`.
+none of your code, as it reads `.spec/`. Run `init` in the repository's root: it refuses a folder that is not there,
+and your home folder, where the skill would reach every project and every repository below would find the workspace.
 
 ## Your first change, step by step
 
@@ -535,7 +536,8 @@ the terminal. Ask in the chat, as below; the assistant runs `status`, `propose -
 and `validate`, implements the tasks and ticks them, and leaves `approve`, `archive`, every `--override` and every
 `--with` to you. Google Antigravity reads skills from `.agents/skills/` alone: where you use it, copy the skill there,
 `mkdir -p .agents/skills && cp -R .claude/skills/adk-spec .agents/skills/`. Only there: Copilot reads both folders and
-lists a skill found in each twice.
+lists a skill found in each twice. `init --refresh` keeps that copy up to date as it does the first, and adk-spec reads
+it as none of your code.
 The assistant's terminal must find `adk-spec`: a shell alias is not seen by every assistant's terminal, so install it
 as a tool (`uv tool install --editable ~/tools/adk_spec`), or say in the chat how to run it.
 
@@ -595,7 +597,9 @@ one `specs/<capability>/spec.md` per capability, with whole requirement blocks u
 ### Keeping the specs sound in CI
 
 `adk-spec validate` checks the structure of the living specs and of every open change, calls no model, and exits 1
-on an error (`--strict`: on a warning too). In a CI job where adk-spec is installed:
+on an error (`--strict`: on a warning too). It reads `.spec/config.toml` as every other command does, and names what
+stands where a command looks and none reads: a change folder with no `change.json`, a spec that is not
+`<capability>/spec.md`. In a CI job where adk-spec is installed:
 
 ```shell
 adk-spec validate --strict

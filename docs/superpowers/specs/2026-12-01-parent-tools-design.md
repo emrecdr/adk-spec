@@ -74,3 +74,49 @@ reads a byte-order mark and CRLF, decodes git as UTF-8, prints UTF-8, writes ato
 - Lower value: `status` naming an out-of-date skill; `Spec.md` read on macOS and not on Linux; a restart hint after
   `.mcp.json` changes; a Windows long-path hint; Spec Kit's checks that are noise in code (vague words, measured at 59%
   precision before), or prompt changes (failure-path scenarios), or need the question round measured live first.
+
+## After the review
+
+One cleanup review, four angles, applied in one pass:
+
+- **One listing gives a folder's held names and the rest**, and `validate` reads no change's state twice. (It had a
+  stray said wherever its folder is read; the code review took that back, below.)
+- **The home folder is no workspace for any command**: `Workspace.find` passes over it, so `init --refresh` from a
+  folder below no longer wrote the skill there; a missing root stays the command line's refusal.
+- **Direction overrides are escaped too** (`U+202E` and its kin), which turn round the text after them; Python's
+  wider "not printable" was not taken, as it holds the joiners Persian and Hindi text needs.
+- **Smaller**: one table of the skill's places, which `init` and the listing both read; a config error's reason held
+  apart from its path; one way to say why a file would not read; one render a gate try; git asked `diff` alone, as
+  `binary` unsets it; output decoded whole where it is UTF-8; the fence tests folded into two.
+- **Left**: the marker held in `validate` too, for a delta written by hand (the H10 decision keeps it at the gate);
+  the 5 s wait on Windows for a write that is only best-effort, until a Windows run shows it; one helper for a cut
+  line in bytes and in text, which the type checker refused.
+- One test's fence was closed by a line with text after it, which CommonMark reads as no closing line: the test was
+  wrong, as goal 1 says.
+
+## After the code review
+
+One code review, and a second cleanup review the owner asked for, applied in one pass, each finding by a test that
+failed first:
+
+- **A stray is said by `validate` alone, as goal 4 says**: every command that reads the living specs stops on any of
+  their faults, so one `specs/README.md` stopped `approve`, `archive`, `plan` and `rebase` as a spec that does not
+  read, and a note beside a change's deltas stopped `rebase` and a revision as a delta that does not read. A stray is
+  no fault of a file that is read: a reading gives again only the faults of the files it reads.
+- **A marker quoted as code asks nothing**: one in a code span or a fence names the syntax, and a requirement or task
+  that named it was sent back on every try. It is looked for once the text reads back, where every fence closes.
+- **A folder that holds no change is no overlap**: its IDs stay taken, but the approver's view named it as another
+  open change whose archive would stop this one.
+- **The home folder's `.spec`, passed over, is named** in the refusal, for a repository whose root is the home folder
+  (dotfiles, or a container whose home is the project), which read as no `.spec` at all.
+- **A config that does not read is a `ConfigError` too** (the second cleanup review): `init`'s guard for a config fault
+  let a UTF-16 one past, and a refresh ended as a refusal after the skill was written. One that will not open is now a
+  refusal, exit code 2, as every other config fault is.
+- **Smaller**: `writelines` passes the same filter as `write`; the fence reader tests its opener once; the move's
+  docstring says it waits about 5 s; two tests bind a result once.
+- **Left**: a living spec that read before can stop reading after the upgrade (a `~~~` line, a closing line with text
+  after it): that is goal 1, and the refusal names the line and how to close it, which `validate` says too. A Windows
+  move that can never succeed, onto a read-only file, still waits its 5 s: an antivirus' hold fails the same way at
+  first, and telling them apart costs more than the delay. Test output in the OEM code page (`dotnet test`): which one
+  a program writes is unknown, and the locale's is goal 9's case. One loop for the capability folders `specs()` and a
+  change's reading both walk: it predates the phase.
