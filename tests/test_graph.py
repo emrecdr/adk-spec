@@ -3,13 +3,13 @@ ever a hint or a lead a stage confirms by reading (the owner, 27 November 2026: 
 
 from __future__ import annotations
 
-import pytest
 from codegraph import build, store
+from codegraph.store import path_of
 from conftest import ROOT, _git, repository
 
 from adk_spec.domain.model import Statement
 from adk_spec.domain.text import lines_of
-from adk_spec.workspace.graph import ranked, ranked_text, reach_text, undefined
+from adk_spec.workspace.graph import built, ranked, ranked_text, reach_text, undefined
 from adk_spec.workspace.source import Source
 
 KEY = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA7x1yQ9\n"
@@ -24,12 +24,18 @@ FILES = {
 
 
 def test_the_graph_holds_only_what_a_reading_may_show(tmp_path) -> None:
-    repository(tmp_path, {**FILES, "app/keys.py": f'KEY = """\n{KEY}"""\n\ndef secret(): pass\n', "docs/a.md": "# A\n"})
+    """A key's file is listed unread, with why, and never read (codegraph 0.2.6's `unread`): left out, as before, its
+    importers vanished, an import of it read as another package's, and the graph's "at least" did not count it."""
+    keys = f'KEY = """\n{KEY}"""\n\ndef secret(): pass\n'
+    files = {**FILES, "app/keys.py": keys, "app/use.py": "from app.keys import secret\n", "docs/a.md": "# A\n"}
+    repository(tmp_path, files)
     graph = Source.of(tmp_path, exclude=()).graph()
-    assert graph is not None
     names = {symbol.id for symbol in graph.symbols}
     assert "app/engine.py::Engine.start" in names and not any(one.startswith("app/keys.py") for one in names)
-    assert {file.path for file in graph.files} == set(FILES), "a key's file and a document are no part of it"
+    assert {file.path for file in graph.files} == set(files) - {"docs/a.md"}, "a document is no part of it"
+    (unread,) = graph.unparsed()
+    assert unread.path == "app/keys.py" and "private key" in unread.why
+    assert graph.importers("app/keys.py") == ("app/use.py",)
 
 
 def test_files_are_ranked_for_a_request_by_the_names_they_define_with_tests_left_out() -> None:
@@ -48,6 +54,19 @@ def test_with_no_request_the_most_imported_files_come_first() -> None:
     found = ranked(build(FILES, commit="c"), "")
     assert found == [("app/engine.py", "imported by 2 files")]
     assert ranked_text(found) == "- app/engine.py: imported by 2 files"
+
+
+def test_the_reach_names_who_takes_a_definition_through_a_re_export_and_its_tests() -> None:
+    """codegraph's `users` (amb #740, #749, #755): `from pkg import Engine`, Engine defined in pkg/core.py, uses
+    pkg/core.py, and the plan's reach named neither the caller nor its test."""
+    files = {
+        "pkg/__init__.py": "from .core import Engine\n",
+        "pkg/core.py": "class Engine:\n    pass\n",
+        "app/cli.py": "from pkg import Engine\n",
+        "tests/test_cli.py": "from pkg import Engine\n",
+    }
+    said = reach_text(build(files, commit="c"), ["pkg/core.py"])
+    assert said == "- pkg/core.py: imported by app/cli.py, pkg/__init__.py; tested by tests/test_cli.py"
 
 
 def test_the_reach_names_who_imports_and_the_tests_that_import_the_files_a_reading_found() -> None:
@@ -107,11 +126,44 @@ def test_a_base_made_otherwise_is_open_and_one_python_has_is_asked() -> None:
     assert found == [(1, "Job.run"), (1, "Boom.code"), (1, "Reader.close"), (1, "Reader.stop")]
 
 
-def test_a_class_whose_lines_cannot_be_read_names_no_lead() -> None:
-    """What the reading cannot show cannot be checked: a lead rests on the class's own text."""
-    files = {"app/plain.py": "class Plain:\n    pass\n"}
-    statements = [Statement(kind="exists", path="app/plain.py", line=1, quote="x", note="`Plain.root`")]
-    assert undefined(build(files, commit="c"), statements, lambda _path: "holds a private key") == []
+def test_what_every_class_has_or_a_decorator_makes_names_no_lead() -> None:
+    """codegraph's `lookup` never answers `object`'s members, nor what a class decorator makes (`@dataclass`'s
+    `__init__`, `__match_args__`): asked of Python, not the graph. Phase 33's code review: any other dunder a class
+    lacks, `__enter__`, is a lead, as `with` would fail."""
+    files = {"app/plain.py": "from dataclasses import dataclass\n\n@dataclass\nclass Plain:\n    x: int\n"}
+    note = "`Plain.__init__`, `Plain.__eq__`, `Plain.__match_args__`, `Plain.x`, `Plain.__enter__` and `Plain.y`"
+    statements = [Statement(kind="exists", path="app/plain.py", line=1, quote="x", note=note)]
+    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Plain.__enter__"), (1, "Plain.y")]
+
+
+def test_what_codegraph_cannot_see_a_class_set_or_take_is_no_lead() -> None:
+    """Phase 33's code review: a base that is a call (`namedtuple(...)`) is recorded by no graph, nor an attribute set
+    in a closure or through `__new__`'s own `self`; the class's own `self.`/`cls.` stays the check after codegraph's.
+    A class with `__getattr__` may have any member."""
+    files = {
+        "app/point.py": (
+            "from collections import namedtuple\n\nclass Point(namedtuple('Point', 'x y')):\n"
+            "    def norm(self):\n        return self.x + self.y\n"
+        ),
+        "app/conn.py": "class Conn:\n    def open(self):\n        def later():\n            self.sock = 1\n",
+        "app/proxy.py": "class Proxy:\n    def __getattr__(self, name):\n        return name\n",
+    }
+    note = "`Point.x`, `Conn.sock`, `Proxy.fetch` and `Conn.port`"
+    statements = [Statement(kind="exists", path="app/conn.py", line=1, quote="x", note=note)]
+    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Conn.port")]
+
+
+def test_a_file_the_reading_withholds_is_never_ranked_to_be_read() -> None:
+    """Phase 33's reviews: listed unread, a key's file took import edges and ranked second, and the scout was sent to
+    read what the reading refuses."""
+    graph = built(
+        ["app/engine.py", "app/keys.py"],
+        lambda path: (
+            "holds a private key" if path == "app/keys.py" else ["from app.keys import KEY", "def start(): pass"]
+        ),
+        commit="c",
+    )
+    assert [path for path, _why in ranked(graph, "start the engine")] == ["app/engine.py"]
 
 
 def test_codegraph_is_pinned_by_commit_where_every_installer_reads_it() -> None:
@@ -133,10 +185,6 @@ def test_codegraph_is_pinned_by_commit_where_every_installer_reads_it() -> None:
     assert '- dependency-name: "codegraph"' in bot
 
 
-def _lines_of(files: dict[str, str]):
-    return lambda path: lines_of(files[path])
-
-
 def test_a_definition_is_read_by_its_file_and_name_and_an_unknown_one_whole(tmp_path) -> None:
     """The graph finds the lines; where it knows no such definition, the file is read whole: it never refuses a read
     (the code review of phase 29)."""
@@ -144,6 +192,8 @@ def test_a_definition_is_read_by_its_file_and_name_and_an_unknown_one_whole(tmp_
     got = Source.of(tmp_path, exclude=()).gathered(["app/engine.py::Engine.start"], [], [])
     assert got.read == ("app/engine.py (lines 2 to 3 of 3)",)
     assert "    def start(self):\n        return 1" in got.shown and "class Engine" not in got.shown
+    got = Source.of(tmp_path, exclude=()).gathered(["app/engine.py::start"], [], [])
+    assert got.read == ("app/engine.py (lines 2 to 3 of 3)",), "one definition of that name in that file: read it"
     got = Source.of(tmp_path, exclude=()).gathered(["app/engine.py::Engine.fly", "gone.py::f"], [], [])
     assert got.read == ("app/engine.py (whole)",) and any(
         "gone.py::f: git lists no such file" in one for one in got.left_out
@@ -174,9 +224,7 @@ def test_a_repository_past_the_cap_gets_no_graph_and_one_graph_serves_a_command(
 
     repository(tmp_path, FILES)
     made = []
-    monkeypatch.setattr(
-        graph, "build", lambda sources, commit: made.append(len(sources)) or build(sources, commit=commit)
-    )
+    monkeypatch.setattr(graph, "build", lambda sources, **held: made.append(len(sources)) or build(sources, **held))
     first, second = Source.of(tmp_path, exclude=()), Source.of(tmp_path, exclude=())
     assert first.graph() is second.graph() and made == [len([one for one in FILES if one.endswith(".py")])]
     repository(tmp_path / "big", FILES)
@@ -211,15 +259,31 @@ def test_a_graph_exactly_a_commits_is_kept_where_every_tool_looks(tmp_path) -> N
     assert store.load(tmp_path) == graph, "a graph of unsaved work is not kept, and the commit's stands"
 
 
-@pytest.mark.parametrize(
-    ("extra", "exclude"),
-    [({"app/keys.py": f'KEY = """\n{KEY}"""\n'}, ()), ({}, ("app/store.py",))],
-    ids=["a key's file withheld", "a file the person excluded"],
-)
-def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path, extra, exclude) -> None:
-    repository(tmp_path, {**FILES, **extra})
-    assert Source.of(tmp_path, exclude=exclude).graph().files
+def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path) -> None:
+    """A file the person excluded is never listed, so the graph is narrower than the commit's."""
+    repository(tmp_path, FILES)
+    assert Source.of(tmp_path, exclude=("app/store.py",)).graph().files
     assert not (tmp_path / ".codegraph").exists()
+
+
+def test_a_graph_with_a_file_unread_for_another_reason_is_not_kept(tmp_path, monkeypatch) -> None:
+    """Phase 33's reviews: a file past the reading's cap, a link, one not UTF-8 or a read that failed is adk-spec's
+    policy or this machine's state; another tool would read it, so the graph is not the commit's."""
+    from adk_spec.workspace import source
+
+    repository(tmp_path, FILES)
+    monkeypatch.setattr(source, "FILE_MAX_BYTES", 40)
+    assert Source.of(tmp_path, exclude=()).graph().unparsed()
+    assert not (tmp_path / ".codegraph").exists()
+
+
+def test_a_commits_graph_with_a_keys_file_unread_is_kept(tmp_path) -> None:
+    """codegraph 0.2.6's `unread`: every file of the commit is in the graph, a key's listed unread with why and never
+    read, as a file that does not parse is; adk-spec's own repository, which holds such files, kept none before."""
+    commit = repository(tmp_path, {**FILES, "app/keys.py": f'KEY = """\n{KEY}"""\n'})
+    graph = Source.of(tmp_path, exclude=()).graph()
+    assert graph.commit == commit and store.load(tmp_path) == graph
+    assert KEY.split("\n")[1] not in path_of(tmp_path).read_text(encoding="utf-8")
 
 
 def test_a_graph_that_cannot_be_kept_changes_nothing_and_says_nothing(tmp_path) -> None:
@@ -235,3 +299,7 @@ def test_no_graph_is_kept_past_what_a_graph_is_built_for(tmp_path, monkeypatch) 
     monkeypatch.setattr("adk_spec.workspace.source.GRAPH_MAX_BYTES", 10)
     assert not Source.of(tmp_path, exclude=()).graph().files
     assert not (tmp_path / ".codegraph").exists()
+
+
+def _lines_of(files: dict[str, str]):
+    return lambda path: lines_of(files[path])
