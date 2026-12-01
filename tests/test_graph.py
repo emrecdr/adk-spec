@@ -230,6 +230,18 @@ def test_a_repository_past_the_cap_gets_no_graph_and_one_graph_serves_a_command(
     assert Source.of(tmp_path / "big", exclude=()).graph().symbols == ()
 
 
+def test_a_packages_definitions_rank_by_the_packages_name_never_init() -> None:
+    """codegraph 0.2.9 reads a package's definitions by the module's own name, `widgets` for widgets/__init__.py:
+    `init`, from the file's stem, matched every `__init__.py` definition to a request saying "init"."""
+    files = {
+        "widgets/__init__.py": "class Gadget:\n    pass\n",
+        "app/db.py": "def connect():\n    pass\n",
+    }
+    graph = build(files, commit="c")
+    assert "widgets/__init__.py" not in dict(ranked(graph, "init the database connection"))
+    assert "widgets/__init__.py" in dict(ranked(graph, "a widgets gadget"))
+
+
 def test_the_requests_own_words_rank_never_the_template_around_them() -> None:
     """Found by the code review of phase 29: "change" and "request" from adk-spec's own headings ranked `Change`
     first for every request."""

@@ -18,7 +18,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from codegraph import Graph, Symbol, build
-from codegraph.model import stem_of
+from codegraph.model import module_parts, stem_of
 from codegraph.words import words_of
 
 from ..domain.model import Statement
@@ -232,7 +232,7 @@ def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[f
     common ones; so is a dunder, `__init__`, which is Python's name, not the code's, and matched "init" in every
     request saying it."""
     held = [
-        (symbol, set(words_of(symbol.qualname)) | set(words_of(stem_of(symbol.path))))
+        (symbol, set(words_of(symbol.qualname)) | set(words_of(_module(symbol.path))))
         for symbol in graph.symbols
         if symbol.path not in tests and not _dunder(symbol.qualname.rsplit(".", 1)[-1])
     ]
@@ -294,6 +294,12 @@ def _pagerank(
                 step[target] += damping * rank[node] * weight / out[node]
         rank = step
     return rank
+
+
+def _module(path: str) -> str:
+    """The name a file's definitions are read by, as codegraph 0.2.9 reads them: the module's own, `widgets` for
+    widgets/__init__.py, where its stem, `__init__`, matched "init" in every request saying it."""
+    return (module_parts(path) or ("",))[-1]
 
 
 def _dunder(name: str) -> bool:
