@@ -61,5 +61,9 @@ One cleanup review and one code review, applied in one pass, each tested:
 
 ## Decided with the other sessions
 
-codegraph's session built and pushed the additions at the owner's word (amb #763). adk-review was asked how adk-spec
-uses them and whether a kept graph may list a commit's file as unread (amb #759); the merge waits on its answer.
+codegraph's session built and pushed the additions at the owner's word (amb #763, 0.2.7 at #767). adk-review agreed
+to all four (amb #772): a kept graph that lists a key's file unread keeps its label, read as "at least", unknown,
+never absent. Its caution, a base that is no dotted name (`namedtuple(...)`, `make_base()`) recording no base, is
+covered on adk-spec's side by the class's own lines and fixed in codegraph 0.2.8, which adk-spec takes once it is
+pushed. Not modelled, it noted: members defined under an `if` or a `try` in a class's body, and name mangling
+(`__x`); either can bend a lead, which the review weighs.
