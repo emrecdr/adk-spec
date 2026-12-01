@@ -378,6 +378,10 @@ def test_init_refuses_the_home_folder_and_a_root_that_is_not_there(tmp_path, mon
     assert not (home / ".spec").exists() and not home.joinpath(*SKILL_PARTS).exists()
     assert run(tmp_path / "typo", "init", "--no-explore") == 2
     assert "no folder" in capsys.readouterr().err and not (tmp_path / "typo").exists()
+    (home / ".spec").mkdir()  # one made before phase 36: no command below finds it, and none writes there
+    (home / "proj").mkdir()
+    assert run(home / "proj", "init", "--refresh", "--no-explore") == 2
+    assert not home.joinpath(*SKILL_PARTS).exists() and not (home / ".mcp.json").exists()
 
 
 def test_the_copy_for_antigravity_is_refreshed_never_made_and_no_part_of_the_code(

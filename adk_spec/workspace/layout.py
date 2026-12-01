@@ -15,6 +15,7 @@ others show. The state file is the code's own, so one that does not read as it w
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -148,8 +149,11 @@ class Workspace:
     def find(cls, start: Path) -> Workspace:
         """The workspace `start` is in: the nearest folder at or above it that holds `.spec`. `PathError` where that
         tree is a link or holds one, before any command reads it: `refuse_links`, which passes over Emacs' lock."""
+        person = _home()
         for folder in (start, *start.parents):
             home = folder / ROOT_NAME
+            if folder.resolve() == person:
+                continue  # holds no workspace: one made before phase 36 is passed over
             if home.is_dir() or home.is_symlink() or home.is_junction():
                 refuse_links(home)
                 return cls(folder)
@@ -157,7 +161,9 @@ class Workspace:
 
     @classmethod
     def init(cls, repo: Path) -> Workspace:
-        """The tree made under `repo`, which must hold none yet."""
+        """The tree made under `repo`, which must hold none yet, and not be the home folder."""
+        if repo.resolve() == _home():
+            raise WorkspaceError(f"{repo} is your home folder. Run `adk-spec init` in a repository's root")
         workspace = cls(repo)
         if workspace.home.exists(follow_symlinks=False):  # a dangling link too: written through, it leads elsewhere
             raise WorkspaceError(f"{workspace.home} is already there. Nothing was changed")
@@ -177,9 +183,7 @@ class Workspace:
 
     def _holding(self, folder: Path, file: str) -> list[str]:
         """The sorted names of the folders in `folder` that hold `file`."""
-        if not folder.is_dir():
-            return []
-        return sorted(entry.name for entry in folder.iterdir() if (entry / file).is_file())
+        return _listed(folder, file)[0]
 
     def capabilities(self) -> list[str]:
         return self._holding(self.home / SPECS, SPEC_FILE)
@@ -191,7 +195,9 @@ class Workspace:
         """Every living spec that reads, by capability, and the faults of the rest, their paths from the root."""
         specs: dict[str, Spec] = {}
         problems: list[Finding] = []
-        for capability in self.capabilities():
+        held, strays = _listed(self.home / SPECS, SPEC_FILE)
+        problems += [_unread_spec(self.shown(self.home / SPECS / name)) for name in strays]
+        for capability in held:
             path = self.home / SPECS / capability / SPEC_FILE
             if why := slug_problem(capability):
                 problems.append(_misnamed(why, self.shown(path)))
@@ -288,53 +294,33 @@ class Workspace:
         """Each delta of each change not archived, as text, with its change: one that is off its grammar, mid-edit,
         still holds its IDs. A change whose state does not read is taken to be open, so its IDs are never handed out
         twice; a delta that will not open stops the command (found by the code review: its IDs went free)."""
-        for change_id in self._open():
+        for change_id in self.names_held():
             folder = self.home / CHANGES / change_id
+            try:  # a folder that holds no state is taken to be open too (phase 36, from OpenSpec 09a999b)
+                archived = self._state(folder, change_id).status == "archived"  # history grows, and is not read
+            except WorkspaceError:
+                archived = False
+            if archived:
+                continue
             for capability in self._holding(folder / SPECS, SPEC_FILE):
                 yield (
                     change_id,
                     (folder / SPECS / capability / SPEC_FILE).read_bytes().decode("utf-8", errors="replace"),
                 )
 
-    def _open(self) -> Iterator[str]:
-        """Each folder under `changes/` whose change is not archived: one whose state does not read is taken to be open,
-        and so is one that holds no state (phase 36, from OpenSpec 09a999b: the IDs its deltas spell went free)."""
-        for name in self.names_held():
-            folder = self.home / CHANGES / name
-            if not folder.is_dir():
-                continue
-            try:
-                archived = self._state(folder, name).status == "archived"  # history grows, and is not read
-            except WorkspaceError:
-                archived = False
-            if not archived:
-                yield name
-
     def unread(self) -> list[Finding]:
-        """What stands where a command looks and none reads: under `changes/`, a name that is no folder holding
-        `change.json`; under `specs/`, the living one or an open change's, one that is no folder holding `spec.md`
-        (phase 36, from OpenSpec 09a999b and e01ed07). A name with a leading dot, `.gitkeep` say, is passed over."""
-        changes = self.home / CHANGES
-        found = [
+        """What stands under `changes/` and no command reads: a name that is no folder holding `change.json`, but one
+        with a leading dot, `.gitkeep` say (phase 36, from OpenSpec 09a999b). One under a `specs/` folder is said where
+        that folder is read."""
+        return [
             finding(
                 "change.unread",
                 f"No command reads it: a change is a folder of {CHANGES}/ holding {STATE_FILE}. Restore its "
                 f"{STATE_FILE}, or move it out of {CHANGES}/.",
-                path=self.shown(changes / name),
+                path=self.shown(self.home / CHANGES / name),
             )
-            for name in _strays(changes, STATE_FILE)
+            for name in _listed(self.home / CHANGES, STATE_FILE)[1]
         ]
-        held = [changes / name / SPECS for name in self._open() if (changes / name / STATE_FILE).is_file()]
-        for folder in (self.home / SPECS, *held):
-            found += [
-                finding(
-                    "spec.unread",
-                    f"No command reads it: a spec is <capability>/{SPEC_FILE}. Move it there, or out of {SPECS}/.",
-                    path=self.shown(folder / name),
-                )
-                for name in _strays(folder, SPEC_FILE)
-            ]
-        return found
 
     def _placed(self, folder: Path, files: Mapping[str, str]) -> dict[Path, str]:
         """Each of `files` by the path it takes in `folder`. `WorkspaceError` for a path that leaves it."""
@@ -464,7 +450,9 @@ class Workspace:
             _read(folder / TASKS_FILE, parse_tasks, TASKS_FILE, problems) if (folder / TASKS_FILE).is_file() else None
         )
         deltas = {}
-        for capability in self._holding(folder / SPECS, SPEC_FILE):
+        held, strays = _listed(folder / SPECS, SPEC_FILE)
+        problems += [_unread_spec(f"{SPECS}/{name}") for name in strays]
+        for capability in held:
             shown = f"{SPECS}/{capability}/{SPEC_FILE}"
             if why := slug_problem(capability):
                 problems.append(_misnamed(why, shown))
@@ -500,12 +488,32 @@ def _text_or_bytes(path: Path) -> str:
         return f"(the file could not be opened: {exc.strerror or exc})"
 
 
-def _strays(folder: Path, file: str) -> list[str]:
-    """The sorted names in `folder` that are neither a folder holding `file` nor a name with a leading dot."""
+def _home() -> Path:
+    """The person's home folder, which holds no workspace: the skill written there is one their assistant loads in
+    every project, and every repository below would find it (phase 36, from OpenSpec ee9038a). `expanduser` never
+    raises where `Path.home` may."""
+    return Path(os.path.expanduser("~")).resolve()
+
+
+def _listed(folder: Path, file: str) -> tuple[list[str], list[str]]:
+    """The sorted names in `folder`: the folders that hold `file`, and the rest, which no command reads, but a name with
+    a leading dot, `.gitkeep` say."""
     if not folder.is_dir():
-        return []
-    return sorted(
-        entry.name for entry in folder.iterdir() if not entry.name.startswith(".") and not (entry / file).is_file()
+        return [], []
+    held, strays = [], []
+    for entry in sorted(folder.iterdir()):
+        if (entry / file).is_file():
+            held.append(entry.name)
+        elif not entry.name.startswith("."):
+            strays.append(entry.name)
+    return held, strays
+
+
+def _unread_spec(shown: str) -> Finding:
+    return finding(
+        "spec.unread",
+        f"No command reads it: a spec is <capability>/{SPEC_FILE}. Move it there, or out of {SPECS}/.",
+        path=shown,
     )
 
 

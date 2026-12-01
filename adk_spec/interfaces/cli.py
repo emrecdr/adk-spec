@@ -144,7 +144,7 @@ from ..workspace.paths import PathError
 from ..workspace.process import TOOL_CALL, on_path, tie_children, without_own
 from ..workspace.runs import Recording
 from ..workspace.runs import write as write_run
-from ..workspace.skill import COPY_PARTS, SKILL_PARTS, write_skill
+from ..workspace.skill import PLACES, write_skill
 from ..workspace.source import NAME, Source, SourceError, Work, repositories_named
 from ..workspace.tests import PROVIDER_KEYS, run_tests
 
@@ -429,10 +429,10 @@ def _skill(workspace: Workspace) -> None:
     adk-spec wrote: a refresh gives it to a workspace made before it. One that cannot be written is a line, never a
     failed `init`: found by the code review, a `.claude` that was a file or a link failed the command after the tree
     was made, and every refresh after it. The copy the README names for Antigravity is refreshed too, never made."""
-    for parts in (SKILL_PARTS, COPY_PARTS):
+    for parts, make in PLACES:
         shown = workspace.shown(workspace.root.joinpath(*parts))
         try:
-            done = write_skill(workspace.root, parts)
+            done = write_skill(workspace.root, parts, make=make)
         except (NotTextError, PathError, OSError) as exc:
             _skipped(shown, exc)
             continue
@@ -442,10 +442,15 @@ def _skill(workspace: Workspace) -> None:
 
 def _skipped(shown: str, exc: Exception) -> None:
     """A file `init` could not write, said on one line: never a failed `init` (the code review of phase 23)."""
-    if isinstance(exc, NotTextError):  # its own message names the path again, at length
-        print(f"skipped   {shown}: not UTF-8; save it as UTF-8")
-    else:
-        print(f"skipped   {shown}: {exc.strerror if isinstance(exc, OSError) and exc.strerror else exc}")
+    print(f"skipped   {shown}: {_why(exc)}")
+
+
+def _why(exc: Exception) -> str:
+    """Why a file would not read or be written, for a line that names it: a `NotTextError` names the path again, at
+    length, and an `OSError`'s own reason is the plainer."""
+    if isinstance(exc, NotTextError):
+        return "not UTF-8; save it as UTF-8"
+    return exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
 
 
 #: Why `init` did what it did to the repository's `.mcp.json`, said after the file, by what it did.
@@ -487,12 +492,9 @@ def _editor_finds(name: str) -> bool:
 def _unheld(root: Path) -> Path:
     """`root`, where no folder above it holds a workspace already: `init` there would make a second one, read only
     this folder, and every command run from here would find it instead of the real one. Not a folder that is not
-    there, nor the home folder, where the skill would be one the person's assistant loads in every project and every
-    repository below would find the workspace (phase 36, from OpenSpec 137404b and ee9038a)."""
+    there, which `init` would make: a mistyped root (phase 36, from OpenSpec 137404b)."""
     if not root.is_dir():
         raise UsageError(f"there is no folder {root}. Run `{PROG} init` in the repository's root")
-    if root.resolve() == Path(os.path.expanduser("~")).resolve():
-        raise UsageError(f"{root} is your home folder. Run `{PROG} init` in a repository's root")
     try:
         above = Workspace.find(root)
     except WorkspaceError:
@@ -746,9 +748,9 @@ def _config_found(workspace: Workspace) -> list[Finding]:
     try:
         workspace.config()
     except ConfigError as exc:
-        said = str(exc).removeprefix(f"{path} ")
+        said = exc.reason
     except (NotTextError, OSError) as exc:
-        said = f"does not read: {exc.strerror if isinstance(exc, OSError) and exc.strerror else exc}"
+        said = f"does not read: {_why(exc)}"
     else:
         return []
     return [finding("config.invalid", f"The file {said}. Every other command refuses it.", path=workspace.shown(path))]
@@ -2760,9 +2762,11 @@ def interrupt_on_signals() -> None:
         signal.signal(number, signal.default_int_handler)
 
 
-#: Each control character but a tab and a line end, as it is printed: its escape, `\x1b`, so no file's text can move
-#: the cursor, retitle the window or recolour what follows on the terminal showing it (phase 36, from Spec Kit).
-_ESCAPED = {code: f"\\x{code:02x}" for code in (*range(0x20), 0x7F, *range(0x80, 0xA0)) if code not in (0x09, 0x0A)}
+#: Each control character but a tab and a line end, and each mark that turns the order of the text after it round
+#: (`U+202E` and its kin), as it is printed: its escape, `\x1b` or `\u202e`, so no file's text can move the cursor,
+#: retitle the window, recolour or reorder what follows on the terminal showing it (phase 36, from Spec Kit).
+_CONTROLS = (*range(0x20), 0x7F, *range(0x80, 0xA0), *range(0x202A, 0x202F), *range(0x2066, 0x206A))
+_ESCAPED = {code: f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}" for code in _CONTROLS if code not in (9, 10)}
 
 
 class _Shown:

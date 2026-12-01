@@ -37,13 +37,6 @@ def test_a_hand_edited_spec_renders_to_the_canonical_form() -> None:
     assert render_spec(parse_spec(messy)) == SPEC
 
 
-def test_a_heading_inside_a_code_fence_stays_in_the_statement() -> None:
-    inside = f"email and password.\n\n{FENCE}\n### not a heading\n## Retired\n{FENCE}"
-    spec = parse_spec(SPEC.replace("email and password.", inside))
-    assert len(spec.requirements) == 2 and "### not a heading\n## Retired" in spec.requirements[0].statement
-    assert parse_spec(render_spec(spec)) == spec
-
-
 def test_a_statement_keeps_its_paragraphs() -> None:
     two = SPEC.replace("email and password.", "email and password.\n\nA locked account cannot sign in.")
     assert parse_spec(two).requirements[0].statement.split("\n\n")[1] == "A locked account cannot sign in."
@@ -81,12 +74,15 @@ def test_a_fingerprint_is_of_the_canonical_block_alone() -> None:
     assert fingerprint(parse_spec(other_purpose).requirements[0]) == fingerprint(one)
 
 
-def test_a_code_fence_that_is_never_closed_is_refused_at_its_opening_line() -> None:
-    """Found by review: an unclosed fence swallowed every later requirement and the retired list, with no finding."""
-    unclosed = SPEC.replace("email and password.", f"email and password.\n\n{FENCE}\nexample")
+@pytest.mark.parametrize(
+    ("unclosed", "said"), [(f"{FENCE}\nexample", "3 backticks"), (f"````\nexample\n{FENCE}", "4 backticks")]
+)
+def test_a_code_fence_that_is_never_closed_is_refused_at_its_opening_line(unclosed: str, said: str) -> None:
+    """Found by review: an unclosed fence swallowed every later requirement and the retired list, with no finding.
+    A shorter line closes none (phase 36)."""
     with pytest.raises(GrammarError) as caught:
-        parse_spec(unclosed)
-    assert caught.value.line == 13 and "never closed" in caught.value.message
+        parse_spec(SPEC.replace("email and password.", f"email and password.\n\n{unclosed}"))
+    assert caught.value.line == 13 and "never closed" in caught.value.message and said in caught.value.message
 
 
 def test_a_statement_opening_with_inline_code_keeps_the_next_requirement_its_own() -> None:
@@ -103,25 +99,20 @@ def test_a_statement_opening_with_inline_code_keeps_the_next_requirement_its_own
 @pytest.mark.parametrize(
     "fenced",
     [
+        f"{FENCE}\n### not a heading\n## Retired\n{FENCE}",
         "~~~\n### not a heading\n## Retired\n~~~",
         f"````markdown\n{FENCE}yaml\n### not a heading\n{FENCE}\n## Retired\n````",
         f"{FENCE}markdown\n{FENCE}python\n### not a heading\n{FENCE}",
         f"~~~\n{FENCE}\n### not a heading\n~~~",
     ],
-    ids=["tildes", "a longer fence round a shorter", "an info string closes nothing", "the other character"],
+    ids=["backticks", "tildes", "a longer fence round a shorter", "an info string closes nothing", "the other kind"],
 )
-def test_a_fence_is_read_as_commonmark_reads_one(fenced: str) -> None:
-    """Phase 36: a tilde fence, a longer fence, and a line of the other character or with an info string after it,
-    each as CommonMark reads it."""
+def test_a_heading_inside_a_code_fence_stays_in_the_statement(fenced: str) -> None:
+    """Phase 36 added all but the first: a tilde fence, a longer fence, and a line of the other character or with an
+    info string after it, each as CommonMark reads it."""
     spec = parse_spec(SPEC.replace("email and password.", f"email and password.\n\n{fenced}"))
     assert len(spec.requirements) == 2 and "### not a heading" in spec.requirements[0].statement
     assert parse_spec(render_spec(spec)) == spec
-
-
-def test_a_fence_closed_by_a_shorter_line_is_never_closed() -> None:
-    with pytest.raises(GrammarError) as caught:
-        parse_spec(SPEC.replace("email and password.", f"email and password.\n\n````\nexample\n{FENCE}"))
-    assert caught.value.line == 13 and "never closed" in caught.value.message
 
 
 def test_text_before_the_first_section_is_refused_inside_a_fence_too() -> None:

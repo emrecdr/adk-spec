@@ -9,6 +9,7 @@ shows it.
 
 from __future__ import annotations
 
+import contextlib
 import locale
 import os
 import sys
@@ -119,6 +120,8 @@ def _from_a_line(text: str, *, cut: bool) -> str:
 def _decoded(output: bytes) -> str:
     """`output` read a line at a time: as UTF-8, or else in the locale's encoding, which a Windows test runner writes
     in, with replacement marks for what reads in neither (phase 36, from Spec Kit 17b4a98)."""
+    with contextlib.suppress(UnicodeDecodeError):  # the most of them: read whole
+        return output.decode("utf-8")
     lines = []
     for line in output.split(b"\n"):
         try:

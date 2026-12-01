@@ -237,10 +237,11 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
     bases = capture_bases({capability: delta}, known.living)
     if wrong := _errors(validate_delta(delta, known.living.get(capability), bases)):
         return wrong
-    if markers(render_delta(delta)):  # phase 36, from Spec Kit: it blocked nothing, and reached the living spec
+    text = render_delta(delta)
+    if markers(text):  # phase 36, from Spec Kit: it blocked nothing, and reached the living spec
         return [_marked("delta.marker", f"the delta of `{capability}`")]
     try:
-        read = parse_delta(render_delta(delta))
+        read = parse_delta(text)
     except GrammarError as exc:
         return [coded("delta.unwritable", f"the delta of `{capability}` cannot be written as its file: {exc.message}.")]
     before, after = (*delta.added, *delta.modified), (*read.added, *read.modified)
@@ -297,10 +298,11 @@ def _tasks_check(owed: frozenset[str], nameable: frozenset[str]) -> Callable[[Ma
             ]
         if wrong := _errors([*validate_tasks(groups), *coverage(groups, owed=owed, nameable=nameable)]):
             return wrong
-        if markers(render_tasks(groups)):
+        text = render_tasks(groups)
+        if markers(text):
             return [_marked("tasks.marker", "a task")]
         try:
-            same = parse_tasks(render_tasks(groups)) == groups
+            same = parse_tasks(text) == groups
         except GrammarError as exc:
             return [coded("tasks.unwritable", f"the tasks cannot be written as their file: {exc.message}.")]
         if same:

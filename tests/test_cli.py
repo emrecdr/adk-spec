@@ -346,13 +346,13 @@ def test_the_installed_command_prints_no_control_character_a_file_holds(tmp_path
 
     seeded(tmp_path)
     spec = tmp_path / ".spec/specs/auth/spec.md"
-    write_text(spec, read_text(spec).replace("## Requirements", "## Requirements\x1b]0;owned\x07\x1b[31m\r"))
+    write_text(spec, read_text(spec).replace("## Requirements", "## Requirements\x1b]0;owned\x07\x1b[31m\u202e\r"))
     monkeypatch.setattr("sys.stdout", sys.stdout)
     monkeypatch.setattr("sys.stderr", sys.stderr)
     monkeypatch.setattr("sys.argv", ["adk-spec", "--root", str(tmp_path), "validate"])
     assert cli.run() == 1
     said = "".join(capsys.readouterr())
-    assert "\\x1b]0;owned\\x07\\x1b[31m" in said
+    assert "\\x1b]0;owned\\x07\\x1b[31m\\u202e" in said, "an override turns the text after it round, too"
     assert not any(ord(char) < 0x20 and char not in "\t\n" for char in said)
 
 
@@ -553,10 +553,10 @@ def test_validate_names_what_no_command_reads_and_its_ids_stay_taken(tmp_path, c
     assert run(tmp_path, "validate") == 0
     unread = [line for line in capsys.readouterr().out.splitlines() if ".unread " in line]
     assert unread == [
-        "WARNING change.unread .spec/changes/half  No command reads it: a change is a folder of changes/ holding "
-        "change.json. Restore its change.json, or move it out of changes/.",
         "WARNING spec.unread .spec/specs/billing.md  No command reads it: a spec is <capability>/spec.md. Move it "
         "there, or out of specs/.",
+        "WARNING change.unread .spec/changes/half  No command reads it: a change is a folder of changes/ holding "
+        "change.json. Restore its change.json, or move it out of changes/.",
         "WARNING spec.unread .spec/changes/passkeys/specs/billing.md  No command reads it: a spec is "
         "<capability>/spec.md. Move it there, or out of specs/.",
     ]

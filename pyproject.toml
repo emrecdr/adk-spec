@@ -66,7 +66,8 @@ extend-exclude = ["docs/research_notes", "docs/reports"]
 select = ["E", "F", "W", "I", "B", "UP", "N", "ARG", "ASYNC", "RUF", "BLE001", "S607", "SIM", "RET", "C4", "PIE", "PT", "C90", "PERF", "FURB", "PLW1514"]
 ignore = ["SIM112", "PT018"]
 # PLW1514 alone of the preview rules: every text opened names its encoding, as Windows' default is the code page and
-# CI's Windows job sets PYTHONUTF8, which would hide a slip (phase 36, from Spec Kit's cp1252 fixes).
+# CI's Windows job sets PYTHONUTF8, which would hide a slip (phase 36, from Spec Kit's cp1252 fixes). Preview also
+# turns on the preview behaviour of the stable rules selected: a ruff upgrade is checked by the gate, as always.
 preview = true
 explicit-preview-rules = true
 

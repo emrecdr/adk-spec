@@ -34,15 +34,15 @@ def fenced_lines(lines: list[str]) -> list[bool]:
     fence, opened = "", 0
     for at, line in enumerate(lines):
         if fence:
+            held.append(True)
             closing = line.rstrip()
-            if len(closing) >= len(fence) and set(closing) == {fence[0]}:
+            if closing.startswith(fence) and not closing.strip(fence[0]):
                 fence = ""
-        elif found := _OPENS.fullmatch(line):
+        elif line[:3] in ("```", "~~~") and (found := _OPENS.fullmatch(line)):
+            held.append(True)
             fence, opened = found[1] or found[2], at
         else:
             held.append(False)
-            continue
-        held.append(True)
     if fence:
         kind = "backticks" if fence[0] == "`" else "tildes"
         raise GrammarError(opened + 1, f"this code fence is never closed: end it with a line of {len(fence)} {kind}")

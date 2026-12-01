@@ -24,7 +24,12 @@ default_tier = "standard"
 
 
 class ConfigError(ValueError):
-    """A config file that is not what the code reads."""
+    """A config file that is not what the code reads: said with its path, and `reason` held apart for a line that
+    names the file already (phase 36)."""
+
+    def __init__(self, path: Path, reason: str) -> None:
+        super().__init__(f"{path} {reason}")
+        self.reason = reason
 
 
 @dataclass(frozen=True)
@@ -58,26 +63,25 @@ def load_config(path: Path, text: str | None = None) -> Config:
     try:
         held = tomllib.loads(read_text(path) if text is None else text)
     except tomllib.TOMLDecodeError as exc:
-        raise ConfigError(f"{path} is not valid TOML: {exc}") from exc
+        raise ConfigError(path, f"is not valid TOML: {exc}") from exc
     for table, keys in held.items():
         if table not in KNOWN:
-            raise ConfigError(
-                f"{path} holds `{table}`, which adk-spec does not read. Its tables are {', '.join(KNOWN)}"
-            )
+            raise ConfigError(path, f"holds `{table}`, which adk-spec does not read. Its tables are {', '.join(KNOWN)}")
         if not isinstance(keys, dict):  # read as no table, `repository = [...]` would keep nothing out
             raise ConfigError(
-                f"{path} sets `{table}` to a value, and `{table}` is a table: write `[{table}]` on a line of its "
-                "own, and its keys under it"
+                path,
+                f"sets `{table}` to a value, and `{table}` is a table: write `[{table}]` on a line of its "
+                "own, and its keys under it",
             )
         for key in keys:
             if key not in KNOWN[table]:
-                raise ConfigError(f"{path} holds `{key}` under [{table}], which adk-spec does not read")
+                raise ConfigError(path, f"holds `{key}` under [{table}], which adk-spec does not read")
     project = held.get("project", {})
     if not isinstance(project, dict) or "default_tier" not in project:
-        raise ConfigError(f"{path} lacks `default_tier` under [project]: one of {', '.join(TIERS)}")
+        raise ConfigError(path, f"lacks `default_tier` under [project]: one of {', '.join(TIERS)}")
     tier = project["default_tier"]
     if tier not in TIERS:
-        raise ConfigError(f"{path} sets default_tier to `{tier}`, which is none of {', '.join(TIERS)}")
+        raise ConfigError(path, f"sets default_tier to `{tier}`, which is none of {', '.join(TIERS)}")
     limits = held.get("limits", {})
     ceiling = _whole(path, limits, "max_tokens", Config.max_tokens, "a whole number of tokens, 0 for no ceiling")
     keep = _whole(path, limits, "keep_runs", Config.keep_runs, "a whole number of recordings, 0 to keep none")
@@ -100,8 +104,9 @@ def _verifying(path: Path, verify: object) -> tuple[tuple[str, ...], int]:
     words = isinstance(test, list) and all(isinstance(one, str) and one.strip() and one.isprintable() for one in test)
     if not words or ("test" in held and not test):
         raise ConfigError(
-            f"{path} sets test to `{test}`: a list of words, the program first, such as "
-            '["uv", "run", "pytest", "-q"]. No shell reads it'
+            path,
+            f"sets test to `{test}`: a list of words, the program first, such as "
+            '["uv", "run", "pytest", "-q"]. No shell reads it',
         )
     what = "a whole number of seconds, from 1 to 86400, a day"
     timeout = _whole(path, held, "timeout", Config.test_timeout, what, least=1, most=86_400)
@@ -126,9 +131,10 @@ def _excluded(path: Path, held: dict[str, object]) -> tuple[str, ...]:
     good = isinstance(value, list) and all(isinstance(one, str) and _pattern(one) for one in value)
     if not good:
         raise ConfigError(
-            f"{path} sets exclude to `{value}`: a list of patterns, each a path from the workspace's root as git "
+            path,
+            f"sets exclude to `{value}`: a list of patterns, each a path from the workspace's root as git "
             'reads one, with `/` between folders and a glob character in brackets, such as ["vendor/**", "**/*.pem", '
-            '"logs/run[[]1[]].txt"]'
+            '"logs/run[[]1[]].txt"]',
         )
     return tuple(value)
 
@@ -139,5 +145,5 @@ def _whole(
     """A whole number from `least` to `most` under a table, or its default where the key is not set."""
     value = table.get(key, default) if isinstance(table, dict) else default
     if type(value) is not int or value < least or (most is not None and value > most):
-        raise ConfigError(f"{path} sets {key} to `{value}`: {what}")
+        raise ConfigError(path, f"sets {key} to `{value}`: {what}")
     return value
