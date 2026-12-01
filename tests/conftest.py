@@ -395,10 +395,14 @@ def _umask_kept() -> Iterator[None]:
 @pytest.fixture(autouse=True)
 def _no_tie(monkeypatch: pytest.MonkeyPatch) -> None:
     """No test ties the test process itself to a job, on Windows: found by review, a test that ran `cli.run` left
-    every process the suite started after it in a kill-on-close job, in an order no test chose."""
-    from adk_spec.interfaces import cli
+    every process the suite started after it in a kill-on-close job, in an order no test chose. Refused where the job
+    is made, so neither program ties the suite (phase 32's code review: `mcp_server.main` still could)."""
+    from adk_spec.workspace import process
 
-    monkeypatch.setattr(cli, "tie_children", lambda: False)
+    def refused() -> None:
+        raise OSError("no test ties the test process")
+
+    monkeypatch.setattr(process, "_killed_on_close", refused)
 
 
 @pytest.fixture(autouse=True)

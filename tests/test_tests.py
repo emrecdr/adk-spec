@@ -3,6 +3,7 @@ the end of its output kept, scrubbed of secret shapes."""
 
 from __future__ import annotations
 
+import ctypes
 import os
 import signal
 import subprocess
@@ -263,10 +264,9 @@ def test_the_cli_says_which_variables_its_env_file_added(tmp_path, monkeypatch) 
         os.environ.pop("FROM_THE_FILE", None)
 
 
-def test_off_windows_tying_a_processs_children_to_it_is_left_to_the_session() -> None:
+@pytest.mark.skipif(os.name == "nt", reason="on Windows the tie is made")
+def test_off_windows_tying_a_process_children_to_it_is_left_to_the_session() -> None:
     """Elsewhere a run is started in a session of its own and stopped whole: the job object is Windows' alone."""
-    if process.WINDOWS:
-        pytest.skip("on Windows the tie is made")
     assert process.tie_children() is False
 
 
@@ -313,6 +313,7 @@ def test_on_windows_what_a_process_left_running_ends_with_it(tmp_path, how) -> N
         stderr=subprocess.DEVNULL,
         text=True,
     )
+    ended = False
     try:
         assert child.stdout is not None and child.stdout.readline().strip() == "tied"
         for _ in range(200):
@@ -322,10 +323,12 @@ def test_on_windows_what_a_process_left_running_ends_with_it(tmp_path, how) -> N
         if how == "killed":
             child.kill()  # TerminateProcess: no handler runs, as an editor ends a server
         child.wait(timeout=60)
-        assert _ended(int(marker.read_text())), "the grandchild still runs after the process that started it ended"
+        ended = _ended(int(marker.read_text()))
+        assert ended, "the grandchild still runs after the process that started it ended"
     finally:
         child.kill()
-        if marker.exists() and marker.read_text():
+        # Only one seen running: an ended one's number may already be another process's (phase 32's code review).
+        if marker.exists() and marker.read_text() and not ended:
             subprocess.run(["taskkill", "/F", "/PID", marker.read_text()], capture_output=True, check=False)
 
 
@@ -346,27 +349,32 @@ def test_on_windows_a_program_that_asks_to_leave_the_job_still_may() -> None:
         print(before, "tied" if process.tie_children() else "not tied", leaves(), flush=True)
     """)
     said = subprocess.run([sys.executable, "-c", probe], capture_output=True, text=True, timeout=60, check=False)
-    before, tied, after = said.stdout.split()
+    words = said.stdout.split()
+    assert len(words) == 3, said.stderr
+    before, tied, after = words
     if before == "refused":
         pytest.skip("the job this test runs in allows no program to leave it")
     assert (tied, after) == ("tied", "left"), said.stderr
 
 
-def test_a_tie_that_fails_any_way_stops_no_command(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    "error", [ctypes.ArgumentError("a handle ctypes cannot convert"), ImportError("_ctypes is blocked")]
+)
+def test_a_tie_that_fails_any_way_stops_no_command(monkeypatch, error) -> None:
     """Found by review: only OSError was caught, and a ctypes error raised by the tie would have stopped every
-    command on Windows, --help too."""
-    import ctypes
+    command on Windows, --help too; phase 32's code review: a `_ctypes` a policy will not load, too."""
 
     def broken():
-        raise ctypes.ArgumentError("a handle ctypes cannot convert")
+        raise error
 
     monkeypatch.setattr(process, "WINDOWS", True)
-    monkeypatch.setattr(process, "_TIED", [])
     monkeypatch.setattr(process, "_killed_on_close", broken)
     assert process.tie_children() is False
 
 
 def test_both_programs_tie_what_they_start_to_themselves(monkeypatch) -> None:
+    """The command and the MCP server each tie what they start to themselves, first: a tool's command, run as
+    `python -m adk_spec`, ties its tests to itself, and the server its commands."""
     from adk_spec.interfaces import cli, mcp_server
 
     tied = []

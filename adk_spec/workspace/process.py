@@ -144,11 +144,6 @@ def _asked_to_stop(processes: list[subprocess.Popen[bytes]]) -> None:
             _stopped(process, WINDOWS)
 
 
-#: The job this process and all it starts run in, on Windows: held open for the process's life, and closed by the
-#: system as it ends, however it ends.
-_TIED: list[int] = []
-
-
 def tie_children() -> bool:
     """On Windows, every program this process starts, and every one those start, ends when this process ends, killed
     or not: the process is put into a job object that kills what it holds once its last handle closes, which happens
@@ -156,23 +151,21 @@ def tie_children() -> bool:
     roadmap's Windows job object: a server an editor killed left its command running, spending and holding the lock,
     and a test run left behind what it started, which now ends as the adk-spec process does, not as the run does. A
     program that asks to leave the job may: only leaving by default is ruled out. Elsewhere a run is started in a
-    session of its own and stopped whole, and this does nothing. Whether the tie is made: where it fails, in any way,
-    things go on as before, so that no command stops for it."""
+    session of its own and stopped whole, and this does nothing. Called once a process: the job's handle stays open
+    until the process ends, as no one closes it. Whether the tie is made: where it fails, in any way, things go on as
+    before, so that no command stops for it."""
     if not WINDOWS:
         return False
-    if not _TIED:
-        import ctypes
-
-        try:
-            _TIED.append(_killed_on_close())
-        except OSError, AttributeError, ctypes.ArgumentError:  # found by review: not OSError alone
-            return False
+    try:
+        _killed_on_close()
+    except Exception:  # noqa: BLE001  # any failure (a ctypes error, a `_ctypes` a policy blocks): go on untied
+        return False
     return True
 
 
-def _killed_on_close() -> int:
-    """A job object that kills every process in it once its last handle closes, with this process in it: its
-    handle, or `OSError` where the system refuses either step."""
+def _killed_on_close() -> None:
+    """A job object that kills every process in it once its last handle closes, with this process in it; `OSError`
+    where the system refuses either step."""
     import ctypes
     from ctypes import wintypes
 
@@ -222,7 +215,6 @@ def _killed_on_close() -> int:
         refused = ctypes.WinError(ctypes.get_last_error())  # pyrefly: ignore[missing-attribute]
         kernel.CloseHandle(job)  # a job this process is not in kills nothing as it closes
         raise refused
-    return job
 
 
 @dataclass(frozen=True)
@@ -260,7 +252,8 @@ def run_kept(argv: list[str], *, env: Mapping[str, str], timeout: float, keep: i
         raise
     # What it left running, also where it passed: its session outlives it while something in it runs. Not on Windows,
     # where taskkill finds a tree by its root, which has ended: what it left there runs on until the adk-spec process
-    # ends, when `tie_children`'s job ends it, not when the run does.
+    # ends, when `tie_children`'s job ends it where the tie was made, not when the run does (phase 32's reviews: a
+    # job of each run's own would end it with the run; left, as it matters for several repositories' runs alone).
     if code is None or not WINDOWS:
         _stopped(process, WINDOWS)
     with contextlib.suppress(subprocess.TimeoutExpired):

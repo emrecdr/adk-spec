@@ -567,6 +567,10 @@ and a step moves to code only where its output is a function of its input with n
 
 - A smoke run on the Gemini arm. It needs a `GOOGLE_API_KEY`.
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.
+- On Windows, what a passing test run leaves running ends when the command ends (phase 32's job object), not when the
+  run does: in a change that spans several repositories, one repository's leftover runs through the next one's tests.
+  A job of each run's own would end it with the run, as a session does elsewhere (phase 32's reviews; about 20 lines
+  and a Windows round).
 - Two items of the outside audit of 22 November 2026, deferred with their reasons. Untracked files diffed in Python
   rather than one `git` process each: faster on Windows, but the diff's text would change, and every change verified
   before it would read as drifted unless the text matched git's byte for byte; a Windows run should first show the
