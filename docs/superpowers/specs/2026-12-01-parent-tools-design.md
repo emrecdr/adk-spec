@@ -164,3 +164,29 @@ The owner asked for a cleanup review of the whole phase, each change read with i
 - **Tests**: the marker tests share two helpers; the two tests of `init`'s guard for a config fault are one; a test
   fake of a held file is the shared one; an assertion another test makes went.
 - **Left**: nothing the efficiency review measured is material (a few milliseconds a command or a try at most).
+
+## After the owner's third code review
+
+The owner ran a third code review and asked for every validated finding fixed; applied in one pass, each by a test
+that failed first:
+
+- **A marker is the validator's to find, whoever wrote it**: `delta.marker` and `tasks.marker` are WARNINGs that hold
+  the approval at every tier, as the brief's open point does, so one a person writes into a delta or `tasks.md` no
+  longer reaches the living spec at archive. The drafting gates send back what the validator finds, warning or not,
+  and their own marker check went. A warning, not an error: plain `validate` in CI still passes a workspace that
+  passed before, as H10 asks; `--strict` fails on it, as on the brief's.
+- **A gate never raises on a reason**: a removal's reason opening like a fence, read alone, was a fence never
+  closed. Markers are now read with no fence where one does not close, as `changed_ids` reads them.
+- **A fence written before this phase is refused with the rule it breaks**: the refusal names the line and says that
+  only a line of the fence's character alone closes it, and that a fence holding another needs more of it. Read the
+  old way, such a file was misread as CommonMark renders it; the person fixes it once, told how.
+- **A traceback in no colour**: `sys.excepthook` is `traceback.print_exception`, which colours nothing, as Python
+  3.14's own does on a terminal. The last of the colour family, LiteLLM's log lines, stays: its switch is the
+  environment, which reaches the programs a run starts.
+- **A `--root` that is not a folder is refused by every command**: it found the workspace above it.
+- **A file put back is waited for as a file moved is**: the rollback of a set is retried on Windows as the move is.
+- **A code page's own characters stay**: a cut drops at most three bytes left of a UTF-8 character, and only where
+  what follows reads as UTF-8; a line holding a whole UTF-8 character is read as UTF-8 with a stray byte replaced,
+  not in the code page.
+- **`git check-attr` is asked by the length of its command line**, not 100 paths a call: long paths passed Windows'
+  limit at 100 too.

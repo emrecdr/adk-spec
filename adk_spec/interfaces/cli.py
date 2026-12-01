@@ -16,6 +16,7 @@ import re
 import signal
 import sys
 import time
+import traceback
 from collections import Counter
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -395,7 +396,15 @@ def _locked(handler: Callable[[argparse.Namespace], int]) -> Callable[[argparse.
 
 
 def _workspace(args: argparse.Namespace) -> Workspace:
-    return Workspace.find(Path(args.root).absolute())
+    return Workspace.find(_a_folder(Path(args.root).absolute()))
+
+
+def _a_folder(root: Path) -> Path:
+    """`root`, where it is a folder. A mistyped `--root` names none: a command run there found the workspace above it,
+    and `init` would make one (phase 36, from OpenSpec 137404b, and its code review)."""
+    if not root.is_dir():
+        raise UsageError(f"there is no folder {root}. `--root` names the repository's root")
+    return root
 
 
 def _init(args: argparse.Namespace) -> int:
@@ -491,9 +500,8 @@ def _editor_finds(name: str) -> bool:
 def _unheld(root: Path) -> Path:
     """`root`, where no folder above it holds a workspace already: `init` there would make a second one, read only
     this folder, and every command run from here would find it instead of the real one. Not a folder that is not
-    there, which `init` would make: a mistyped root (phase 36, from OpenSpec 137404b)."""
-    if not root.is_dir():
-        raise UsageError(f"there is no folder {root}. Run `{PROG} init` in the repository's root")
+    there: `_a_folder`."""
+    _a_folder(root)
     try:
         above = Workspace.find(root)
     except WorkspaceError:
@@ -2793,6 +2801,9 @@ def run() -> int:
     # What every line printed passes. A stream that is not there, under `pythonw` or closed, stays so: `print`
     # writes nothing to it (the code review of phase 36: wrapped, every line raised).
     sys.stdout, sys.stderr = (_Shown(stream) if stream is not None else None for stream in (sys.stdout, sys.stderr))
+    # A bug's traceback in no colour, which the filter would spell out: Python 3.14's own colours it on a terminal,
+    # and `print_exception` colours nothing (the code review of phase 36).
+    sys.excepthook = traceback.print_exception
     tie_children()  # on Windows, what this run starts ends with it: a test run's leftovers too
     interrupt_on_signals()
     try:

@@ -85,6 +85,15 @@ def test_a_code_fence_that_is_never_closed_is_refused_at_its_opening_line(unclos
     assert caught.value.line == 13 and "never closed" in caught.value.message and said in caught.value.message
 
 
+def test_a_fence_written_before_phase_36_is_refused_with_the_rule_it_breaks() -> None:
+    """Found by the code review of phase 36: a fence of three round another of three read as closed before, and the
+    refusal said only to close it, at the line meant to close it."""
+    nested = f"{FENCE}markdown\n{FENCE}python\nx\n{FENCE}\n{FENCE}"
+    with pytest.raises(GrammarError) as caught:
+        parse_spec(SPEC.replace("email and password.", f"email and password.\n\n{nested}"))
+    assert caught.value.line == 17 and "a fence that holds another needs more backticks" in caught.value.message
+
+
 def test_a_statement_opening_with_inline_code_keeps_the_next_requirement_its_own() -> None:
     """Phase 36, from OpenSpec a6cd3bc: a line opening with inline code was read as a fence, and two of them took
     the requirement between into the first one's statement, with no finding."""

@@ -106,6 +106,12 @@ CASES: dict[str, Callable[[], list[Finding]]] = {
     "tasks.id-duplicate": lambda: _change(tasks=TASKS.replace("T002", "T001")),
     "tasks.bad-requirement-id": lambda: _change(tasks=TASKS.replace("[REQ-AUTH-004] Write", "[FR-004] Write")),
     "tasks.no-verify": lambda: _change(tasks=TASKS.replace("  - verify: read the page\n", "")),
+    "tasks.marker": lambda: _change(
+        tasks=TASKS.replace("page copy\n", "page copy [NEEDS CLARIFICATION: which words?]\n")
+    ),
+    "delta.marker": lambda: _change(
+        delta=DELTA.replace("with a passkey.\n", "with a passkey. [NEEDS CLARIFICATION: which browsers?]\n", 1)
+    ),
     "brief.section-empty": lambda: _change(
         brief=BRIEF.replace("Passwords are the top source of account takeovers.\n\n", "")
     ),

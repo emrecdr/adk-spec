@@ -20,7 +20,9 @@ from .validate import UNREAD, finding
 
 #: Findings that block an approval whatever their severity: an open point, or no plan. A base that is missing does
 #: not: an approval records it, since it is a function of the delta and the living spec as they stand.
-BLOCKS_APPROVAL = frozenset({"brief.marker-unresolved", "change.missing-tasks", "change.missing-design"})
+BLOCKS_APPROVAL = frozenset(
+    {"brief.marker-unresolved", "delta.marker", "tasks.marker", "change.missing-tasks", "change.missing-design"}
+)
 TASKS_FILE = "tasks.md"
 
 

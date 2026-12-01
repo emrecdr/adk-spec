@@ -44,10 +44,15 @@ _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 
 
 def open_markers(text: str) -> list[str]:
-    """Every marker in `text`, whose fences close, outside code: one in a code span or a fence quotes the syntax,
-    and asks nothing (the code review of phase 36: a requirement that names it was sent back on every try)."""
+    """Every marker in `text` outside code: one in a code span or a fence quotes the syntax, and asks nothing (the
+    code review of phase 36: a requirement that names it was sent back on every try). A fence never closed, mid-edit
+    or in a removal's reason read alone, is read as text with no fence, as `changed_ids` reads one."""
     lines = lines_of(text)
-    prose = (line for line, fenced in zip(lines, fenced_lines(lines), strict=True) if not fenced)
+    try:
+        fenced = fenced_lines(lines)
+    except GrammarError:
+        fenced = [False] * len(lines)
+    prose = (line for line, held in zip(lines, fenced, strict=True) if not held)
     return markers(_CODE_SPAN.sub("", "\n".join(prose)))
 
 

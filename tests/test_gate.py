@@ -177,3 +177,13 @@ def test_a_requirement_whose_living_name_holds_a_marker_can_be_removed() -> None
     assert _delta_codes(removal, living) == []
     # Only the removal's name is copied: a requirement the model writes is its own, a marker the spec holds too.
     assert _delta_codes(removal.replace("passkey.\n", f"passkey. {named}\n", 1), living) == ["delta.marker"]
+
+
+def test_a_removal_reason_is_read_as_the_file_holds_it() -> None:
+    """Found by the code review of phase 36: a reason opening like a fence, read alone, was a fence never closed, and
+    the gate raised where it sends back. A marker in a reason is the model's, and sent back."""
+    from samples import DELTA
+
+    reason = "Reason: Passwords are retired in favour of passkeys."
+    assert _delta_codes(DELTA.replace(reason, "Reason: ~~~ superseded by passkeys")) == []
+    assert _delta_codes(DELTA.replace(reason, "Reason: [NEEDS CLARIFICATION: when?]")) == ["delta.marker"]

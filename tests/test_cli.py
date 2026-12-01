@@ -380,6 +380,38 @@ def test_help_holds_no_colour_the_filter_would_spell_out(monkeypatch) -> None:
     assert "\x1b" not in parser.format_help() + parser.commands.choices["validate"].format_help()
 
 
+def test_a_traceback_holds_no_colour_the_filter_would_spell_out(tmp_path, monkeypatch, capsys) -> None:
+    """Found by the code review of phase 36: Python 3.14 colours a traceback on a terminal, and a bug's came out with
+    each colour spelled out, `\\x1b[35m`, where a person pastes it into a report."""
+    import sys
+
+    from adk_spec.interfaces import cli
+
+    seeded(tmp_path)
+    for name in ("NO_COLOR", "PYTHON_COLORS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("FORCE_COLOR", "1")
+    monkeypatch.setattr("sys.excepthook", sys.excepthook)
+    monkeypatch.setattr("sys.stdout", sys.stdout)
+    monkeypatch.setattr("sys.stderr", sys.stderr)
+    monkeypatch.setattr("sys.argv", ["adk-spec", "--root", str(tmp_path), "validate"])
+    assert cli.run() == 0
+    try:
+        raise RuntimeError("boom")
+    except RuntimeError as exc:
+        sys.excepthook(type(exc), exc, exc.__traceback__)
+    said = capsys.readouterr().err
+    assert "RuntimeError: boom" in said and "x1b" not in said
+
+
+def test_a_root_that_is_not_there_is_refused_by_every_command(tmp_path, capsys) -> None:
+    """Found by the code review of phase 36: a mistyped `--root` found the workspace above it, and `validate` passed
+    on it, or `init --refresh` refreshed it."""
+    seeded(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path / "typo", "validate") == 2 and "there is no folder" in capsys.readouterr().err
+
+
 def test_a_command_with_no_stream_to_print_to_still_does_its_work(tmp_path, monkeypatch) -> None:
     """Found by the code review of phase 36: with stdout closed, or under `pythonw`, the filter wrapped no stream and
     every line printed raised, where Python's `print` writes nothing."""
@@ -600,6 +632,18 @@ def test_validate_names_what_no_command_reads_and_its_ids_stay_taken(tmp_path, c
     ]
     assert run(tmp_path, "validate", "--strict") == 1
     assert "REQ-BILLING-001" in workspace.taken(workspace.specs()[0])
+
+
+def test_a_marker_a_person_writes_in_a_delta_holds_its_approval(tmp_path, capsys) -> None:
+    """Found by the code review of phase 36: only the drafting gates looked for a marker, and one written by hand
+    reached the living spec at archive. It holds the approval, as the brief's open point does."""
+    seeded(tmp_path)
+    delta = tmp_path / ".spec/changes/passkeys/specs/auth/spec.md"
+    write_text(delta, read_text(delta).replace("with a passkey.", "with a passkey. [NEEDS CLARIFICATION: which?]", 1))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0 and run(tmp_path, "approve", "passkeys") == 1
+    assert "delta.marker" in capsys.readouterr().out
+    assert run(tmp_path, "validate") == 0, "a warning, as the brief's open point is: `--strict` fails on it"
 
 
 def test_a_stray_beside_the_specs_or_the_deltas_stops_no_command(tmp_path, capsys) -> None:
