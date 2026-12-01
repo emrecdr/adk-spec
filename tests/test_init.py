@@ -3,6 +3,8 @@ profile of the repository written, and the rules already true of the code drafte
 
 from __future__ import annotations
 
+import os
+
 import pytest
 from conftest import on_the_fake, repository, run
 
@@ -398,6 +400,23 @@ def test_init_refuses_the_home_folder_and_a_root_that_is_not_there(tmp_path, mon
     assert not home.joinpath(*SKILL_PARTS).exists() and not (home / ".mcp.json").exists()
     # Found by the code review of phase 36: the one passed over is named, not taken for no folder at all.
     assert f"{home / '.spec'} is passed over" in capsys.readouterr().err
+    (home / ".spec").rmdir()
+    other_case = home.parent / home.name.upper()  # the same folder where letter case is not told apart
+    assert run(other_case, "init", "--no-explore") == 2
+    assert not (home / ".spec").exists() and not home.joinpath(*SKILL_PARTS).exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege on Windows that a test run does not hold")
+def test_a_copy_linked_to_the_skill_is_refreshed_through_it_and_never_skipped(tmp_path, capsys) -> None:
+    """Found by the code review of phase 36: a person who links `.agents/skills` to `.claude/skills`, not copying it,
+    was told at every refresh that it was skipped as a link, though it reads the skill now."""
+    repository(tmp_path, FILES)
+    assert run(tmp_path, "init", "--no-explore") == 0
+    (tmp_path / ".agents").mkdir()
+    (tmp_path / ".agents/skills").symlink_to(tmp_path / ".claude/skills", target_is_directory=True)
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
+    assert "skipped" not in capsys.readouterr().out
 
 
 def test_the_copy_for_antigravity_is_refreshed_never_made_and_no_part_of_the_code(

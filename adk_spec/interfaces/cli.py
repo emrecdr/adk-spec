@@ -183,7 +183,11 @@ class UsageError(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    """argparse's, its every error ending with where to look next."""
+    """argparse's, its every error ending with where to look next, and in no colour: Python 3.14's help is coloured
+    on a terminal, and the filter on the way out spelled each colour out (the code review of phase 36)."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **{**kwargs, "color": False})
 
     def error(self, message: str) -> NoReturn:
         super().error(f"{message}\n{PROG}: --help lists every command and flag")
@@ -2772,7 +2776,8 @@ class _Shown:
         self._stream = stream
 
     def write(self, text: str) -> int:
-        return self._stream.write(text.translate(_ESCAPED))
+        self._stream.write(text.translate(_ESCAPED))
+        return len(text)  # what was given, as `TextIOBase.write` says: one escaped character is four or six
 
     def writelines(self, lines: Iterable[str]) -> None:  # found by the code review: it went to the stream itself
         for line in lines:
@@ -2790,7 +2795,9 @@ def run() -> int:
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors=errors)
-    sys.stdout, sys.stderr = _Shown(sys.stdout), _Shown(sys.stderr)  # what every line printed passes
+    # What every line printed passes. A stream that is not there, under `pythonw` or closed, stays so: `print`
+    # writes nothing to it (the code review of phase 36: wrapped, every line raised).
+    sys.stdout, sys.stderr = (_Shown(stream) if stream is not None else None for stream in (sys.stdout, sys.stderr))
     tie_children()  # on Windows, what this run starts ends with it: a test run's leftovers too
     interrupt_on_signals()
     try:

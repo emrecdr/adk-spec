@@ -123,12 +123,16 @@ CASES: dict[str, Callable[[], list[Finding]]] = {
 def test_a_target_another_change_retired_names_that_change_and_the_way_out() -> None:
     """Phase 36, from OpenSpec: the refusal said "add it under ADDED", which `delta.added-exists` then refused, as a
     retired number is never given again."""
-    removed = DELTA.replace("### REQ-AUTH-001: Sign in with email", "### REQ-AUTH-003: Remember me")
-    [said] = [held.message for held in _change(delta=removed) if held.code == "delta.target-missing"]
+    modified = DELTA.replace("### REQ-AUTH-002: Lock after failures", "### REQ-AUTH-003: Remember me")
+    [said] = [held.message for held in _change(delta=modified) if held.code == "delta.target-missing"]
     assert (
         "removed from `auth` by `drop-remember-me`" in said
         and "add its behaviour under ADDED as a new requirement" in said
     )
+    # Found by the code review of phase 36: a removal of it was told to add it back, though it is gone already.
+    removed = DELTA.replace("### REQ-AUTH-001: Sign in with email", "### REQ-AUTH-003: Remember me")
+    [said] = [held.message for held in _change(delta=removed) if held.code == "delta.target-missing"]
+    assert "by `drop-remember-me` already. Take it out of this delta." in said and "ADDED" not in said
     [other] = [held.message for held in CASES["delta.target-missing"]() if held.code == "delta.target-missing"]
     assert "removed by" not in other
 

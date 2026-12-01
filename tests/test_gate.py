@@ -140,7 +140,10 @@ def test_a_marker_in_a_delta_or_a_task_is_sent_back() -> None:
     group = CANNED_TASKS["groups"][0]
     task = {**group["tasks"][0], "description": f"Write the test {marker}"}
     tasks = {"groups": [{**group, "tasks": [task, *group["tasks"][1:]]}]}
-    assert [said.split(":")[0] for said in check({"tasks": tasks})] == ["tasks.marker"]
+    [said] = check({"tasks": tasks})
+    assert said.startswith("tasks.marker:") and "quote it as code" in said, (
+        "the code review of phase 36: how a task names it"
+    )
 
 
 def test_a_marker_quoted_as_code_asks_nothing_and_is_not_sent_back() -> None:
@@ -163,3 +166,18 @@ def test_a_marker_quoted_as_code_asks_nothing_and_is_not_sent_back() -> None:
     tasks = {"groups": [{**group, "tasks": [task, *group["tasks"][1:]]}]}
     check = graph._tasks_check(frozenset({"REQ-AUTH-004"}), frozenset({"REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001"}))
     assert check({"tasks": tasks}) == []
+
+
+def test_a_requirement_whose_living_name_holds_a_marker_can_be_removed() -> None:
+    """Found by the code review of phase 36: a removal names its requirement as the living spec does, which the model
+    cannot change, and one named with a marker before phase 36 was sent back on every try."""
+    from samples import DELTA, SPEC
+
+    from adk_spec.domain.delta_md import parse_delta
+    from adk_spec.domain.spec_md import parse_spec
+    from adk_spec.orchestration import graph
+
+    named = "Sign in with email [NEEDS CLARIFICATION: which providers?]"
+    known = graph.Known(living={"auth": parse_spec(SPEC.replace("Sign in with email", named))}, taken=frozenset())
+    removal = parse_delta(DELTA.replace("Sign in with email", named))
+    assert graph._of_delta("auth", removal, known) == []

@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import locale
 import os
+import re
 import sys
 import time
 from collections.abc import Sequence
@@ -105,11 +106,19 @@ def _tail(output: bytes, *, cut: bool) -> str:
     scrubbed as a text cut off where it ends, a value the stop broke off included."""
     # Without the final line end the text is given, so that a value running to the stop is one that runs to its end.
     if cut:  # the piece before the first line end is half of something, a character among them: dropped as bytes
-        output = output.partition(b"\n")[2] or output
+        first = _FIRST_LINE.match(output)
+        output = (output[first.end() :] if first else b"") or output.lstrip(_CONTINUING)
     text = normalise(_decoded(output)).rstrip("\n")
     if mentions_a_key(text):
         return WITHHELD
     return _end(scrub(text, cut=True)[0], TAIL_MAX_CHARS, cut=cut)
+
+
+#: The first line of an output cut at its start: a carriage return ends one too, as `normalise` reads it (the code
+#: review of phase 36: cut at a line feed alone, a progress line's every update went with it).
+_FIRST_LINE = re.compile(rb"[^\r\n]*(?:\r\n?|\n)")
+#: The bytes a UTF-8 character goes on with, past its first: what is left of one cut in two where no line ends.
+_CONTINUING = bytes(range(0x80, 0xC0))
 
 
 def _from_a_line(text: str, *, cut: bool) -> str:

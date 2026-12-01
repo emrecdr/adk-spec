@@ -34,6 +34,7 @@ from ..domain.ids import slug_problem
 from ..domain.lessons_md import coded
 from ..domain.lifecycle import DEMANDS, capture_bases
 from ..domain.model import Brief, Delta, Finding, GrammarError, Spec, Tier
+from ..domain.spec_md import render_spec
 from ..domain.tasks_md import parse_tasks, render_tasks
 from ..domain.validate import validate_brief, validate_delta, validate_tasks
 from ..workspace.context import ContextTooLargeError, living_text
@@ -242,7 +243,10 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
         read = parse_delta(text)
     except GrammarError as exc:
         return [coded("delta.unwritable", f"the delta of `{capability}` cannot be written as its file: {exc.message}.")]
-    if open_markers(text):  # phase 36, from Spec Kit: it blocked nothing, and reached the living spec
+    # Phase 36, from Spec Kit: a marker blocked nothing, and reached the living spec. One the living spec holds is
+    # none of the draft's: a removal names its requirement as written there (the code review of phase 36).
+    held = set(open_markers(render_spec(living))) if (living := known.living.get(capability)) else set()
+    if set(open_markers(text)) - held:
         return [_marked("delta.marker", f"the delta of `{capability}`")]
     before, after = (*delta.added, *delta.modified), (*read.added, *read.modified)
     for wrote, back in zip(before, after, strict=False):
@@ -270,7 +274,7 @@ def _marked(code: str, what: str) -> str:
     return coded(
         code,
         f"{what} holds a [NEEDS CLARIFICATION] marker, which only the brief's open points are asked. Write it as "
-        "decided, on what the brief says or what you assume.",
+        "decided, on what the brief says or what you assume; where it names the marker's syntax, quote it as code.",
     )
 
 
