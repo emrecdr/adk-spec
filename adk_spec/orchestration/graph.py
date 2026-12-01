@@ -25,7 +25,7 @@ from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.workflow import Workflow
 from google.genai import types
 
-from ..domain.brief_md import MARKER_BUDGET, markers, parse_brief, render_brief
+from ..domain.brief_md import MARKER_BUDGET, markers, open_markers, parse_brief, render_brief
 from ..domain.check import coverage
 from ..domain.convert import DESIGN_SECTIONS, questions_of, render_design, to_brief, to_deltas, to_tasks
 from ..domain.delta_md import parse_delta, render_delta
@@ -237,10 +237,13 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
     bases = capture_bases({capability: delta}, known.living)
     if wrong := _errors(validate_delta(delta, known.living.get(capability), bases)):
         return wrong
+    text = render_delta(delta)
     try:
-        read = parse_delta(render_delta(delta))
+        read = parse_delta(text)
     except GrammarError as exc:
         return [coded("delta.unwritable", f"the delta of `{capability}` cannot be written as its file: {exc.message}.")]
+    if open_markers(text):  # phase 36, from Spec Kit: it blocked nothing, and reached the living spec
+        return [_marked("delta.marker", f"the delta of `{capability}`")]
     before, after = (*delta.added, *delta.modified), (*read.added, *read.modified)
     for wrote, back in zip(before, after, strict=False):
         if wrote != back:
@@ -260,6 +263,15 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
             )
         ]
     return []
+
+
+def _marked(code: str, what: str) -> str:
+    """The send-back of a delta or a task holding an open point's marker, which only the brief's asks and holds."""
+    return coded(
+        code,
+        f"{what} holds a [NEEDS CLARIFICATION] marker, which only the brief's open points are asked. Write it as "
+        "decided, on what the brief says or what you assume.",
+    )
 
 
 def _check_design(state: Mapping[str, Any]) -> list[str]:
@@ -286,10 +298,13 @@ def _tasks_check(owed: frozenset[str], nameable: frozenset[str]) -> Callable[[Ma
             ]
         if wrong := _errors([*validate_tasks(groups), *coverage(groups, owed=owed, nameable=nameable)]):
             return wrong
+        text = render_tasks(groups)
         try:
-            same = parse_tasks(render_tasks(groups)) == groups
+            same = parse_tasks(text) == groups
         except GrammarError as exc:
             return [coded("tasks.unwritable", f"the tasks cannot be written as their file: {exc.message}.")]
+        if open_markers(text):
+            return [_marked("tasks.marker", "a task")]
         if same:
             return []
         sentence = "the tasks do not read back as written: keep each description and check on one line."

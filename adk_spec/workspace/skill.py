@@ -18,6 +18,11 @@ from .paths import inside
 
 #: Where the skill stands, from the repository's root: the folder's name is the skill's, as the standard asks.
 SKILL_PARTS = (".claude", "skills", "adk-spec", "SKILL.md")
+#: Where the README has a person copy the skill for Google Antigravity, which reads `.agents/skills/` alone.
+COPY_PARTS = (".agents", "skills", "adk-spec", "SKILL.md")
+#: Each place the skill stands, and whether `init` makes it there: the copy is the person's to make, refreshed as the
+#: first is, and no part of the code either (phase 36, from OpenSpec a0993e9).
+PLACES = ((SKILL_PARTS, True), (COPY_PARTS, False))
 
 SKILL_TEXT = """\
 ---
@@ -87,10 +92,13 @@ SHIPPED = frozenset(
 )
 
 
-def write_skill(root: Path) -> Literal["wrote", "replaced", "kept"] | None:
-    """The skill written into the repository at `root`: `wrote` where it had none, `replaced` where it held a text
-    adk-spec wrote before, `kept` where a person edited it, which is theirs; nothing where it holds the text now."""
-    path = inside(root, *SKILL_PARTS)
+def write_skill(root: Path, parts: tuple[str, ...], *, make: bool) -> Literal["wrote", "replaced", "kept"] | None:
+    """The skill written into the repository at `root`, at `parts`: `wrote` where it had none and `make` says so,
+    `replaced` where it held a text adk-spec wrote before, `kept` where a person edited it, which is theirs; nothing
+    where it holds the text now, or where it is not there to `make`."""
+    if not make and not root.joinpath(*parts).is_file():
+        return None
+    path = inside(root, *parts)
     if not path.exists():
         write_text(path, SKILL_TEXT)
         return "wrote"

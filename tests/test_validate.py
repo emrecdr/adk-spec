@@ -120,6 +120,19 @@ CASES: dict[str, Callable[[], list[Finding]]] = {
 }
 
 
+def test_a_target_another_change_retired_names_that_change_and_the_way_out() -> None:
+    """Phase 36, from OpenSpec: the refusal said "add it under ADDED", which `delta.added-exists` then refused, as a
+    retired number is never given again."""
+    removed = DELTA.replace("### REQ-AUTH-001: Sign in with email", "### REQ-AUTH-003: Remember me")
+    [said] = [held.message for held in _change(delta=removed) if held.code == "delta.target-missing"]
+    assert (
+        "removed from `auth` by `drop-remember-me`" in said
+        and "add its behaviour under ADDED as a new requirement" in said
+    )
+    [other] = [held.message for held in CASES["delta.target-missing"]() if held.code == "delta.target-missing"]
+    assert "removed by" not in other
+
+
 @pytest.mark.parametrize("code", sorted(CASES))
 def test_each_rule_fires_on_its_fault_with_its_severity(code: str) -> None:
     found = [f for f in CASES[code]() if f.code == code]
@@ -137,6 +150,9 @@ def test_every_code_has_a_case_and_a_severity() -> None:
         "spec.folder-bad-name",
         "delta.living-unreadable",
         "change.unreadable",  # the command's, of a change whose state does not read: its case is in test_cli.py
+        "change.unread",  # the workspace's, with spec.unread and config.invalid: their cases are in test_cli.py
+        "spec.unread",
+        "config.invalid",
         "file.unreadable",  # the loader's, of a file that would not open: its cases are in test_cli and test_revise
         "spec.evidence-gone",  # of the evidence kept beside a living spec: its cases are in test_evidence.py
         "spec.evidence-unreadable",

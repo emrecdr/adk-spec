@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 
 from ..domain.brief_md import assumption_count, marker_of, parse_brief, render_brief
 from ..domain.changelog_md import changelog_entry, with_entry
@@ -144,7 +144,7 @@ from ..workspace.paths import PathError
 from ..workspace.process import TOOL_CALL, on_path, tie_children, without_own
 from ..workspace.runs import Recording
 from ..workspace.runs import write as write_run
-from ..workspace.skill import SKILL_PARTS, write_skill
+from ..workspace.skill import PLACES, write_skill
 from ..workspace.source import NAME, Source, SourceError, Work, repositories_named
 from ..workspace.tests import PROVIDER_KEYS, run_tests
 
@@ -428,23 +428,29 @@ def _skill(workspace: Workspace) -> None:
     """How an assistant uses adk-spec, written where the repository has none, and its text now where it holds one
     adk-spec wrote: a refresh gives it to a workspace made before it. One that cannot be written is a line, never a
     failed `init`: found by the code review, a `.claude` that was a file or a link failed the command after the tree
-    was made, and every refresh after it."""
-    shown = workspace.shown(workspace.root.joinpath(*SKILL_PARTS))
-    try:
-        done = write_skill(workspace.root)
-    except (NotTextError, PathError, OSError) as exc:
-        _skipped(shown, exc)
-        return
-    if done is not None:  # a skill the repository holds already may be its own: said as not adk-spec's, not edited
-        print(f"{done:<10}{shown}{': not the text adk-spec wrote' if done == 'kept' else ''}")
+    was made, and every refresh after it. The copy the README names for Antigravity is refreshed too, never made."""
+    for parts, make in PLACES:
+        shown = workspace.shown(workspace.root.joinpath(*parts))
+        try:
+            done = write_skill(workspace.root, parts, make=make)
+        except (NotTextError, PathError, OSError) as exc:
+            _skipped(shown, exc)
+            continue
+        if done is not None:  # a skill the repository holds already may be its own: said as not adk-spec's, not edited
+            print(f"{done:<10}{shown}{': not the text adk-spec wrote' if done == 'kept' else ''}")
 
 
 def _skipped(shown: str, exc: Exception) -> None:
     """A file `init` could not write, said on one line: never a failed `init` (the code review of phase 23)."""
-    if isinstance(exc, NotTextError):  # its own message names the path again, at length
-        print(f"skipped   {shown}: not UTF-8; save it as UTF-8")
-    else:
-        print(f"skipped   {shown}: {exc.strerror if isinstance(exc, OSError) and exc.strerror else exc}")
+    print(f"skipped   {shown}: {_why(exc)}")
+
+
+def _why(exc: Exception) -> str:
+    """Why a file would not read or be written, for a line that names it: a `NotTextError` names the path again, at
+    length, and an `OSError`'s own reason is the plainer."""
+    if isinstance(exc, NotTextError):
+        return "not UTF-8; save it as UTF-8"
+    return exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
 
 
 #: Why `init` did what it did to the repository's `.mcp.json`, said after the file, by what it did.
@@ -485,7 +491,10 @@ def _editor_finds(name: str) -> bool:
 
 def _unheld(root: Path) -> Path:
     """`root`, where no folder above it holds a workspace already: `init` there would make a second one, read only
-    this folder, and every command run from here would find it instead of the real one."""
+    this folder, and every command run from here would find it instead of the real one. Not a folder that is not
+    there, which `init` would make: a mistyped root (phase 36, from OpenSpec 137404b)."""
+    if not root.is_dir():
+        raise UsageError(f"there is no folder {root}. Run `{PROG} init` in the repository's root")
     try:
         above = Workspace.find(root)
     except WorkspaceError:
@@ -732,9 +741,21 @@ def _printed(found: list[Finding]) -> None:
         print(f"{held.severity} {held.code} {place(held)}  {held.message}")
 
 
+def _config_found(workspace: Workspace) -> list[Finding]:
+    """`config.toml` as every other command reads it: one that refuses them is an ERROR of the merge gate's, which
+    passed it (phase 36, from OpenSpec ae7ad75)."""
+    try:
+        workspace.config()
+    except ConfigError as exc:
+        path = workspace.shown(workspace.home / CONFIG)
+        return [finding("config.invalid", f"The file {exc.reason}. Every other command refuses it.", path=path)]
+    return []
+
+
 def _validate(args: argparse.Namespace) -> int:
     workspace = _workspace(args)
     living, found = _of_specs(workspace)
+    found += workspace.unread() + _config_found(workspace)
     if (size := len(constitution_text(workspace))) > CONSTITUTION_MAX_CHARS:
         found.append(
             finding(
@@ -755,7 +776,7 @@ def _validate(args: argparse.Namespace) -> int:
             continue
         if state.status != "archived":  # folded in, an archived change's delta has no base now: nothing to check
             assessed = _assessed(workspace, change_id, living, drift=False)
-            found += assessed.findings + _gated(workspace, assessed)
+            found += assessed.findings + _gated(workspace, assessed) + workspace.unread(change_id)
     found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
     stops = failed(found, strict=args.strict)
     if args.json:
@@ -2737,6 +2758,30 @@ def interrupt_on_signals() -> None:
         signal.signal(number, signal.default_int_handler)
 
 
+#: Each control character but a tab and a line end, and each mark that turns the order of the text after it round
+#: (`U+202E` and its kin), as it is printed: its escape, `\x1b` or `\u202e`, so no file's text can move the cursor,
+#: retitle the window, recolour or reorder what follows on the terminal showing it (phase 36, from Spec Kit).
+_CONTROLS = (*range(0x20), 0x7F, *range(0x80, 0xA0), *range(0x202A, 0x202F), *range(0x2066, 0x206A))
+_ESCAPED = {code: f"\\x{code:02x}" if code < 0x100 else f"\\u{code:04x}" for code in _CONTROLS if code not in (9, 10)}
+
+
+class _Shown:
+    """A text stream that writes each control character as its escape, and is the stream it wraps in all else."""
+
+    def __init__(self, stream: TextIO) -> None:
+        self._stream = stream
+
+    def write(self, text: str) -> int:
+        return self._stream.write(text.translate(_ESCAPED))
+
+    def writelines(self, lines: Iterable[str]) -> None:  # found by the code review: it went to the stream itself
+        for line in lines:
+            self.write(line)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
 def run() -> int:
     """The process boundary of the installed `adk-spec`."""
     # A Windows console is not UTF-8 by default, and an answer piped in there is read in the ANSI code page. What
@@ -2745,6 +2790,7 @@ def run() -> int:
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors=errors)
+    sys.stdout, sys.stderr = _Shown(sys.stdout), _Shown(sys.stderr)  # what every line printed passes
     tie_children()  # on Windows, what this run starts ends with it: a test run's leftovers too
     interrupt_on_signals()
     try:

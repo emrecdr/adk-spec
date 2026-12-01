@@ -326,6 +326,22 @@ def test_an_untracked_file_its_attributes_make_binary_is_no_size_a_diff_reads(tm
     assert "data.csv" in changed
 
 
+def test_attributes_are_asked_a_hundred_paths_at_a_time(tmp_path, monkeypatch) -> None:
+    """Phase 36: 500 long paths on one command line passed Windows' limit of 32,767 characters, and `verify` stopped."""
+    repository(tmp_path, {"src/a.py": "x = 1\n", ".gitattributes": "*.csv binary\n"})
+    paths = [f"data/{at:03}.{'csv' if at % 2 else 'txt'}" for at in range(250)]
+    asked = []
+    real = layer.git
+
+    def counted(root, *args, **kwargs):
+        asked.append(len(args))
+        return real(root, *args, **kwargs)
+
+    monkeypatch.setattr(layer, "git", counted)
+    assert layer._binary(tmp_path, paths, trust=True) == [path for path in paths if path.endswith(".csv")]
+    assert len(asked) == 3 and max(asked) <= 105
+
+
 def test_a_commit_is_said_only_where_its_python_files_are_exactly_the_commits(tmp_path) -> None:
     """What a kept code graph is labelled by (the code review of phase 30): HEAD and its Python files, where none
     under the folder is changed, untracked, or one git is told to look past, which `status` does not show."""

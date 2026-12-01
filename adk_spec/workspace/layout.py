@@ -15,6 +15,7 @@ others show. The state file is the code's own, so one that does not read as it w
 from __future__ import annotations
 
 import contextlib
+import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -148,16 +149,25 @@ class Workspace:
     def find(cls, start: Path) -> Workspace:
         """The workspace `start` is in: the nearest folder at or above it that holds `.spec`. `PathError` where that
         tree is a link or holds one, before any command reads it: `refuse_links`, which passes over Emacs' lock."""
+        person, passed = _home(), ""
         for folder in (start, *start.parents):
             home = folder / ROOT_NAME
-            if home.is_dir() or home.is_symlink() or home.is_junction():
-                refuse_links(home)
-                return cls(folder)
-        raise WorkspaceError(f"no {ROOT_NAME} folder at or above {start}. Run `adk-spec init` in the repository's root")
+            if not (home.is_dir() or home.is_symlink() or home.is_junction()):
+                continue
+            if folder.resolve() == person:  # holds no workspace: one made before phase 36 is passed over, and named
+                passed = f": {home} is passed over, as your home folder holds none"
+                continue
+            refuse_links(home)
+            return cls(folder)
+        raise WorkspaceError(
+            f"no {ROOT_NAME} folder at or above {start}{passed}. Run `adk-spec init` in the repository's root"
+        )
 
     @classmethod
     def init(cls, repo: Path) -> Workspace:
-        """The tree made under `repo`, which must hold none yet."""
+        """The tree made under `repo`, which must hold none yet, and not be the home folder."""
+        if repo.resolve() == _home():
+            raise WorkspaceError(f"{repo} is your home folder. Run `adk-spec init` in a repository's root")
         workspace = cls(repo)
         if workspace.home.exists(follow_symlinks=False):  # a dangling link too: written through, it leads elsewhere
             raise WorkspaceError(f"{workspace.home} is already there. Nothing was changed")
@@ -177,9 +187,7 @@ class Workspace:
 
     def _holding(self, folder: Path, file: str) -> list[str]:
         """The sorted names of the folders in `folder` that hold `file`."""
-        if not folder.is_dir():
-            return []
-        return sorted(entry.name for entry in folder.iterdir() if (entry / file).is_file())
+        return _listed(folder, file)[0]
 
     def capabilities(self) -> list[str]:
         return self._holding(self.home / SPECS, SPEC_FILE)
@@ -278,8 +286,9 @@ class Workspace:
         text, as `taken` reads it, but an ID counts only as a requirement's heading under the MODIFIED or REMOVED
         section: one a statement mentions is not changed by it."""
         held: dict[str, set[str]] = {}
+        changes = set(self.changes())  # a folder that holds none is never archived, and stops no change's archive
         for other, text in self._open_deltas():
-            if other != change_id:
+            if other != change_id and other in changes:
                 for req_id in changed_ids(text):
                     held.setdefault(req_id, set()).add(other)
         return {req_id: sorted(others) for req_id, others in held.items()}
@@ -288,9 +297,9 @@ class Workspace:
         """Each delta of each change not archived, as text, with its change: one that is off its grammar, mid-edit,
         still holds its IDs. A change whose state does not read is taken to be open, so its IDs are never handed out
         twice; a delta that will not open stops the command (found by the code review: its IDs went free)."""
-        for change_id in self.changes():
-            folder = self._folder(change_id)
-            try:
+        for change_id in self.names_held():
+            folder = self.home / CHANGES / change_id
+            try:  # a folder that holds no state is taken to be open too (phase 36, from OpenSpec 09a999b)
                 archived = self._state(folder, change_id).status == "archived"  # history grows, and is not read
             except WorkspaceError:
                 archived = False
@@ -301,6 +310,26 @@ class Workspace:
                     change_id,
                     (folder / SPECS / capability / SPEC_FILE).read_bytes().decode("utf-8", errors="replace"),
                 )
+
+    def unread(self, change_id: str | None = None) -> list[Finding]:
+        """What stands where a command looks and none reads: a name under the living `specs/` that is no folder
+        holding `spec.md`, and one under `changes/` that is no folder holding `change.json`; or, given a change, one
+        under its `specs/` (phase 36, from OpenSpec 09a999b and e01ed07). A name with a leading dot, `.gitkeep` say, is
+        passed over. `validate` alone says them: a stray is no fault of a file that is read, and every command that
+        reads a folder stops on such a fault (the code review of phase 36: a `README.md` stopped `rebase`)."""
+        specs = self._folder(change_id) / SPECS if change_id else self.home / SPECS
+        found = [_unread_spec(self.shown(specs / name)) for name in _listed(specs, SPEC_FILE)[1]]
+        if change_id:
+            return found
+        return found + [
+            finding(
+                "change.unread",
+                f"No command reads it: a change is a folder of {CHANGES}/ holding {STATE_FILE}. Restore its "
+                f"{STATE_FILE}, or move it out of {CHANGES}/.",
+                path=self.shown(self.home / CHANGES / name),
+            )
+            for name in _listed(self.home / CHANGES, STATE_FILE)[1]
+        ]
 
     def _placed(self, folder: Path, files: Mapping[str, str]) -> dict[Path, str]:
         """Each of `files` by the path it takes in `folder`. `WorkspaceError` for a path that leaves it."""
@@ -464,6 +493,35 @@ def _text_or_bytes(path: Path) -> str:
             return path.read_bytes().decode("utf-8", errors="replace")
     except OSError as exc:  # found by the fourth audit: one file that would not open stopped every command
         return f"(the file could not be opened: {exc.strerror or exc})"
+
+
+def _home() -> Path:
+    """The person's home folder, which holds no workspace: the skill written there is one their assistant loads in
+    every project, and every repository below would find it (phase 36, from OpenSpec ee9038a). `expanduser` never
+    raises where `Path.home` may."""
+    return Path(os.path.expanduser("~")).resolve()
+
+
+def _listed(folder: Path, file: str) -> tuple[list[str], list[str]]:
+    """The sorted names in `folder`: the folders that hold `file`, and the rest, which no command reads, but a name with
+    a leading dot, `.gitkeep` say."""
+    if not folder.is_dir():
+        return [], []
+    held, strays = [], []
+    for entry in sorted(folder.iterdir()):
+        if (entry / file).is_file():
+            held.append(entry.name)
+        elif not entry.name.startswith("."):
+            strays.append(entry.name)
+    return held, strays
+
+
+def _unread_spec(shown: str) -> Finding:
+    return finding(
+        "spec.unread",
+        f"No command reads it: a spec is <capability>/{SPEC_FILE}. Move it there, or out of {SPECS}/.",
+        path=shown,
+    )
 
 
 def _misnamed(why: str, shown: str) -> Finding:

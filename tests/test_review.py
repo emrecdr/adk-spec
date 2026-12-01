@@ -89,6 +89,16 @@ def test_an_archived_change_is_no_overlap(tmp_path) -> None:
     assert ws.touching("passkeys") == {}
 
 
+def test_a_folder_that_holds_no_change_is_no_overlap_and_its_ids_stay_taken(tmp_path) -> None:
+    """Found by the code review of phase 36: a folder under `changes/` with no `change.json` was named as another open
+    change, whose archive would stop this one, though no command reads it."""
+    ws = seeded(tmp_path)
+    another(ws, OTHER)
+    (tmp_path / ".spec/changes/other/change.json").unlink()
+    assert ws.touching("passkeys") == {}
+    assert "REQ-AUTH-002" in ws.taken(ws.specs()[0])
+
+
 @pytest.mark.parametrize("command", [("rebase", "passkeys"), ("check", "passkeys", "--no-model")])
 def test_a_command_that_leaves_a_draft_to_be_read_writes_the_view(tmp_path, capsys, command) -> None:
     seeded(tmp_path)
@@ -110,7 +120,7 @@ def test_an_approved_change_edited_since_is_given_the_view_again(tmp_path) -> No
 
 
 def test_a_heading_inside_a_fence_is_no_change() -> None:
-    fenced = OTHER.replace("### REQ-AUTH-002:", "```\n### REQ-AUTH-002:", 1).replace("ten failed", "ten failed\n```", 1)
+    fenced = OTHER.replace("### REQ-AUTH-002:", "```\n### REQ-AUTH-002:", 1).replace("attempts.", "attempts.\n```", 1)
     assert changed_ids(OTHER) == ["REQ-AUTH-002"] and changed_ids(fenced) == []
 
 

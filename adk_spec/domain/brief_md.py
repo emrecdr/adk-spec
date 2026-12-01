@@ -39,6 +39,18 @@ def markers(text: str) -> list[str]:
     return [found[0] for found in MARKER.finditer(text)]
 
 
+#: A code span: a run of backticks, and what stands before the next run of as many on the line.
+_CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
+
+
+def open_markers(text: str) -> list[str]:
+    """Every marker in `text`, whose fences close, outside code: one in a code span or a fence quotes the syntax,
+    and asks nothing (the code review of phase 36: a requirement that names it was sent back on every try)."""
+    lines = lines_of(text)
+    prose = (line for line, fenced in zip(lines, fenced_lines(lines), strict=True) if not fenced)
+    return markers(_CODE_SPAN.sub("", "\n".join(prose)))
+
+
 def malformed(text: str) -> int:
     """How often `text` begins a marker that is none. Such a line is counted as no open point, or runs on to the
     next `]` and takes what stands between into its question."""

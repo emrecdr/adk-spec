@@ -17,6 +17,7 @@ Only verbs that read are used here, and `GIT_OPTIONAL_LOCKS=0` keeps even those 
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -24,7 +25,7 @@ from pathlib import Path
 from ..domain.verify import parts_of_diff
 from .layout import ROOT_NAME
 from .process import Completed, TimedOut, on_path, run
-from .skill import SKILL_PARTS
+from .skill import PLACES
 
 #: How long one git command may run, in seconds.
 GIT_TIMEOUT_S: float = 30
@@ -50,9 +51,10 @@ _SETTLED = {
     "diff.mnemonicPrefix": "false",
 }
 _PLAIN = ("--no-color", "--no-ext-diff", "--no-textconv")
-#: The folder's own files, without this package's tree or the skill `init` writes: a pathspec git reads from the
-#: folder it runs in. Found by the code review: listed with the code, the skill's rules read as the code's own.
-_LEFT_OUT = (f":(exclude,icase){ROOT_NAME}", f":(exclude,icase){'/'.join(SKILL_PARTS[:-1])}")
+#: The folder's own files, without this package's tree, the skill `init` writes or the copy the README names: a
+#: pathspec git reads from the folder it runs in. Found by the code review: listed with the code, the skill's rules
+#: read as the code's own.
+_LEFT_OUT = tuple(f":(exclude,icase){path}" for path in (ROOT_NAME, *("/".join(parts[:-1]) for parts, _ in PLACES)))
 
 
 class GitError(Exception):
@@ -299,10 +301,14 @@ def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", tr
 
 def _binary(root: Path, paths: list[str], *, trust: bool) -> list[str]:
     """Which of `paths` the repository's own `.gitattributes` makes binary, `binary` or `-diff`, so that a diff shows
-    each on one line: asked of git once, where the bytes alone were past the limit (the code review of phase 24)."""
-    said = git(root, "check-attr", "-z", "binary", "diff", "--", *paths, trust=trust).split("\0")
-    held = zip(said[0::3], said[1::3], said[2::3], strict=False)
-    return [path for path, name, value in held if (name, value) in (("binary", "set"), ("diff", "unset"))]
+    each on one line: asked of git where the bytes alone were past the limit (the code review of phase 24), 100
+    paths at a time, as 500 long ones passed Windows' limit on a command line (phase 36). `binary` unsets `diff`, so
+    `diff` alone is asked."""
+    found: list[str] = []
+    for some in itertools.batched(paths, 100, strict=False):
+        said = git(root, "check-attr", "-z", "diff", "--", *some, trust=trust).split("\0")
+        found += [path for path, value in zip(said[0::3], said[2::3], strict=False) if value == "unset"]
+    return found
 
 
 def _size(path: Path) -> int:

@@ -14,8 +14,10 @@ import re
 from .model import GrammarError, Requirement, Retired, Scenario, Spec
 from .text import lines_of, normalise, sha256_of
 
-FENCE = "```"
 SECTIONS = ("## Purpose", "## Requirements", "## Retired")
+#: A line that opens a code fence, as CommonMark reads one: three backticks or tildes or more, and no backtick in a
+#: backtick fence's info string, so a line opening with inline code opens none (phase 36, from OpenSpec a6cd3bc).
+_OPENS = re.compile(r"(`{3,})[^`]*|(~{3,}).*")
 _TITLE = re.compile(r"# (\S.*)")
 _HEADING = re.compile(r"#{1,6} ")
 _REQUIREMENT = re.compile(r"### (REQ-\S+): (\S.*)")
@@ -25,17 +27,25 @@ _RETIRED = re.compile(r"- (REQ-\S+): (\S.*) \(removed by ([^()]+)\)")
 
 
 def fenced_lines(lines: list[str]) -> list[bool]:
-    """For each line, whether it stands inside a code fence or is one of its two marker lines. A fence that is
-    never closed is refused at its opening line: it would take every later heading for text, in silence."""
-    inside, held, opened = False, [], 0
+    """For each line, whether it stands inside a code fence or is one of its two marker lines. Only a line of the
+    fence's own character, as long as its opening line's or longer and with nothing after it, closes it. A fence
+    that is never closed is refused at its opening line: it would take every later heading for text, in silence."""
+    held: list[bool] = []
+    fence, opened = "", 0
     for at, line in enumerate(lines):
-        marker = line.startswith(FENCE)
-        held.append(inside or marker)
-        if marker:
-            inside = not inside
-            opened = at
-    if inside:
-        raise GrammarError(opened + 1, "this code fence is never closed: end it with a line of three backticks")
+        if fence:
+            held.append(True)
+            closing = line.rstrip()
+            if closing.startswith(fence) and not closing.strip(fence[0]):
+                fence = ""
+        elif found := _OPENS.fullmatch(line):
+            held.append(True)
+            fence, opened = found[1] or found[2], at
+        else:
+            held.append(False)
+    if fence:
+        kind = "backticks" if fence[0] == "`" else "tildes"
+        raise GrammarError(opened + 1, f"this code fence is never closed: end it with a line of {len(fence)} {kind}")
     return held
 
 

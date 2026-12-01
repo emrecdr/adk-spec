@@ -16,6 +16,7 @@ ENTRY = {"type": "stdio", "command": "adk-spec-mcp"}
 
 
 def _initialised(root, capsys) -> str:
+    root.mkdir(exist_ok=True)  # `init` makes no folder that is not there (phase 36)
     capsys.readouterr()
     assert run(root, "init", "--no-explore") == 0
     return capsys.readouterr().out

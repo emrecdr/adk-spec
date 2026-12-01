@@ -4,7 +4,7 @@
 - **`[Built: Phases 1–13]`** — Implemented, reviewed and merged; every phase on the roadmap in [plans/README.md](superpowers/plans/README.md) is built. Brought up to date with the code on 22 November 2026.
 - **`[Built: Phase 15]`** — Research during planning: `propose` reads the code and the project's installed libraries offline before the brief, which asks only what the code cannot answer, in order of what depends on what; `yes` takes a suggestion.
 - **`[Built: Phase 14]`** — The second interface, decided by the owner on 22 November 2026 and built: `adk-spec-mcp`, an MCP server inside coding assistants.
-- **`[Built: Phases 16–34]`** — Each in the roadmap's table. In this guide: the approver's view, the reports and the evidence (P16–P18); the skill and `.mcp.json` that `init` writes for your coding assistant (P23, P28); the code graph beside the reading (P29–P30, P33–P34); on Windows, what a command starts ends with it (P32). Brought up to date on 1 December 2026.
+- **`[Built: Phases 16–36]`** — Each in the roadmap's table. In this guide: the approver's view, the reports and the evidence (P16–P18); the skill and `.mcp.json` that `init` writes for your coding assistant (P23, P28); the code graph beside the reading (P29–P30, P33–P34); on Windows, what a command starts ends with it (P32); what OpenSpec and Spec Kit met, checked here: `validate` reads the config and names what no command reads, `init` refuses the home folder (P36). Brought up to date on 1 December 2026.
 
 > **Core Thesis:** **Models draft, explore, clarify, and judge; Python owns the files, requirement IDs, structural checks, SHA-256 approvals, secret/key guards, and atomic spec merge.** Every capability—whether you run `adk-spec` today or after Phase 13—keeps human decisions cleanly separated from deterministic guardrails.
 
@@ -133,7 +133,9 @@ adk-spec models
 #        as drafted with its evidence, for you to keep, edit or delete
 #      - .claude/skills/adk-spec/SKILL.md and .mcp.json: how your coding assistant uses adk-spec [Built: P23, P28]
 #    (--no-explore keeps init offline, with no model call; --refresh reads the code again later, and gives the
-#    skill adk-spec's text now where it holds one adk-spec wrote, keeping one you edited.)
+#    skill adk-spec's text now where it holds one adk-spec wrote, keeping one you edited; the copy you made in
+#    .agents/skills/ for Antigravity too [Built: P36]. Run it in the repository's root: init refuses the home
+#    folder and a folder that is not there.)
 adk-spec init
 ```
 

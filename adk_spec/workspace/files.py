@@ -23,8 +23,9 @@ class NotTextError(ValueError):
 
 #: Whether this is Windows, where another program, an antivirus or an indexer, holds a file a moment.
 WINDOWS = os.name == "nt"
-#: How often a move is tried there, and how long the first wait is: each wait doubles, a third of a second in all.
-REPLACE_TRIES = 5
+#: How often a move is tried there, and how long the first wait is: each wait doubles, about 5 s in all, as an
+#: antivirus scans a file just closed (phase 36, from OpenSpec b30672c; a third of a second before).
+REPLACE_TRIES = 9
 REPLACE_WAIT_S = 0.02
 
 
@@ -106,8 +107,9 @@ def write_all(files: Mapping[Path, str]) -> None:
 
 
 def _replace(temporary: Path, path: Path) -> None:
-    """`temporary` moved over `path`. On Windows a PermissionError is tried again a few times, briefly: a file another
-    program holds a moment is free a moment later. Elsewhere it is a refusal, said at once."""
+    """`temporary` moved over `path`. On Windows a PermissionError is tried again for about 5 s, each wait doubling:
+    a file another program holds a moment is free a moment later. One that never frees, a read-only `path` say, is
+    refused after the last try. Elsewhere it is a refusal, said at once."""
     for attempt in range(REPLACE_TRIES if WINDOWS else 1):
         try:
             os.replace(temporary, path)

@@ -60,6 +60,9 @@ SEVERITY: dict[str, Severity] = {
     "brief.marker-malformed": "ERROR",
     "brief.marker-unresolved": "WARNING",
     "change.unreadable": "ERROR",
+    "change.unread": "WARNING",
+    "spec.unread": "WARNING",
+    "config.invalid": "ERROR",
     UNREAD: "ERROR",
     "change.missing-brief": "ERROR",
     "change.no-deltas": "ERROR",
@@ -170,7 +173,8 @@ def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str], 
     for req in (*delta.added, *delta.modified):
         found += _of_requirement(req, delta.capability)
     held = {req.id: req for req in living.requirements} if living else {}
-    taken = {*held, *(gone.id for gone in living.retired)} if living else set()
+    retired = {gone.id: gone.change for gone in living.retired} if living else {}
+    taken = {*held, *retired}
     found += _of_purpose(delta, living)
     found += [
         finding(
@@ -182,7 +186,7 @@ def validate_delta(delta: Delta, living: Spec | None, bases: Mapping[str, str], 
         if req.id in taken
     ]
     for target in targets:
-        found += _of_target(target.id, held, bases, delta.capability, change)
+        found += _of_target(target.id, held, retired, bases, delta.capability, change)
     found += [
         finding(
             "delta.drops-scenario",
@@ -229,9 +233,23 @@ def _of_purpose(delta: Delta, living: Spec | None) -> list[Finding]:
 
 
 def _of_target(
-    req_id: str, held: Mapping[str, Requirement], bases: Mapping[str, str], capability: str, change: str
+    req_id: str,
+    held: Mapping[str, Requirement],
+    retired: Mapping[str, str],
+    bases: Mapping[str, str],
+    capability: str,
+    change: str,
 ) -> list[Finding]:
-    """What a modified or removed ID shows: it must be in the living spec, and unchanged there since it was based."""
+    """What a modified or removed ID shows: it must be in the living spec, and unchanged there since it was based.
+    One another change retired is said so: its number is never given again, so ADDED cannot take it back."""
+    if req_id in retired:
+        return [
+            finding(
+                "delta.target-missing",
+                f"{req_id} was removed from `{capability}` by `{retired[req_id]}`. Take it out of this delta; to "
+                "keep it, add its behaviour under ADDED as a new requirement.",
+            )
+        ]
     if req_id not in held:
         return [
             finding(
