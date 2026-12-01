@@ -287,8 +287,7 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
 def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[Finding]:
     """What a brief shows. `raw` is its text, where the clarification markers are counted. A change that says it
     changes no spec (`skip_specs`) names no capability (an outside audit of 1805963)."""
-    needed = {"Why": bool(brief.why), "What changes": bool(brief.what_changes)}
-    needed["Capabilities"] = skip_specs or bool(brief.capabilities)
+    needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": skip_specs or brief.capabilities}
     found = [
         finding("brief.section-empty", f"The brief's `{name}` section is empty. Fill it in.")
         for name, held in needed.items()

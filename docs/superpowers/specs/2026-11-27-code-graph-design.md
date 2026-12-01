@@ -139,3 +139,19 @@ the reading cached a file, may leave a graph of the earlier text under the new c
 from it. adk-spec does not read the kept graph back: building it costs about a second, below the 10 MB cap, and a
 graph another tool built keeps that tool's rules for tests and exclusions.
 
+
+## After the outside audit (phase 31)
+
+Checked in `docs/superpowers/specs/2026-12-01-outside-audit-1805963-design.md`, and told to adk-review's session
+(amb #743):
+
+- **A member is a lead only where the code may truly not define it.** On adk-spec itself the rule above named 8 of 11
+  real members. Now a member the class sets through `self.` or `cls.` is defined; a base outside the repository may
+  define any member, as may one the repository makes some other way than a class (`Base = declarative_base()`);
+  Python's own bases (`object`, `Exception`, `ABC`, `Protocol`, `Generic`) are asked. The class's lines are this
+  repository's own, as the graph was built from them.
+- **codegraph is pinned by commit in the dependency itself**, `codegraph @ git+https://…@<commit>`, not as a uv git
+  source alone, which a wheel's metadata drops: PyPI's `codegraph` is another author's. Dependabot leaves it.
+- **A caller through a re-export** (`from pkg import Engine`, defined in `pkg/core.py`) is no importer of
+  `pkg/core.py` in codegraph's `importers` and `tests_for`, so the plan's reach misses it: a change request to
+  codegraph's session (amb #740), which takes it to adk-review's first, as it changes their blast radius.

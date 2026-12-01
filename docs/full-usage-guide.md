@@ -228,7 +228,7 @@ Point your coding agent at `.spec/changes/let-users-sign-in-with-a-passkey/` (`b
 adk-spec verify let-users-sign-in-with-a-passkey
 ```
 What happens inside `verify`:
-- **Phase 9 `[Built]`:** Runs your `[verify] test` command (`uv run pytest -q`) first, says what it runs, and shows the model and the report the end of its output, scrubbed. A failing run blocks "verified" whatever the verdicts, unless `--override "<reason>"`.
+- **Phase 9 `[Built]`:** Runs your `[verify] test` command (`uv run pytest -q`) first, says what it runs, and shows the model and the report the end of its output, scrubbed. A failing run blocks "verified" whatever the verdicts, unless `--override "<reason>"`. A change with nothing to judge and no test run (one set to change no spec, with no test command) is not verified either: its next step names the test command to set, or `--override` `[Built: P31]`.
 - **Phase 3 & 6 `[Built]`:** Computes the real diff (tracked + untracked non-ignored files, minus `.spec/`, `[repository] exclude`, and private-key files), scrubs secret shapes, asks the LLM for per-requirement verdicts (`met`/`unmet`/`unclear`) with exact line quotes, and **downgrades any `met` whose quote isn't literally in the diff to `unclear`**.
 - Writes `reports/verify.md`. Re-run `verify` as many times as you need while finishing code! Once all requirements read `met`, `next` says `run adk-spec archive ...`.
 - **Phase 16 `[Built]`:** also writes, as one set with the record, the change's `evidence.md`: each quote a `met` verdict of

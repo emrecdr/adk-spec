@@ -190,6 +190,12 @@ class Verification(_Held):
         """Whether every run of the project's tests passed: true where none was run."""
         return all(outcome == PASSED for outcome in self.tests.values())
 
+    @property
+    def judged(self) -> bool:
+        """Whether anything was judged: a requirement's verdict or a run of the project's tests. Where nothing was,
+        nothing is shown met (an outside audit of 1805963)."""
+        return bool(self.verdicts or self.tests)
+
 
 class ChangeState(_Held):
     """A change's state file: what neither a folder's place nor a chat records."""

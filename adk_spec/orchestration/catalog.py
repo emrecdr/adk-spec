@@ -19,6 +19,10 @@ from .settings import provider
 SHOWN = ("vendor", "model_picker_enabled", "policy.state", "capabilities.type")
 
 
+#: How long a provider's list is waited for, on either arm.
+LIST_TIMEOUT_S = 30
+
+
 class CatalogError(Exception):
     """The provider would not list its models: its own words."""
 
@@ -44,7 +48,7 @@ def _copilot() -> list[dict[str, Any]]:
     auth = Authenticator()
     key = auth.get_api_key()
     base = (auth.get_api_base() or COPILOT_API).rstrip("/")
-    with httpx.Client(timeout=30) as client:
+    with httpx.Client(timeout=LIST_TIMEOUT_S) as client:
         reply = client.get(f"{base}/models", headers=get_copilot_default_headers(key))
     try:
         body = reply.json()
@@ -61,12 +65,12 @@ def _copilot() -> list[dict[str, Any]]:
 
 
 def _gemini() -> list[dict[str, Any]]:
-    """Google's list, by google-genai, which reads a key or a project its own way, given up after 30 seconds as
-    Copilot's is (an outside audit of 1805963: with none, a stalled network held the command)."""
+    """Google's list, by google-genai, which reads a key or a project its own way, given up as Copilot's is (an
+    outside audit of 1805963: with no timeout, a stalled network held the command)."""
     from google import genai
     from google.genai import types
 
-    listed = genai.Client(http_options=types.HttpOptions(timeout=30_000)).models.list()  # milliseconds
+    listed = genai.Client(http_options=types.HttpOptions(timeout=LIST_TIMEOUT_S * 1000)).models.list()  # in ms
     return [{"id": (model.name or "").removeprefix("models/"), "display_name": model.display_name} for model in listed]
 
 

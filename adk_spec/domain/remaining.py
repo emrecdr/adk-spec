@@ -37,7 +37,7 @@ def remaining(verdicts: Sequence[Verdict], groups: Sequence[TaskGroup], touched:
         if verdict.verdict == "met":
             continue
         serving = [task for task in tasks if verdict.id in task.requirements]
-        # `./` names the whole repository, no file (an outside audit of 1805963: it was listed as a blank path).
+        # The top folder names no file (an outside audit of 1805963: it was listed as a blank path).
         named = dict.fromkeys(path for task in serving for one in task.files if (path := task_path(one)))
         left.append(
             Left(

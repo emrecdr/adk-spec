@@ -258,6 +258,16 @@ def test_a_change_with_nothing_judged_and_no_test_run_is_not_verified_unless_a_p
     assert (by_hand.status, by_hand.verification.override) == ("verified", "a refactor, read by hand")
 
 
+def test_a_verification_that_judged_nothing_names_the_way_out() -> None:
+    """The code review of phase 31: verified with nothing judged and no test run, the change stayed approved and its
+    next step said to verify again, which ended the same way each time; over MCP no `--override` can be given."""
+    from adk_spec.domain.lifecycle import verified
+
+    held = verified(approved("standard"), {}, base="c0", diff="sha256:d", at="t")
+    said = phrase(held, [], [])
+    assert "[verify] test" in said and '`adk-spec verify passkeys --override "<why>"`' in said, said
+
+
 def test_where_the_work_began_is_kept_however_often_a_change_is_approved() -> None:
     from adk_spec.domain.lifecycle import approve
 

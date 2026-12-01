@@ -88,13 +88,14 @@ def test_the_runs_own_environment_is_not_an_editors_path_and_an_install_after_it
     """Found by the code review of phase 28: under `uv run`, the checkout's own `.venv` is on PATH, which an editor's
     PATH does not hold, and the hint was never said. An outside audit of 1805963: it stands first there, and the
     installed tool after it was never looked for, so every `init` named an install already made."""
-    own, tool = tmp_path / "venv-bin", tmp_path / "tool-bin"
+    own, tool = tmp_path / "venv" / "bin", tmp_path / "tool-bin"
     for folder in (own, tool):
-        folder.mkdir()
+        folder.mkdir(parents=True)
         program = folder / ("adk-spec-mcp.exe" if os.name == "nt" else "adk-spec-mcp")
         program.write_bytes(b"")
         program.chmod(0o755)
-    monkeypatch.setattr(sys, "executable", str(own / "python"))
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / "venv"))
+    monkeypatch.setattr(sys, "base_prefix", str(tmp_path / "base"))
     monkeypatch.setenv("PATH", str(own))
     assert not cli._editor_finds("adk-spec-mcp")
     monkeypatch.setenv("PATH", os.pathsep.join([str(own), str(tool)]))

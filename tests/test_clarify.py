@@ -345,12 +345,15 @@ def test_the_persons_answers_are_kept_in_context_md_and_scrubbed(tmp_path, monke
     assert key not in context and context.index("## The person's answers") < context.index("## What was read")
 
 
+class Typed(io.StringIO):
+    """Input a person types at a terminal."""
+
+    def isatty(self) -> bool:
+        return True
+
+
 def test_a_person_typing_at_a_terminal_is_shown_where_to_answer(tmp_path, monkeypatch, capsys, fake_provider) -> None:
     """The audit of 25 November (U6): the question round showed no mark of where to type."""
-
-    class Typed(io.StringIO):
-        def isatty(self) -> bool:
-            return True
 
     seeded(tmp_path)
     fake_provider.answers_when(TRIAGE, STANDARD)
@@ -365,10 +368,6 @@ def test_an_answer_typed_at_a_terminal_is_read_with_its_line_editable(monkeypatc
     """An outside audit of 1805963: read as a raw line, an arrow key printed `^[[D` at `answer> ` on macOS and Linux.
     `input` edits the line where `readline` is there; the end of the input is an empty answer, as before."""
     from adk_spec.interfaces import cli
-
-    class Typed(io.StringIO):
-        def isatty(self) -> bool:
-            return True
 
     prompts = []
 
@@ -391,10 +390,6 @@ def test_an_answer_typed_at_a_terminal_is_read_with_its_line_editable(monkeypatc
 def test_no_prompt_is_written_where_the_output_goes_to_a_pipe(tmp_path, monkeypatch, capsys, fake_provider) -> None:
     """Found by the code review of phase 22: typed at a terminal, piped to `tee`, the prompt glued itself to the next
     line a script reads."""
-
-    class Typed(io.StringIO):
-        def isatty(self) -> bool:
-            return True
 
     seeded(tmp_path)
     fake_provider.answers_when(TRIAGE, STANDARD)

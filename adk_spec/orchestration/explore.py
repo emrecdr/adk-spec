@@ -24,7 +24,7 @@ from ..domain.drafts import ReviewDraft, ScoutDraft, SurveyDraft
 from ..domain.model import Statement
 from ..domain.text import counted, plain
 from ..workspace.context import graph_text
-from ..workspace.graph import ranked, ranked_text, undefined
+from ..workspace.graph import ranked, ranked_text
 from ..workspace.source import Source, merged
 from .gate import AGAIN, GIVE_UP, OK, checked, tries_key
 from .graph import NONE, SOME, _app, _ended
@@ -169,8 +169,7 @@ def _new(state: Mapping[str, Any], files: Sequence[str], folders: Sequence[str],
             upto, total = reached[path]
             wanted += [(f"{path}:{upto + 1}-{total}", f"file {path}:{upto + 1}")] if upto < total else []
         else:
-            for _ in range(len(cut)):  # each read on starts past the one before, so the chain ends
-                path = cut.get(path, path)
+            path = cut.get(path, path)
             wanted.append((path, f"file {path}"))
     listed = [(one, f"folder {one.strip().strip('/')}") for one in folders]
     sought = [(one, f"search {one.strip()}") for one in searches]
@@ -196,7 +195,8 @@ def _look(
     for path, text in got.texts.items():
         seen[path] = merged(seen.get(path, ""), text)
     reached = dict(state.get(_REACHED) or {})
-    cut = {**(state.get(_CUT) or {}), **got.cut}
+    # Each points at where its last read stopped: a read on cut again moves on what it read on from.
+    cut = {asked: got.cut.get(onward, onward) for asked, onward in (state.get(_CUT) or {}).items()} | got.cut
     for path, (first, upto, total) in got.reached.items():
         if first == 1 or (path in reached and first == reached[path][0] + 1):  # read on from its top
             reached[path] = [upto, total]
@@ -305,7 +305,7 @@ def _leads(state: Mapping[str, Any], statements: Sequence[Statement], source: So
     graph = source.graph()
     floor = sum(1 for one in graph.unparsed() if one.why != "not Python")
     at_least = f" (of the files that parsed: {counted(floor, 'Python file')} did not)" if floor else ""
-    for number, name in undefined(graph, statements, source.lines):
+    for number, name in source.undefined(statements):
         lines.append(f"- Statement {number} names `{name}`, which the code defines nowhere{at_least}")
     return "\n".join(lines)
 

@@ -53,7 +53,7 @@ your longest timeout or in the background, wait for it to end, and run it once f
 ## What stays the person's
 
 A request to build or fix something is planned first: once `propose` ends, edit no project code until status
-shows it approved. Write no file in `.spec/` by hand, but for ticking a task's box; where the repository has no
+shows it approved. Create no file in `.spec/` by hand: `propose` writes a change, and where the repository has no
 `.spec/`, ask the person to run `adk-spec init`.
 
 Never run `adk-spec approve`, `adk-spec archive`, `adk-spec init`, any command with `--override`, or one that names
@@ -82,7 +82,7 @@ SHIPPED = frozenset(
         "sha256:ed51f2d572f68659c5618cc99be09ad981ef2c0863dca489a948e22ec9d278f0",  # 83bd317
         "sha256:b581cfcb44924462d53add2a3e76ada3efaa4db63aae9dcbf8bba4a6d7ffc33d",  # a22a99c
         "sha256:570612a819a5952f5e8c5922a18e059d44007a612e8cd7cfa0bae6b60602650f",  # phase 23
-        "sha256:13d2c45a0742737331f4bf84146eab975fc8bacfbc8bc62d7e352be2662b65a7",  # phase 31
+        "sha256:23ac4099b6f75c7492ed4bbf649406e3c5f3496c1001180355ce690dacc53667",  # phase 31
     }
 )
 

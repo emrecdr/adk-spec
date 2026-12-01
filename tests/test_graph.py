@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import pytest
 from codegraph import build, store
-from conftest import _git, repository
+from conftest import ROOT, _git, repository
 
 from adk_spec.domain.model import Statement
+from adk_spec.domain.text import lines_of
 from adk_spec.workspace.graph import ranked, ranked_text, reach_text, undefined
 from adk_spec.workspace.source import Source
 
@@ -86,6 +87,26 @@ def test_a_member_set_in_a_method_or_taken_from_a_base_outside_is_no_lead() -> N
     assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Reader.close"), (1, "Plain.root")]
 
 
+def test_a_base_made_otherwise_is_open_and_one_python_has_is_asked() -> None:
+    """The code review of phase 31: a base the repository makes some other way than a class (SQLAlchemy's
+    `Base = declarative_base()`) was followed as a class and named its members defined nowhere; any outside base but
+    `object` hid every lead, though Python can list what `Exception` or `ABC` holds; and a name anywhere in the class
+    (a docstring, `self.handle.close()`) passed for one the class sets."""
+    files = {
+        "app/base.py": "Base = declarative_base()\n",
+        "app/user.py": "from app.base import Base\n\nclass User(Base):\n    pass\n",
+        "app/job.py": "from abc import ABC\n\nclass Job(ABC):\n    pass\n\nclass Boom(Exception):\n    pass\n",
+        "app/reader.py": (
+            'class Reader:\n    """Never call stop."""\n\n    def __init__(self, handle):\n'
+            "        self.handle = handle\n\n    def end(self):\n        self.handle.close()\n"
+        ),
+    }
+    note = "`User.query`, `Job.run`, `Boom.code`, `Boom.args`, `Reader.handle`, `Reader.close` and `Reader.stop`"
+    statements = [Statement(kind="exists", path="app/reader.py", line=1, quote="x", note=note)]
+    found = undefined(build(files, commit="c"), statements, _lines_of(files))
+    assert found == [(1, "Job.run"), (1, "Boom.code"), (1, "Reader.close"), (1, "Reader.stop")]
+
+
 def test_a_class_whose_lines_cannot_be_read_names_no_lead() -> None:
     """What the reading cannot show cannot be checked: a lead rests on the class's own text."""
     files = {"app/plain.py": "class Plain:\n    pass\n"}
@@ -99,23 +120,21 @@ def test_codegraph_is_pinned_by_commit_where_every_installer_reads_it() -> None:
     the dependency itself, the lock holds the same one, and Dependabot leaves it: a bump is a reviewed change."""
     import re
     import tomllib
-    from pathlib import Path
 
-    root = Path(__file__).resolve().parent.parent
-    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     (named,) = [one for one in project["project"]["dependencies"] if one.startswith("codegraph")]
     pinned = re.fullmatch(r"codegraph @ git\+https://github\.com/emrecdr/codegraph@([0-9a-f]{40})", named)
     assert pinned, named
     assert project["tool"]["hatch"]["metadata"]["allow-direct-references"] is True
-    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+    lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     (locked,) = [one for one in lock["package"] if one["name"] == "codegraph"]
     assert locked["source"]["git"].endswith(f"#{pinned[1]}")
-    bot = (root / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    bot = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
     assert '- dependency-name: "codegraph"' in bot
 
 
 def _lines_of(files: dict[str, str]):
-    return lambda path: files[path].split("\n")
+    return lambda path: lines_of(files[path])
 
 
 def test_a_definition_is_read_by_its_file_and_name_and_an_unknown_one_whole(tmp_path) -> None:

@@ -60,8 +60,8 @@ spans other repositories is started by the person in a terminal, with `adk-spec 
 them.
 
 A change lives in `.spec/changes/<id>/`. A request to build or fix something is planned first: once propose ends,
-edit no project code until status shows it approved. Write no file in `.spec/` by hand, but for ticking a task's
-box; where the repository has no `.spec/`, ask the person to run `adk-spec init` in a terminal. Approving and
+edit no project code until status shows it approved. Create no file in `.spec/` by hand: propose writes a change,
+and where the repository has no `.spec/`, ask the person to run `adk-spec init` in a terminal. Approving and
 archiving are the person's decisions: when a change is ready, tell them to run `adk-spec approve <id>` in a
 terminal, and once it is verified `adk-spec archive <id>`. Never approve, archive or set a finding aside for them.
 Once it is approved, implement it: read brief.md, the specs, context.md and design.md in its folder, then work

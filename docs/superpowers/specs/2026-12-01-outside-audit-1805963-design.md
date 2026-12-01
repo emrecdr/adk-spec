@@ -25,8 +25,8 @@ tasks": this phase builds the twelve that held and are worth their cost. No mode
    dependency is now a direct reference by commit, which Hatch is allowed to keep, and Dependabot leaves it: a bump
    stays a reviewed change of the rev, decided with adk-review's session.
 5. **U5: the skill and the MCP server say where planning stops.** A request to build or fix something through
-   adk-spec writes no project code until `status` shows the change approved; and no file under `.spec/` is written by
-   hand, `init` being the person's.
+   adk-spec writes no project code until `status` shows the change approved; and no file in `.spec/` is created by
+   hand: `propose` writes a change, and `init` is the person's.
 6. **H6: `init` names an install only where an editor would not find it.** Run through `uv run`, the checkout's own
    `.venv` stands first on PATH, and the installed tool after it was never looked for.
 7. **H10: no change is verified with nothing judged and no test run.** A change with no delta (`skip_specs`, set by
@@ -51,6 +51,28 @@ tasks": this phase builds the twelve that held and are worth their cost. No mode
 | H7.3, H8, H12.1, H13.3, U1.3, U2.2, U3.1, A3, A4, C4 | Decided before | The roadmap and the phase 17, 22, 23, 24 and 30 designs |
 | C1, C6b | Waits | Live calls: the owner's go-ahead |
 
+## After the review
+
+One cleanup review (four reviewers) and one code review, their findings applied in one pass, each tested:
+
+- **Nothing judged names its way out.** Left approved, the change's next step said to verify again, which ended the
+  same way each time, and over MCP no `--override` can be given. `Verification.judged` is now the one rule:
+  `verified` reads it, and the next step names the test command to set, or `verify <id> --override "<why>"`.
+- **The member rule, tightened** (both reviews): a base the repository makes some other way than a class is open; one
+  of Python's own (`object`, `Exception`, `ABC`, `Protocol`, `Generic`) is asked for the member rather than taken as
+  open; a member counts as set only through `self.` or `cls.`, as a word in a docstring or `self.handle.close()` hid
+  a lead; the graph is asked before a file is read; and the class's lines are this repository's own
+  (`Source.undefined`), as a path under a `--with` repository's name was read from that one.
+- **One rule for PATH less adk-spec's own environment** (`process.without_own`), used by the test runner and by
+  `init`'s hint, which had grown a second, different one.
+- **`.` is the top folder too**, as `./` is, in a task's `files`.
+- **The skill and the server say "create no file in `.spec/` by hand"**, not "write none": a step `status` names may
+  be an edit of one.
+- **Smaller:** a cut read's chain resolved where it is recorded; a read's end computed once; one timeout for both
+  arms' model lists; test helpers reused.
+- **Left:** a task naming the top folder still reads as touching no file beside a `[P]` neighbour (rare, and before
+  this phase too); a `context.md` written past its cap is scrubbed again on each read, about 4 ms.
+
 ## Calls made in the design (the builder's)
 
 - **H2 reads the class's own lines** rather than asking codegraph to hold attributes set in methods: adk-spec reads
@@ -58,4 +80,4 @@ tasks": this phase builds the twelve that held and are worth their cost. No mode
 - **H4 changes nothing for a plain path**, which reads on from the line it reached, as before.
 - **H13 scrubs only a text past its cap**: one within it reaches the plugin whole.
 - **H10 asks for one verdict or one test run**: a change with a delta always has a verdict, so only the hand-set
-  `skip_specs` meets the rule.
+  `skip_specs` meets the rule. A change verified before this phase with nothing judged keeps its status.
