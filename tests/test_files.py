@@ -28,13 +28,11 @@ def test_on_windows_a_file_held_a_moment_by_another_program_is_written_all_the_s
 
 def test_on_windows_a_held_file_is_waited_for_about_five_seconds(tmp_path, monkeypatch) -> None:
     """Phase 36, from OpenSpec b30672c: an antivirus scans a file just closed, past the third of a second waited."""
+    from conftest import held_open_from
+
     waited: list[float] = []
-
-    def held(*_args):
-        raise PermissionError("held by another program")
-
+    held_open_from(monkeypatch, nth=1)
     monkeypatch.setattr(files, "WINDOWS", True)
-    monkeypatch.setattr(files.os, "replace", held)
     monkeypatch.setattr(files.time, "sleep", waited.append)
     with pytest.raises(PermissionError):
         files.write_all({tmp_path / "a.md": "text\n"})

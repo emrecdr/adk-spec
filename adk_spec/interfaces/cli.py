@@ -110,7 +110,7 @@ from ..workspace.context import (
     profile_text,
 )
 from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
-from ..workspace.files import NotTextError, append_text, read_text
+from ..workspace.files import SAVE_AS_UTF8, NotTextError, append_text, read_text
 from ..workspace.git import DIFF_MAX_CHARS, GitError, committed_text, head, is_repository, resolves
 from ..workspace.graph import reach_text
 from ..workspace.layout import (
@@ -183,11 +183,7 @@ class UsageError(Exception):
 
 
 class _Parser(argparse.ArgumentParser):
-    """argparse's, its every error ending with where to look next, and in no colour: Python 3.14's help is coloured
-    on a terminal, and the filter on the way out spelled each colour out (the code review of phase 36)."""
-
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
-        super().__init__(*args, **{**kwargs, "color": False})
+    """argparse's, its every error ending with where to look next."""
 
     def error(self, message: str) -> NoReturn:
         super().error(f"{message}\n{PROG}: --help lists every command and flag")
@@ -247,7 +243,9 @@ class _Top(_Parser):
 
 
 def _parser() -> _Top:
-    parser = _Top(prog=PROG, description="Spec-driven development on Google ADK.")
+    # In no colour, which each command's parser takes from this one: Python 3.14's help is coloured on a terminal,
+    # and the filter on the way out spelled each colour out (the code review of phase 36).
+    parser = _Top(prog=PROG, description="Spec-driven development on Google ADK.", color=False)
     parser.add_argument("--version", action="version", version=f"{PROG} {metadata.version('adk-spec')}")
     parser.add_argument("--root", default=".", help="a folder in the repository to work in (default: this one)")
     commands = parser.commands = parser.add_subparsers(metavar="command", parser_class=_Parser)
@@ -445,16 +443,13 @@ def _skill(workspace: Workspace) -> None:
 
 
 def _skipped(shown: str, exc: Exception) -> None:
-    """A file `init` could not write, said on one line: never a failed `init` (the code review of phase 23)."""
-    print(f"skipped   {shown}: {_why(exc)}")
-
-
-def _why(exc: Exception) -> str:
-    """Why a file would not read or be written, for a line that names it: a `NotTextError` names the path again, at
-    length, and an `OSError`'s own reason is the plainer."""
+    """A file `init` could not write, said on one line: never a failed `init` (the code review of phase 23). A
+    `NotTextError` names the path again, at length, and an `OSError`'s own reason is the plainer."""
     if isinstance(exc, NotTextError):
-        return "not UTF-8; save it as UTF-8"
-    return exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+        why = "not UTF-8; save it as UTF-8"
+    else:
+        why = exc.strerror if isinstance(exc, OSError) and exc.strerror else str(exc)
+    print(f"skipped   {shown}: {why}")
 
 
 #: Why `init` did what it did to the repository's `.mcp.json`, said after the file, by what it did.
@@ -1209,7 +1204,7 @@ def _loaded(path: Path) -> set[str]:
     try:
         load_dotenv(path, override=False, encoding="utf-8")
     except UnicodeDecodeError as exc:
-        raise UsageError(f"{path} is not UTF-8. Save it as UTF-8: Windows PowerShell 5.1's `>` writes UTF-16") from exc
+        raise UsageError(f"{path} is not UTF-8. {SAVE_AS_UTF8}") from exc
     return set(os.environ) - before
 
 

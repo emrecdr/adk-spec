@@ -182,19 +182,6 @@ def test_refresh_with_no_explore_writes_what_needs_no_model_and_reads_nothing(tm
     assert f"wrote     {SKILL}" in said and "reading" not in said and fake_provider.requests == []
 
 
-def test_a_refresh_writes_what_it_can_where_the_config_is_not_utf8(tmp_path, capsys, fake_provider) -> None:
-    """Found by the cleanup review of phase 36: a config that did not read escaped as a `NotTextError`, which `init`'s
-    guard for a config fault let past, and the refresh ended as a refusal after the skill was written."""
-    repository(tmp_path, FILES)
-    assert run(tmp_path, "init", "--no-explore") == 0
-    config = tmp_path / ".spec/config.toml"
-    config.write_bytes(config.read_text(encoding="utf-8").encode("utf-16"))
-    capsys.readouterr()
-    assert run(tmp_path, "init", "--refresh", "--no-explore") == 0 and fake_provider.requests == []
-    assert run(tmp_path, "validate") == 1
-    assert "ERROR config.invalid .spec/config.toml  The file is not UTF-8. Save it as UTF-8" in capsys.readouterr().out
-
-
 def test_init_asks_for_the_whole_repository_and_for_conventions_as_rules(tmp_path, fake_provider) -> None:
     """Measured live: the profile leaned on the newest feature, and most drafted rules were descriptions."""
     from conftest import between
@@ -354,14 +341,25 @@ def test_init_says_nothing_of_the_test_command_once_one_is_set(tmp_path, capsys)
     assert "tests     none named" not in capsys.readouterr().out
 
 
-def test_init_with_a_config_that_does_not_read_still_ends_with_its_next_step(tmp_path, capsys) -> None:
-    """Found by the code review of phase 22: asking the config for its test command stopped a refresh at its end."""
+@pytest.mark.parametrize(
+    ("broken", "said"),
+    [
+        (lambda text: text.replace("[project]", "[project]\nbogus = 1").encode(), "holds `bogus` under [project]"),
+        (lambda text: text.encode("utf-16"), "is not UTF-8. Save it as UTF-8"),
+    ],
+    ids=["a key it does not read", "not UTF-8"],
+)
+def test_init_with_a_config_that_does_not_read_still_ends_with_its_next_step(tmp_path, capsys, broken, said) -> None:
+    """Found by the code review of phase 22: asking the config for its test command stopped a refresh at its end.
+    And by the cleanup review of phase 36: one not UTF-8 escaped as a `NotTextError`, which the guard let past."""
     assert run(tmp_path, "init", "--no-explore") == 0
     config = tmp_path / ".spec/config.toml"
-    config.write_text(config.read_text(encoding="utf-8").replace("[project]", "[project]\nbogus = 1"), encoding="utf-8")
+    config.write_bytes(broken(config.read_text(encoding="utf-8")))
     capsys.readouterr()
     assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
     assert "next      " in capsys.readouterr().out
+    assert run(tmp_path, "validate") == 1
+    assert f"ERROR config.invalid .spec/config.toml  The file {said}" in capsys.readouterr().out
 
 
 def test_init_shows_the_reading_the_most_imported_files(tmp_path, fake_provider) -> None:

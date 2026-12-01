@@ -187,6 +187,8 @@ def test_output_in_the_code_page_is_read_line_by_line(monkeypatch) -> None:
     returned = tests._tail(b"step1\r" + line + b"\rstep2\nlast\n", cut=True)
     assert returned.endswith("\nok \u2713 \u00c7a\u011fr\u0131\nstep2\nlast") and "step1" not in returned
     assert tests._tail(line[11:] + line, cut=True).endswith("\nr\u0131ok \u2713 \u00c7a\u011fr\u0131")
+    # A line a carriage return ends is read on its own too, as the cut reads it (the cleanup review of phase 36).
+    assert tests._tail("\u015f 1/2\r".encode("cp1254") + "\u00fc 2/2\n".encode(), cut=False) == "\u015f 1/2\n\u00fc 2/2"
 
 
 def test_a_run_is_given_the_persons_environment_not_adk_specs_own(tmp_path, monkeypatch) -> None:
