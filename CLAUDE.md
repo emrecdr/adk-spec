@@ -51,7 +51,8 @@ without ADK; nothing builds at import except `adk_spec/agent.py`, the shape `adk
   refresh replaces one whose text is in `SHIPPED`), the MCP entry it adds to the root `.mcp.json` (`mcp_setup.py`), the
   code graph beside the reading, a hint and leads a stage confirms, never the source of truth, kept in the root's
   `.codegraph/` for every tool (`graph.py`), config, what
-  stages are given (`context.py`), running the project's tests and other programs (`tests.py`, `process.py`).
+  stages are given (`context.py`), running the project's tests and other programs, on Windows tied to the
+  adk-spec process by a job object so they end with it (`tests.py`, `process.py`).
 - **orchestration**: ADK `Workflow` graphs (`graph.py`), one schema-bound `LlmAgent` per stage (`stages/`), the gate
   after each stage (`gate.py`), the code reading (`explore.py`), plugins every app carries (`plugins.py`: schema
   mismatch, token ledger, scrub), the two provider arms (`models.py`, `settings.py`).

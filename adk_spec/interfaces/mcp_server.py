@@ -33,7 +33,7 @@ from mcp.types import ToolAnnotations
 from pydantic import Field
 
 from ..domain.model import Tier
-from ..workspace.process import TOOL_CALL, Started, TimedOut, started, stop, waited
+from ..workspace.process import TOOL_CALL, Started, TimedOut, started, stop, tie_children, waited
 from .cli import EXIT_ENGINE, EXIT_FINDINGS, EXIT_USAGE
 
 #: A tool's parameter that names a change.
@@ -131,7 +131,8 @@ def _said(output: bytes | None, note: str) -> str:
 
 def stop_on_signals() -> None:
     """Stopping the server, as an editor does reloading its window, stops the commands it runs first. Windows ends a
-    process with no signal it could hear."""
+    process with no signal it could hear: there the commands are tied to the server by a job object, `main`'s, where
+    the tie was made, and end with it by the system."""
     for name in ("SIGTERM", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), _stopped_by)
@@ -222,6 +223,8 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="adk-spec-mcp", description="adk-spec's commands as MCP tools, over stdio.")
     parser.add_argument("--root", default=".", help="a folder in the repository to work in (default: this one)")
     args = parser.parse_args(argv)
+    # On Windows a killed server hears no signal: its commands are tied to it, where the tie is made, and end with it.
+    tie_children()
     stop_on_signals()
     try:
         build_server(Path(args.root).resolve()).run("stdio")

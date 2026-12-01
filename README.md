@@ -771,7 +771,8 @@ with `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`). `.env.example` lists t
   your reason. Only the command you wrote is run, as the list of words you wrote, with no shell to read it; another
   repository of the change runs the command in its own `.spec/config.toml`, where it has one. The tests are not
   given the variables adk-spec's own `.env` set, your provider's key among them.
-  A run is judged by its own exit, and whatever it started, a server say, is stopped when it ends, as on Ctrl-C.
+  A run is judged by its own exit, and whatever it started, a server say, is stopped when it ends, as on Ctrl-C
+  (on Windows, when `verify` ends, by a job object that also ends a killed MCP server's commands).
   A `verify` stopped from outside, by a closed terminal, a `kill` or a cancelled tool call, stops its tests too.
   Output that names a private key is shown in no part. On Windows a batch file (`npm.cmd`) is refused, since
   cmd.exe reads its words again: name the program it runs. The work is judged as it stands after the tests.

@@ -3,7 +3,9 @@
 A program is found on PATH's absolute entries only, never in the current folder, which a repository's own files
 could fill. A run is bounded in time, and past it, or on an interrupt, the whole tree of processes it started is
 stopped: on Windows by `taskkill`, elsewhere by ending the session it was started in. A project's tests are run so
-that what they leave running is stopped too, and so that only the end of their output is ever held.
+that what they leave running is stopped too, and so that only the end of their output is ever held. On Windows, what
+an adk-spec process starts is also tied to it by a job object, `tie_children`: it ends when the process ends, killed
+or not, as a session's would end elsewhere.
 """
 
 from __future__ import annotations
@@ -142,6 +144,79 @@ def _asked_to_stop(processes: list[subprocess.Popen[bytes]]) -> None:
             _stopped(process, WINDOWS)
 
 
+def tie_children() -> bool:
+    """On Windows, every program this process starts, and every one those start, ends when this process ends, killed
+    or not: the process is put into a job object that kills what it holds once its last handle closes, which happens
+    as the process ends, and what it starts after joins it by itself, with no moment between start and joining. The
+    roadmap's Windows job object: a server an editor killed left its command running, spending and holding the lock,
+    and a test run left behind what it started, which now ends as the adk-spec process does, not as the run does. A
+    program that asks to leave the job may: only leaving by default is ruled out. Elsewhere a run is started in a
+    session of its own and stopped whole, and this does nothing. Called once a process: the job's handle stays open
+    until the process ends, as no one closes it. Whether the tie is made: where it fails, in any way, things go on as
+    before, so that no command stops for it."""
+    if not WINDOWS:
+        return False
+    try:
+        _killed_on_close()
+    except Exception:  # noqa: BLE001  # any failure (a ctypes error, a `_ctypes` a policy blocks): go on untied
+        return False
+    return True
+
+
+def _killed_on_close() -> None:
+    """A job object that kills every process in it once its last handle closes, with this process in it; `OSError`
+    where the system refuses either step."""
+    import ctypes
+    from ctypes import wintypes
+
+    class _Limits(ctypes.Structure):
+        _fields_ = (
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", wintypes.DWORD),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", wintypes.DWORD),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", wintypes.DWORD),
+            ("SchedulingClass", wintypes.DWORD),
+        )
+
+    class _ExtendedLimits(ctypes.Structure):
+        _fields_ = (
+            ("BasicLimitInformation", _Limits),
+            ("IoInfo", ctypes.c_uint64 * 6),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        )
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # pyrefly: ignore[missing-attribute]
+    kernel.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+    kernel.CreateJobObjectW.restype = wintypes.HANDLE
+    kernel.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+    kernel.SetInformationJobObject.restype = wintypes.BOOL
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+    kernel.AssignProcessToJobObject.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel.CloseHandle.restype = wintypes.BOOL
+    job = kernel.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())  # pyrefly: ignore[missing-attribute]
+    limits = _ExtendedLimits()
+    # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, and JOB_OBJECT_LIMIT_BREAKAWAY_OK: found by review, a project's test that
+    # starts a helper outside its job, as it may by hand, was otherwise refused under adk-spec.
+    limits.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
+    extended = 9  # JobObjectExtendedLimitInformation
+    set_up = kernel.SetInformationJobObject(job, extended, ctypes.byref(limits), ctypes.sizeof(limits))
+    if not set_up or not kernel.AssignProcessToJobObject(job, kernel.GetCurrentProcess()):
+        refused = ctypes.WinError(ctypes.get_last_error())  # pyrefly: ignore[missing-attribute]
+        kernel.CloseHandle(job)  # a job this process is not in kills nothing as it closes
+        raise refused
+
+
 @dataclass(frozen=True)
 class Kept:
     """What a run kept of itself: its exit code, nothing where it was stopped; the end of its output; whether that
@@ -176,8 +251,9 @@ def run_kept(argv: list[str], *, env: Mapping[str, str], timeout: float, keep: i
         _stopped(process, WINDOWS)
         raise
     # What it left running, also where it passed: its session outlives it while something in it runs. Not on Windows,
-    # where taskkill finds a tree by its root, which has ended: what it left there runs on, until a job object holds
-    # the tree, which waits for a Windows machine to test it on.
+    # where taskkill finds a tree by its root, which has ended: what it left there runs on until the adk-spec process
+    # ends, when `tie_children`'s job ends it where the tie was made, not when the run does (phase 32's reviews: a
+    # job of each run's own would end it with the run; left, as it matters for several repositories' runs alone).
     if code is None or not WINDOWS:
         _stopped(process, WINDOWS)
     with contextlib.suppress(subprocess.TimeoutExpired):

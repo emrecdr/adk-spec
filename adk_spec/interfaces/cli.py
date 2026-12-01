@@ -141,7 +141,7 @@ from ..workspace.layout import (
 from ..workspace.lock import held as lock_held
 from ..workspace.mcp_setup import MCP_FILE, OLDER_PARTS, write_mcp
 from ..workspace.paths import PathError
-from ..workspace.process import TOOL_CALL, on_path, without_own
+from ..workspace.process import TOOL_CALL, on_path, tie_children, without_own
 from ..workspace.runs import Recording
 from ..workspace.runs import write as write_run
 from ..workspace.skill import SKILL_PARTS, write_skill
@@ -2745,6 +2745,7 @@ def run() -> int:
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors=errors)
+    tie_children()  # on Windows, what this run starts ends with it: a test run's leftovers too
     interrupt_on_signals()
     try:
         return main(sys.argv[1:])
