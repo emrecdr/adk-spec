@@ -21,6 +21,10 @@ class NotTextError(ValueError):
     """A file that is not UTF-8 text."""
 
 
+#: What to do with a file that is not UTF-8, said after it.
+SAVE_AS_UTF8 = "Save it as UTF-8: Windows PowerShell 5.1's `>` writes UTF-16"
+
+
 #: Whether this is Windows, where another program, an antivirus or an indexer, holds a file a moment.
 WINDOWS = os.name == "nt"
 #: How often a move is tried there, and how long the first wait is: each wait doubles, about 5 s in all, as an
@@ -34,9 +38,7 @@ def read_text(path: Path) -> str:
     try:
         text = path.read_bytes().decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise NotTextError(
-            f"{path} is not UTF-8. Save it as UTF-8: Windows PowerShell 5.1's `>` writes UTF-16"
-        ) from exc
+        raise NotTextError(f"{path} is not UTF-8. {SAVE_AS_UTF8}") from exc
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 

@@ -34,7 +34,6 @@ from ..domain.ids import slug_problem
 from ..domain.lessons_md import coded
 from ..domain.lifecycle import DEMANDS, capture_bases
 from ..domain.model import Brief, Delta, Finding, GrammarError, Spec, Tier
-from ..domain.spec_md import render_spec
 from ..domain.tasks_md import parse_tasks, render_tasks
 from ..domain.validate import validate_brief, validate_delta, validate_tasks
 from ..workspace.context import ContextTooLargeError, living_text
@@ -243,10 +242,11 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
         read = parse_delta(text)
     except GrammarError as exc:
         return [coded("delta.unwritable", f"the delta of `{capability}` cannot be written as its file: {exc.message}.")]
-    # Phase 36, from Spec Kit: a marker blocked nothing, and reached the living spec. One the living spec holds is
-    # none of the draft's: a removal names its requirement as written there (the code review of phase 36).
-    held = set(open_markers(render_spec(living))) if (living := known.living.get(capability)) else set()
-    if set(open_markers(text)) - held:
+    # Phase 36, from Spec Kit: a marker blocked nothing, and reached the living spec. What the model wrote is read: a
+    # removal's name is the living spec's, copied by code, which the model cannot change (the code review of phase
+    # 36), so its reason alone is.
+    written = render_delta(delta.model_copy(update={"removed": ()}))
+    if open_markers(written) or any(open_markers(gone.reason) for gone in delta.removed):
         return [_marked("delta.marker", f"the delta of `{capability}`")]
     before, after = (*delta.added, *delta.modified), (*read.added, *read.modified)
     for wrote, back in zip(before, after, strict=False):

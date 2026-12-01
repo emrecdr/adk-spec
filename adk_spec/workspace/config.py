@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from ..domain.model import TIERS, Tier
-from .files import NotTextError, read_text
+from .files import SAVE_AS_UTF8, NotTextError, read_text
 
 #: What `adk-spec init` writes.
 DEFAULT = """\
@@ -66,7 +66,7 @@ def _toml(path: Path, text: str | None) -> dict[str, Any]:
     except tomllib.TOMLDecodeError as exc:
         raise ConfigError(path, f"is not valid TOML: {exc}") from exc
     except NotTextError as exc:
-        raise ConfigError(path, "is not UTF-8. Save it as UTF-8: Windows PowerShell 5.1's `>` writes UTF-16") from exc
+        raise ConfigError(path, f"is not UTF-8. {SAVE_AS_UTF8}") from exc
     except OSError as exc:
         raise ConfigError(path, f"does not read: {exc.strerror or exc}") from exc
 

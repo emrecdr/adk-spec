@@ -127,14 +127,14 @@ The owner ran a deeper code review after the merge; its findings applied in one 
 first:
 
 - **Help in no colour**: Python 3.14's argparse colours help on a terminal, and the filter spelled each colour out
-  (`\x1b[1;34musage:`) on every `--help` and usage error. The parsers are made with `color=False`. A traceback, a
-  bug's, still has its colours spelled out: Python's own switch for them is private or reaches the programs a run
-  starts.
+  (`\x1b[1;34musage:`) on every `--help` and usage error. The command's parser is made with `color=False`, which
+  each command's parser takes from it. A traceback, a bug's, and LiteLLM's log lines in a live run still have their
+  colours spelled out: the switches for them are private or reach the programs a run starts.
 - **No stream, no wrapping**: with stdout closed, or under `pythonw`, the filter wrapped `None`, and `init` stopped
   after making `.spec`. A missing stream stays missing, and `print` writes nothing to it, as before.
-- **A marker the living spec holds is none of the draft's**: a removal names its requirement as the living spec does,
-  and one named with a marker before this phase could never be removed. The send-back now says how to name the
-  syntax: quote it as code.
+- **A removal's name is none of the draft's**: a removal names its requirement as the living spec does, and one named
+  with a marker before this phase could never be removed. (Taken further below.) The send-back now says how to name
+  the syntax: quote it as code.
 - **A cut test output starts at a line end, a carriage return too**: cut at a line feed alone, a progress line's every
   update went with the first line; and a window with no line end kept half a character, so that line was read in
   the code page. What is left of the character is dropped instead.
@@ -146,3 +146,21 @@ first:
 - **Left**: the brief counts a marker in code as an open point still: its markers are rendered from its open points by
   code, never quoted, and changing what it counts reaches the question round and the approval. `git check-attr` is
   asked 100 paths a call, not by length: past the limit takes paths of more than 327 characters on average.
+
+## After the owner's deep cleanup review
+
+The owner asked for a cleanup review of the whole phase, each change read with its callers; applied in one pass:
+
+- **The marker gate reads what the model wrote**: the delta without its removals, and each removal's reason. A
+  removal's name alone is copied from the living spec, by code. Subtracting every marker the living spec held let an
+  added requirement repeat one, and rendered the living spec on every try.
+- **One line end in a test output**: the decoder reads a line a carriage return ends on its own too, as the cut and
+  `normalise` do; a cut drops only what is left of a character cut in two, and the first line goes as it did before
+  this phase. The pattern for a first line is gone.
+- **What the review passes left behind**: the config's read faults are a `ConfigError` alone, so the catches of a
+  `NotTextError` or `OSError` around it went, and a docstring that still named one; `_why` went back into its one
+  caller; colour is turned off on the command's parser alone; the listing that gave a folder's held names and its
+  strays together, when no caller used both, is two again; the sentence for a file not UTF-8 is held once.
+- **Tests**: the marker tests share two helpers; the two tests of `init`'s guard for a config fault are one; a test
+  fake of a held file is the shared one; an assertion another test makes went.
+- **Left**: nothing the efficiency review measured is material (a few milliseconds a command or a try at most).

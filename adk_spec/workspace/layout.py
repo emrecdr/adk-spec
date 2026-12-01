@@ -187,7 +187,9 @@ class Workspace:
 
     def _holding(self, folder: Path, file: str) -> list[str]:
         """The sorted names of the folders in `folder` that hold `file`."""
-        return _listed(folder, file)[0]
+        if not folder.is_dir():
+            return []
+        return sorted(entry.name for entry in folder.iterdir() if (entry / file).is_file())
 
     def capabilities(self) -> list[str]:
         return self._holding(self.home / SPECS, SPEC_FILE)
@@ -318,7 +320,14 @@ class Workspace:
         passed over. `validate` alone says them: a stray is no fault of a file that is read, and every command that
         reads a folder stops on such a fault (the code review of phase 36: a `README.md` stopped `rebase`)."""
         specs = self._folder(change_id) / SPECS if change_id else self.home / SPECS
-        found = [_unread_spec(self.shown(specs / name)) for name in _listed(specs, SPEC_FILE)[1]]
+        found = [
+            finding(
+                "spec.unread",
+                f"No command reads it: a spec is <capability>/{SPEC_FILE}. Move it there, or out of {SPECS}/.",
+                path=self.shown(specs / name),
+            )
+            for name in _strays(specs, SPEC_FILE)
+        ]
         if change_id:
             return found
         return found + [
@@ -328,7 +337,7 @@ class Workspace:
                 f"{STATE_FILE}, or move it out of {CHANGES}/.",
                 path=self.shown(self.home / CHANGES / name),
             )
-            for name in _listed(self.home / CHANGES, STATE_FILE)[1]
+            for name in _strays(self.home / CHANGES, STATE_FILE)
         ]
 
     def _placed(self, folder: Path, files: Mapping[str, str]) -> dict[Path, str]:
@@ -506,25 +515,13 @@ def _is_home(folder: Path) -> bool:
         return False
 
 
-def _listed(folder: Path, file: str) -> tuple[list[str], list[str]]:
-    """The sorted names in `folder`: the folders that hold `file`, and the rest, which no command reads, but a name with
-    a leading dot, `.gitkeep` say."""
+def _strays(folder: Path, file: str) -> list[str]:
+    """The sorted names in `folder` that no command reads: neither a folder holding `file` nor a name with a leading
+    dot, `.gitkeep` say."""
     if not folder.is_dir():
-        return [], []
-    held, strays = [], []
-    for entry in sorted(folder.iterdir()):
-        if (entry / file).is_file():
-            held.append(entry.name)
-        elif not entry.name.startswith("."):
-            strays.append(entry.name)
-    return held, strays
-
-
-def _unread_spec(shown: str) -> Finding:
-    return finding(
-        "spec.unread",
-        f"No command reads it: a spec is <capability>/{SPEC_FILE}. Move it there, or out of {SPECS}/.",
-        path=shown,
+        return []
+    return sorted(
+        entry.name for entry in folder.iterdir() if not entry.name.startswith(".") and not (entry / file).is_file()
     )
 
 

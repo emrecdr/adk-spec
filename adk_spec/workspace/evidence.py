@@ -90,7 +90,7 @@ def _their_exclusions(folder: Path) -> tuple[str, ...] | None:
     not read, so that its quotes are unknown rather than looked for in what it keeps out."""
     try:
         held = own_config(folder)
-    except ConfigError, NotTextError, OSError:
+    except ConfigError:
         return None
     return held.exclude if held else ()
 
@@ -210,7 +210,7 @@ def _excluded(workspace: Workspace) -> tuple[str, ...] | None:
     evidence was kept."""
     try:
         return workspace.config().exclude
-    except ConfigError, NotTextError, OSError:
+    except ConfigError:
         return None
 
 

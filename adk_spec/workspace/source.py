@@ -329,8 +329,8 @@ def repositories_named(given: Sequence[str], held: Mapping[str, str]) -> dict[st
 
 def own_config(path: Path) -> Config | None:
     """A repository's own adk-spec settings, from its `.spec/config.toml`, or none where it is no adk-spec project:
-    what its exclusions are, for the code reading and the evidence check alike. `ConfigError` or `NotTextError` where
-    the file does not read."""
+    what its exclusions are, for the code reading and the evidence check alike. `ConfigError` where the file does not
+    read."""
     own = path / ROOT_NAME / CONFIG
     return load_config(own) if own.is_file() else None
 
@@ -374,7 +374,7 @@ def _other(root: Path, name: str, given: str, folders: set[str], tops: dict[str,
         found = _Repository(name, path, listed_by_git(path, exclude=exclude, trust=False), exclude)
         found.test, found.test_timeout = (held.test, held.test_timeout) if held else ((), 0)
         return found
-    except (ConfigError, NotTextError, GitError, OSError) as exc:
+    except (ConfigError, GitError, OSError) as exc:
         return f"{name}: {exc}"
 
 

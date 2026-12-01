@@ -89,14 +89,13 @@ def test_an_archived_change_is_no_overlap(tmp_path) -> None:
     assert ws.touching("passkeys") == {}
 
 
-def test_a_folder_that_holds_no_change_is_no_overlap_and_its_ids_stay_taken(tmp_path) -> None:
+def test_a_folder_that_holds_no_change_is_no_overlap(tmp_path) -> None:
     """Found by the code review of phase 36: a folder under `changes/` with no `change.json` was named as another open
-    change, whose archive would stop this one, though no command reads it."""
+    change, whose archive would stop this one, though no command reads it. Its IDs stay taken: test_cli.py."""
     ws = seeded(tmp_path)
     another(ws, OTHER)
     (tmp_path / ".spec/changes/other/change.json").unlink()
     assert ws.touching("passkeys") == {}
-    assert "REQ-AUTH-002" in ws.taken(ws.specs()[0])
 
 
 @pytest.mark.parametrize("command", [("rebase", "passkeys"), ("check", "passkeys", "--no-model")])
