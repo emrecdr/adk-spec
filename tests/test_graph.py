@@ -153,6 +153,16 @@ def test_what_codegraph_cannot_see_a_class_set_or_take_is_no_lead() -> None:
     assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Conn.port")]
 
 
+def test_a_member_of_a_class_on_a_call_base_is_no_lead_though_its_lines_never_set_it() -> None:
+    """codegraph 0.2.8 writes a base that is a call (`namedtuple()`) as an open base, so a member its fields give, which
+    the class's own lines never set, is no lead; adk-review counted 17 such classes in the standard library."""
+    files = {
+        "app/point.py": "from collections import namedtuple\n\nclass Point(namedtuple('Point', 'x y')):\n    pass\n"
+    }
+    statements = [Statement(kind="exists", path="app/point.py", line=1, quote="x", note="`Point.y`")]
+    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == []
+
+
 def test_a_file_the_reading_withholds_is_never_ranked_to_be_read() -> None:
     """Phase 33's reviews: listed unread, a key's file took import edges and ranked second, and the scout was sent to
     read what the reading refuses."""

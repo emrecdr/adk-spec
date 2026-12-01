@@ -156,7 +156,7 @@ Checked in `docs/superpowers/specs/2026-12-01-outside-audit-1805963-design.md`, 
   `pkg/core.py` in codegraph's `importers` and `tests_for`, so the plan's reach misses it: a change request to
   codegraph's session (amb #740), which takes it to adk-review's first, as it changes their blast radius.
 
-## codegraph 0.2.7 (phase 33)
+## codegraph 0.2.7 and 0.2.8 (phases 33 and 34)
 
 The owner asked whether adk-spec uses codegraph properly and fully; codegraph's session checked
 (`docs/superpowers/specs/2026-12-01-codegraph-026-design.md`). The re-export gap above is closed by `users`, and the
