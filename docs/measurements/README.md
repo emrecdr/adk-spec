@@ -1,7 +1,7 @@
 # Measurements
 
-Each file here is a run of `uv run python -m scripts.measure`, on one model, at one commit of this package, or a
-record of live runs of the commands themselves.
+Each file here is a run of `uv run python -m scripts.measure`, on one model, at one commit of this package, a
+record of live runs of the commands themselves, or a measurement of what calls no model, made offline.
 
 The labelled set is `scripts/cases.py`: seven small changes, each well formed. Five have one fault planted, one
 has none, and one has nothing wrong and a place in the code to be found.
@@ -38,6 +38,7 @@ counts.
 | `2026-11-copilot-gpt-4.1-second.md` | gpt-4.1 on Copilot | The script keeps the wording of what it cannot place. It found a fault of the set itself. |
 | `2026-11-22-live-reading.md` | gpt-4.1 on Copilot | Phases 6 to 13, one section each: the `integration`, `across` and `profile` cases, and live runs of `propose`, `plan`, `init`, `approve` and `verify`, with what each run found and what was fixed. |
 | `2026-11-23-phase-15-live.md` | gpt-4.1 on Copilot | Phase 15: one `propose` with the reading before the brief, in a throwaway repository with httpx in its `.venv`. The first run failed at the deltas, the brief splitting the change into three capabilities; fixed, the second wrote the change. |
+| `2026-12-02-ranking-plurals.md` | none: offline | The code graph's ranking, with plurals folded, against 178 commits of adk-spec and 18 of codegraph: no gain, so the words stay as codegraph gives them. |
 
 Not yet measured: the set as corrected after the second measurement, and the check's instruction with "Report every
 fault you find. One finding does not excuse the next." (plan 4, Task 4).
