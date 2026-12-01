@@ -117,3 +117,27 @@ def test_a_brief_and_a_design_sent_back_are_sent_back_with_a_code() -> None:
     brief = graph._check_brief({"brief": {**CANNED_BRIEF, "title": ""}})
     design = graph._check_design({"design": dict.fromkeys(graph.DESIGN_SECTIONS, "")})
     assert brief and design and all(learned("", [("x", sentence)]) for sentence in (*brief, *design))
+
+
+def test_a_marker_in_a_delta_or_a_task_is_sent_back() -> None:
+    """Phase 36, from Spec Kit's spec template, which puts markers in requirements: an open point in a delta or a task
+    blocked nothing and reached the living spec at archive, where the brief's is asked and holds the approval."""
+    from conftest import CANNED_TASKS
+    from samples import DELTA, SPEC
+
+    from adk_spec.domain.delta_md import parse_delta
+    from adk_spec.domain.spec_md import parse_spec
+    from adk_spec.orchestration import graph
+
+    marker = "[NEEDS CLARIFICATION: which browsers?]"
+    known = graph.Known(living={"auth": parse_spec(SPEC)}, taken=frozenset())
+    assert graph._of_delta("auth", parse_delta(DELTA), known) == []
+    marked = parse_delta(DELTA.replace("with a passkey.\n", f"with a passkey. {marker}\n", 1))
+    assert [said.split(":")[0] for said in graph._of_delta("auth", marked, known)] == ["delta.marker"]
+    owed, nameable = frozenset({"REQ-AUTH-004"}), frozenset({"REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001"})
+    check = graph._tasks_check(owed, nameable)
+    assert check({"tasks": CANNED_TASKS}) == []
+    group = CANNED_TASKS["groups"][0]
+    task = {**group["tasks"][0], "description": f"Write the test {marker}"}
+    tasks = {"groups": [{**group, "tasks": [task, *group["tasks"][1:]]}]}
+    assert [said.split(":")[0] for said in check({"tasks": tasks})] == ["tasks.marker"]

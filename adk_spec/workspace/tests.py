@@ -9,6 +9,7 @@ shows it.
 
 from __future__ import annotations
 
+import locale
 import os
 import sys
 import time
@@ -102,7 +103,9 @@ def _tail(output: bytes, *, cut: bool) -> str:
     """The end of a run's output as it may be shown: from a whole line, withheld whole where it names a private key,
     scrubbed as a text cut off where it ends, a value the stop broke off included."""
     # Without the final line end the text is given, so that a value running to the stop is one that runs to its end.
-    text = _from_a_line(normalise(output.decode("utf-8", "replace")), cut=cut).rstrip("\n")
+    if cut:  # the piece before the first line end is half of something, a character among them: dropped as bytes
+        output = output.partition(b"\n")[2] or output
+    text = normalise(_decoded(output)).rstrip("\n")
     if mentions_a_key(text):
         return WITHHELD
     return _end(scrub(text, cut=True)[0], TAIL_MAX_CHARS, cut=cut)
@@ -111,6 +114,18 @@ def _tail(output: bytes, *, cut: bool) -> str:
 def _from_a_line(text: str, *, cut: bool) -> str:
     """`text` from its first whole line where it was cut from a longer one: the piece before is half of something."""
     return (text.partition("\n")[2] or text) if cut else text
+
+
+def _decoded(output: bytes) -> str:
+    """`output` read a line at a time: as UTF-8, or else in the locale's encoding, which a Windows test runner writes
+    in, with replacement marks for what reads in neither (phase 36, from Spec Kit 17b4a98)."""
+    lines = []
+    for line in output.split(b"\n"):
+        try:
+            lines.append(line.decode("utf-8"))
+        except UnicodeDecodeError:
+            lines.append(line.decode(locale.getencoding(), "replace"))
+    return "\n".join(lines)
 
 
 #: The line before an output whose start is not shown: phase 18, `verify` was given the end with no mark of the cut.

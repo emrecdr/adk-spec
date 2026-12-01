@@ -23,8 +23,9 @@ class NotTextError(ValueError):
 
 #: Whether this is Windows, where another program, an antivirus or an indexer, holds a file a moment.
 WINDOWS = os.name == "nt"
-#: How often a move is tried there, and how long the first wait is: each wait doubles, a third of a second in all.
-REPLACE_TRIES = 5
+#: How often a move is tried there, and how long the first wait is: each wait doubles, about 5 s in all, as an
+#: antivirus scans a file just closed (phase 36, from OpenSpec b30672c; a third of a second before).
+REPLACE_TRIES = 9
 REPLACE_WAIT_S = 0.02
 
 

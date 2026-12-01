@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from importlib import metadata
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, Any, NoReturn, TextIO
 
 from ..domain.brief_md import assumption_count, marker_of, parse_brief, render_brief
 from ..domain.changelog_md import changelog_entry, with_entry
@@ -2760,6 +2760,24 @@ def interrupt_on_signals() -> None:
         signal.signal(number, signal.default_int_handler)
 
 
+#: Each control character but a tab and a line end, as it is printed: its escape, `\x1b`, so no file's text can move
+#: the cursor, retitle the window or recolour what follows on the terminal showing it (phase 36, from Spec Kit).
+_ESCAPED = {code: f"\\x{code:02x}" for code in (*range(0x20), 0x7F, *range(0x80, 0xA0)) if code not in (0x09, 0x0A)}
+
+
+class _Shown:
+    """A text stream that writes each control character as its escape, and is the stream it wraps in all else."""
+
+    def __init__(self, stream: TextIO) -> None:
+        self._stream = stream
+
+    def write(self, text: str) -> int:
+        return self._stream.write(text.translate(_ESCAPED))
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._stream, name)
+
+
 def run() -> int:
     """The process boundary of the installed `adk-spec`."""
     # A Windows console is not UTF-8 by default, and an answer piped in there is read in the ANSI code page. What
@@ -2768,6 +2786,7 @@ def run() -> int:
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors=errors)
+    sys.stdout, sys.stderr = _Shown(sys.stdout), _Shown(sys.stderr)  # what every line printed passes
     tie_children()  # on Windows, what this run starts ends with it: a test run's leftovers too
     interrupt_on_signals()
     try:

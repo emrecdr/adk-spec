@@ -171,6 +171,18 @@ def test_a_cut_window_starts_at_a_whole_line() -> None:
     assert tests._from_a_line("whole\n", cut=False) == "whole\n"
 
 
+def test_output_in_the_code_page_is_read_line_by_line(monkeypatch) -> None:
+    """Phase 36, from Spec Kit 17b4a98: a Windows test runner writes in the code page, and its names reached the
+    `verify` model and `verify.md` as replacement marks. A line cut through a character is dropped as bytes."""
+    monkeypatch.setattr("locale.getencoding", lambda: "cp1254")
+    paged = "test_m\u00fc\u015fteri_ad\u0131 failed\n".encode("cp1254")
+    utf8 = "ok \u2713 \u00c7a\u011fr\u0131\n".encode()
+    both = "test_m\u00fc\u015fteri_ad\u0131 failed\nok \u2713 \u00c7a\u011fr\u0131"
+    assert tests._tail(paged + utf8, cut=False) == both
+    assert tests._tail(utf8[4:] + utf8, cut=True).endswith("\nok \u2713 \u00c7a\u011fr\u0131")
+    assert "\ufffd" not in tests._tail(utf8[4:] + utf8, cut=True)
+
+
 def test_a_run_is_given_the_persons_environment_not_adk_specs_own(tmp_path, monkeypatch) -> None:
     """Measured live: run from its checkout by `uv run`, adk-spec's own virtual environment stood first on PATH and in
     VIRTUAL_ENV, and a plain `pytest` would have been adk-spec's, not the project's."""

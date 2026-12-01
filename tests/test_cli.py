@@ -337,6 +337,25 @@ def test_ctrl_c_is_one_sentence_and_130(monkeypatch, capsys) -> None:
     assert "interrupted: nothing more was written. `adk-spec status` says where things stand" in capsys.readouterr().err
 
 
+def test_the_installed_command_prints_no_control_character_a_file_holds(tmp_path, monkeypatch, capsys) -> None:
+    """Phase 36, from Spec Kit 68815a8 and others: a spec line holding an escape sequence reached the terminal through
+    `validate`'s finding, and could retitle the window, or recolour and hide what followed."""
+    import sys
+
+    from adk_spec.interfaces import cli
+
+    seeded(tmp_path)
+    spec = tmp_path / ".spec/specs/auth/spec.md"
+    write_text(spec, read_text(spec).replace("## Requirements", "## Requirements\x1b]0;owned\x07\x1b[31m\r"))
+    monkeypatch.setattr("sys.stdout", sys.stdout)
+    monkeypatch.setattr("sys.stderr", sys.stderr)
+    monkeypatch.setattr("sys.argv", ["adk-spec", "--root", str(tmp_path), "validate"])
+    assert cli.run() == 1
+    said = "".join(capsys.readouterr())
+    assert "\\x1b]0;owned\\x07\\x1b[31m" in said
+    assert not any(ord(char) < 0x20 and char not in "\t\n" for char in said)
+
+
 def test_the_installed_command_reads_what_a_person_types_as_utf8(monkeypatch) -> None:
     """Found by review: stdout and stderr were set to UTF-8 and stdin was not, so an answer piped in on Windows was
     read in the ANSI code page."""

@@ -26,6 +26,21 @@ def test_on_windows_a_file_held_a_moment_by_another_program_is_written_all_the_s
     assert (tmp_path / "a.md").read_text(encoding="utf-8") == "text\n" and len(failed) == 2
 
 
+def test_on_windows_a_held_file_is_waited_for_about_five_seconds(tmp_path, monkeypatch) -> None:
+    """Phase 36, from OpenSpec b30672c: an antivirus scans a file just closed, past the third of a second waited."""
+    waited: list[float] = []
+
+    def held(*_args):
+        raise PermissionError("held by another program")
+
+    monkeypatch.setattr(files, "WINDOWS", True)
+    monkeypatch.setattr(files.os, "replace", held)
+    monkeypatch.setattr(files.time, "sleep", waited.append)
+    with pytest.raises(PermissionError):
+        files.write_all({tmp_path / "a.md": "text\n"})
+    assert 4.5 < sum(waited) < 6
+
+
 def test_elsewhere_a_permission_error_is_not_retried(tmp_path, monkeypatch) -> None:
     """Outside Windows a PermissionError is a real refusal: it is said at once."""
     calls = []

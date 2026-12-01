@@ -17,6 +17,7 @@ Only verbs that read are used here, and `GIT_OPTIONAL_LOCKS=0` keeps even those 
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 from collections.abc import Sequence
 from pathlib import Path
@@ -302,10 +303,15 @@ def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", tr
 
 def _binary(root: Path, paths: list[str], *, trust: bool) -> list[str]:
     """Which of `paths` the repository's own `.gitattributes` makes binary, `binary` or `-diff`, so that a diff shows
-    each on one line: asked of git once, where the bytes alone were past the limit (the code review of phase 24)."""
-    said = git(root, "check-attr", "-z", "binary", "diff", "--", *paths, trust=trust).split("\0")
-    held = zip(said[0::3], said[1::3], said[2::3], strict=False)
-    return [path for path, name, value in held if (name, value) in (("binary", "set"), ("diff", "unset"))]
+    each on one line: asked of git where the bytes alone were past the limit (the code review of phase 24), 100
+    paths at a time, as 500 long ones passed Windows' limit on a command line (phase 36). Each path once, though git
+    says `binary` as both."""
+    found: dict[str, None] = {}
+    for some in itertools.batched(paths, 100, strict=False):
+        said = git(root, "check-attr", "-z", "binary", "diff", "--", *some, trust=trust).split("\0")
+        held = zip(said[0::3], said[1::3], said[2::3], strict=False)
+        found |= {path: None for path, name, value in held if (name, value) in (("binary", "set"), ("diff", "unset"))}
+    return list(found)
 
 
 def _size(path: Path) -> int:

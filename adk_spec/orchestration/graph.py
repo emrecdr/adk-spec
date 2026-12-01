@@ -237,6 +237,8 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
     bases = capture_bases({capability: delta}, known.living)
     if wrong := _errors(validate_delta(delta, known.living.get(capability), bases)):
         return wrong
+    if markers(render_delta(delta)):  # phase 36, from Spec Kit: it blocked nothing, and reached the living spec
+        return [_marked("delta.marker", f"the delta of `{capability}`")]
     try:
         read = parse_delta(render_delta(delta))
     except GrammarError as exc:
@@ -260,6 +262,15 @@ def _of_delta(capability: str, delta: Delta, known: Known) -> list[str]:
             )
         ]
     return []
+
+
+def _marked(code: str, what: str) -> str:
+    """The send-back of a delta or a task holding an open point's marker, which only the brief's asks and holds."""
+    return coded(
+        code,
+        f"{what} holds a [NEEDS CLARIFICATION] marker, which only the brief's open points are asked. Write it as "
+        "decided, on what the brief says or what you assume.",
+    )
 
 
 def _check_design(state: Mapping[str, Any]) -> list[str]:
@@ -286,6 +297,8 @@ def _tasks_check(owed: frozenset[str], nameable: frozenset[str]) -> Callable[[Ma
             ]
         if wrong := _errors([*validate_tasks(groups), *coverage(groups, owed=owed, nameable=nameable)]):
             return wrong
+        if markers(render_tasks(groups)):
+            return [_marked("tasks.marker", "a task")]
         try:
             same = parse_tasks(render_tasks(groups)) == groups
         except GrammarError as exc:
