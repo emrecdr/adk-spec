@@ -15,9 +15,10 @@ from .model import GrammarError, Requirement, Retired, Scenario, Spec
 from .text import lines_of, normalise, sha256_of
 
 SECTIONS = ("## Purpose", "## Requirements", "## Retired")
-#: A line that opens a code fence, as CommonMark reads one: three backticks or tildes or more, and no backtick in a
-#: backtick fence's info string, so a line opening with inline code opens none (phase 36, from OpenSpec a6cd3bc).
-_OPENS = re.compile(r"(`{3,})[^`]*|(~{3,}).*")
+#: A line that opens a code fence, as CommonMark reads one: three backticks or tildes or more, indented three spaces at
+#: most, and no backtick in a backtick fence's info string, so a line opening with inline code opens none (phase 36,
+#: from OpenSpec a6cd3bc; the indent, an outside audit of 636b166: a fence in a list was read as none).
+_OPENS = re.compile(r" {0,3}(?:(`{3,})[^`]*|(~{3,}).*)")
 _TITLE = re.compile(r"# (\S.*)")
 _HEADING = re.compile(r"#{1,6} ")
 _REQUIREMENT = re.compile(r"### (REQ-\S+): (\S.*)")
@@ -28,15 +29,17 @@ _RETIRED = re.compile(r"- (REQ-\S+): (\S.*) \(removed by ([^()]+)\)")
 
 def fenced_lines(lines: list[str]) -> list[bool]:
     """For each line, whether it stands inside a code fence or is one of its two marker lines. Only a line of the
-    fence's own character, as long as its opening line's or longer and with nothing after it, closes it. A fence
-    that is never closed is refused at its opening line: it would take every later heading for text, in silence."""
+    fence's own character, as long as its opening line's or longer, indented three spaces at most and with nothing
+    after it, closes it. A fence that is never closed is refused at its opening line: it would take every later
+    heading for text, in silence."""
     held: list[bool] = []
     fence, opened = "", 0
     for at, line in enumerate(lines):
         if fence:
             held.append(True)
             closing = line.rstrip()
-            if closing.startswith(fence) and not closing.strip(fence[0]):
+            body = closing.lstrip(" ")
+            if len(closing) - len(body) <= 3 and body.startswith(fence) and not body.strip(fence[0]):
                 fence = ""
         elif found := _OPENS.fullmatch(line):
             held.append(True)

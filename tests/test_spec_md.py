@@ -113,8 +113,16 @@ def test_a_statement_opening_with_inline_code_keeps_the_next_requirement_its_own
         f"````markdown\n{FENCE}yaml\n### not a heading\n{FENCE}\n## Retired\n````",
         f"{FENCE}markdown\n{FENCE}python\n### not a heading\n{FENCE}",
         f"~~~\n{FENCE}\n### not a heading\n~~~",
+        f"  {FENCE}\n### not a heading\n   {FENCE}",
     ],
-    ids=["backticks", "tildes", "a longer fence round a shorter", "an info string closes nothing", "the other kind"],
+    ids=[
+        "backticks",
+        "tildes",
+        "a longer fence round a shorter",
+        "an info string closes nothing",
+        "the other kind",
+        "indented up to three spaces",
+    ],
 )
 def test_a_heading_inside_a_code_fence_stays_in_the_statement(fenced: str) -> None:
     """Phase 36 added all but the first: a tilde fence, a longer fence, and a line of the other character or with an
@@ -122,6 +130,15 @@ def test_a_heading_inside_a_code_fence_stays_in_the_statement(fenced: str) -> No
     spec = parse_spec(SPEC.replace("email and password.", f"email and password.\n\n{fenced}"))
     assert len(spec.requirements) == 2 and "### not a heading" in spec.requirements[0].statement
     assert parse_spec(render_spec(spec)) == spec
+
+
+def test_a_fence_is_indented_three_spaces_at_most() -> None:
+    """An outside audit of 636b166: CommonMark reads a fence indented up to three spaces, in a list say, and a heading
+    inside one was read as a requirement of its own. Four spaces make an indented code line, no fence."""
+    from adk_spec.domain.spec_md import fenced_lines
+
+    assert fenced_lines([f"   {FENCE}", "### x", f"  {FENCE}  "]) == [True, True, True]
+    assert fenced_lines([f"    {FENCE}", "### x"]) == [False, False]
 
 
 def test_text_before_the_first_section_is_refused_inside_a_fence_too() -> None:

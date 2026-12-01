@@ -455,11 +455,13 @@ class Source:
             held = committed(here.root, suffixes=PYTHON)
         except GitError:  # git cannot say: nothing is kept
             held = None
-        graph = built(python, here.lines, commit=held[0] if held else "working tree")
         # Unread only for a key (phase 33's reviews): a file past the cap, a link, one not UTF-8 or a failed read is
-        # this machine's or adk-spec's policy, and another tool would read it, so the graph is not the commit's.
+        # this machine's or adk-spec's policy, and another tool would read it, so the graph is not the commit's. Nor
+        # is one narrower, which is labelled as none (an outside audit of 636b166: it was labelled the commit's).
         withheld = [path for path in python if isinstance(why := here.lines(path), str) and why != HOLDS_A_KEY]
-        if held and not withheld and sorted(held[1]) == [file.path for file in graph.files]:
+        exact = held is not None and not withheld and sorted(held[1]) == sorted(python)
+        graph = built(python, here.lines, commit=held[0] if held and exact else "working tree")
+        if exact:
             with contextlib.suppress(store.StoreError):
                 store.save(graph, here.root)
         return graph
@@ -608,7 +610,7 @@ class Source:
         last line: the graph finds the lines, and the text read is the file's own. Where the graph knows no such
         definition (a file that did not parse, another repository's, a library's), the whole file is read: the graph
         never refuses a read (the code review of phase 29)."""
-        path, _, name = asked.partition(_DEFINED)
+        path, _, name = asked.rpartition(_DEFINED)  # a name never holds `::`, a path may (an outside audit of 636b166)
         if path not in self._listed:
             return asked, None, None
         # `path::start` for `Engine.start`: the one definition of that name in that file is read, as the exact one is

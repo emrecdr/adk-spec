@@ -149,6 +149,11 @@ class UsageLedger(BasePlugin):
         return None
 
 
+#: What a request's part may carry that the scrub does not read: refused, never sent unread. No stage has a tool or
+#: an attachment today (an outside audit of 636b166: a function's response went unscrubbed).
+_UNREAD = ("function_response", "inline_data", "file_data", "code_execution_result")
+
+
 class Scrub(BasePlugin):
     """Known secret shapes hidden in every request before anything else reads it: its instruction, and each text
     of its content. Fail closed: where the scrub raises, the call is not sent."""
@@ -166,6 +171,8 @@ class Scrub(BasePlugin):
                 raise TypeError(f"the instruction is a {type(instruction).__name__}, and the scrub reads a string")
             for content in llm_request.contents or ():
                 for part in content.parts or ():
+                    if held := next((kind for kind in _UNREAD if getattr(part, kind, None) is not None), None):
+                        raise TypeError(f"a part holds {held}, which the scrub does not read")
                     if part.text:
                         part.text = scrub(part.text)[0]
         except Exception as exc:  # noqa: BLE001 -- a scrub that breaks must not send what it did not read

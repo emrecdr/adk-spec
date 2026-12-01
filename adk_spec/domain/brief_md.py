@@ -43,17 +43,18 @@ def markers(text: str) -> list[str]:
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 
 
-def open_markers(text: str) -> list[str]:
-    """Every marker in `text` outside code: one in a code span or a fence quotes the syntax, and asks nothing (the
-    code review of phase 36: a requirement that names it was sent back on every try). A fence never closed, mid-edit
-    or in a removal's reason read alone, is read as text with no fence, as `changed_ids` reads one."""
+def asks(text: str) -> bool:
+    """Whether `text` begins a marker outside code, well formed or not: one written with no colon asks as much (an
+    outside audit of 636b166), and one in a code span or a fence quotes the syntax, and asks nothing (the code review
+    of phase 36: a requirement that names it was sent back on every try). A fence never closed, mid-edit or in a
+    removal's reason read alone, is read as text with no fence, as `changed_ids` reads one."""
     lines = lines_of(text)
     try:
         fenced = fenced_lines(lines)
     except GrammarError:
         fenced = [False] * len(lines)
     prose = (line for line, held in zip(lines, fenced, strict=True) if not held)
-    return markers(_CODE_SPAN.sub("", "\n".join(prose)))
+    return _OPENER.search(_CODE_SPAN.sub("", "\n".join(prose))) is not None
 
 
 def malformed(text: str) -> int:

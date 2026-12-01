@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
-from .brief_md import MARKER_BUDGET, malformed, markers, open_markers
+from .brief_md import MARKER_BUDGET, asks, malformed, markers
 from .ids import REQ_ID, capability_of, slug_problem
 from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup
 from .spec_md import fingerprint, render_requirement
@@ -223,19 +223,23 @@ _MARKED = (
 
 
 def _marked(delta: Delta) -> list[Finding]:
-    """Each requirement of a delta that holds an open point's marker, and each removal whose reason does. A
-    removal's name is the living spec's, copied, and none of the delta's (phase 36, from Spec Kit, whose spec
-    template puts markers in requirements: one in a delta reached the living spec at archive; and its code review:
-    one a person wrote passed every check, and the drafting gate raised on a reason read alone)."""
-    found = [
+    """The purpose of a delta, each of its requirements and each removal's reason that holds an open point's marker.
+    A removal's name is the living spec's, copied, and none of the delta's (phase 36, from Spec Kit, whose spec
+    template puts markers in requirements: one in a delta reached the living spec at archive; its code review: one a
+    person wrote passed every check, and the drafting gate raised on a reason read alone; and an outside audit of
+    636b166: a new capability's purpose was not read)."""
+    found = (
+        [finding("delta.marker", f"The purpose of `{delta.capability}` {_MARKED}")] if asks(delta.purpose or "") else []
+    )
+    found += [
         finding("delta.marker", f"{req.id} {_MARKED}")
         for req in (*delta.added, *delta.modified)
-        if open_markers(render_requirement(req))
+        if asks(render_requirement(req))
     ]
     return found + [
         finding("delta.marker", f"The reason {gone.id} is removed {_MARKED}")
         for gone in delta.removed
-        if open_markers(gone.reason)
+        if asks(gone.reason)
     ]
 
 
@@ -327,10 +331,11 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
         for task in tasks
         if task.verify is None
     ]
+    found += [finding("tasks.marker", f"The group `{group.title}` {_MARKED}") for group in groups if asks(group.title)]
     return found + [
         finding("tasks.marker", f"{task.id} {_MARKED}")
         for task in tasks
-        if open_markers(f"{task.description}\n{task.verify or ''}")
+        if asks(f"{task.description}\n{task.verify or ''}")
     ]
 
 
