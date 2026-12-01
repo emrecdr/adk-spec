@@ -67,3 +67,10 @@ never absent. Its caution, a base that is no dotted name (`namedtuple(...)`, `ma
 covered on adk-spec's side by the class's own lines and fixed in codegraph 0.2.8, which adk-spec takes once it is
 pushed. Not modelled, it noted: members defined under an `if` or a `try` in a class's body, and name mangling
 (`__x`); either can bend a lead, which the review weighs.
+
+## Then 0.2.8 (phase 34)
+
+codegraph pushed 0.2.8 (`d356835`, amb #774) once this phase merged, with adk-review's caution fixed at its source:
+a base that is a call is written `namedtuple()` and read as open, and an outside base by its import's full name
+(`pydantic.BaseModel`, `abc.ABC`), which `_KNOWN_BASES` already keys. The pin moves there with one test; the class's
+own `self.`/`cls.` lines stay the check for what no graph sees (a closure's attribute, `__new__`'s).
