@@ -64,18 +64,12 @@ How it is applied in every phase below:
 
 ## The plan being followed now
 
-Phase 19, secrets and links (`2026-11-26-secrets-and-links-design.md`): the audit of 25 November's P0
-(`docs/reports/2026-11-25-codebase-audit.md`), built test first on the branch `secrets-links`, then cleaned up and
-code-reviewed; then phase 20, stopping and the verify tool (`2026-11-26-stopping-and-tool-verify-design.md`), the
-audit's H1 and S4, on the branch `stopping`; then phase 21, a typed seam and a loud fake
-(`2026-11-26-typed-seam-and-loud-fake-design.md`), the audit's A1 and A2, on the branch `typed-seam`; then phase 22,
-plainer output (`2026-11-26-plainer-output-design.md`), the audit's U1-U8, on the branch `plainer`; then phase 23, the
-skill's routes and its refresh (`2026-11-26-skill-routes-and-refresh-design.md`), the audit's C1-C3, on the branch
-`skill`. The audit's P0 and P1 are done; its P2 is triaged in `2026-11-27-small-hardening-design.md`: phase 24 the small
-hardening, on the branch `hardening`; phase 25, evidence and test isolation, from an outside audit, on the branch
-`isolation`; phases 26 to 28, plain lines, small refactors and the MCP setup, reviewed once together as the owner asked, on the branch
-`plain-lines`; next, the plain lines (U9-U11, U13, C6) and the small refactors (A4-A6, A8). Phase 18's second step,
-which changes what models are told, waits for a live measurement on the owner's go-ahead.
+Phases 19 to 34 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
+live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code and Claude Code), each on a go-ahead in so many
+words; and, each measured first, ranking by a re-export's users and a definition's signature where the whole is past a
+read's cap (phase 33's design), and a job of each Windows test run's own (phase 32's). Phase 18's second step, which
+changes what models are told, waits for a live measurement too. codegraph moves on in its own session; a new pin is a
+reviewed adk-spec change, decided with adk-review's session.
 
 Phase 17 is done: the profile checked against the code and `[P]` held to its rule; its `verify` note on the proofs a
 work removed was taken out after three reviews.
