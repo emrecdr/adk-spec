@@ -12,7 +12,7 @@ dependencies = [
     "mcp==2.3.0",
     # The code graph, shared with adk-review: its own repository, pinned by commit here, where every installer reads
     # it (PyPI's `codegraph` is another author's). A bump is a reviewed change of the commit, decided with adk-review.
-    "codegraph @ git+https://github.com/emrecdr/codegraph@743b4f5f233443ec1c20b20ecae4ab6fdec718e2",
+    "codegraph @ git+https://github.com/emrecdr/codegraph@d987899179bcd0bf241350d2e2d013ccaf8e4e28",
     "pydantic>=2.12",
     "python-dotenv>=1.0",
     # Certificates through the operating system's store, for a company proxy that re-signs HTTPS.

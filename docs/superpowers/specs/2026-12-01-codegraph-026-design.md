@@ -1,4 +1,4 @@
-# codegraph 0.2.6, and adk-spec using it fully: phase 33
+# codegraph 0.2.7, and adk-spec using it fully: phase 33
 
 Designed on 1 December 2026, after the owner asked "are we using codegraph properly and fully?" and adk-spec's
 session asked codegraph's (amb #749-#763), each point checked by probe on both sides. The owner said "proceed as
@@ -10,7 +10,7 @@ call, command, flag or `change.json` field.
 - **One thing wrong:** adk-spec left out the Python files its reading withholds (a key's, a link, past the cap, not
   UTF-8). To codegraph such a file did not exist: an import of it read as another package's, its importers vanished,
   and the graph's "at least" did not count it. Reproduced here.
-- **Fixes adk-spec lacked** (0.2.1-0.2.6): an `@overload`ed function read by name showed its first stub (reproduced
+- **Fixes adk-spec lacked** (0.2.1-0.2.7): an `@overload`ed function read by name showed its first stub (reproduced
   here); `type X = ...` aliases; star-import cost; library code in a package's plain folder answering an import; a
   class named as its base read as its own parent. On adk-spec's own files the bump changes symbols only.
 - **Right as it was:** ranking over local imports; hubs without packages' `__init__.py`; reading by exact id;
@@ -18,7 +18,8 @@ call, command, flag or `change.json` field.
 
 ## Goals
 
-1. **The pin moves to `743b4f5` (codegraph 0.2.6)**, in the dependency itself.
+1. **The pin moves to `d987899` (codegraph 0.2.7)**, in the dependency itself: 0.2.7 came while this phase was
+   reviewed (a `try`/`except ImportError` fallback name, a class defined twice), and changes no record of adk-spec's.
 2. **A withheld file is listed unread** (`build(unread={path: why})`, the reading's own why, never its text): imports
    reach it, the floor counts it, and a repository holding a key-bearing Python file, adk-spec's own, keeps a graph,
    every file of the commit in it.
