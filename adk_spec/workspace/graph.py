@@ -17,8 +17,7 @@ import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
-from codegraph import Graph, build
-from codegraph.extract import PYTHON
+from codegraph import Graph, Symbol, build
 from codegraph.model import stem_of
 from codegraph.words import words_of
 
@@ -109,6 +108,8 @@ _KNOWN_BASES: dict[str, object] = {
     "Generic": typing.Generic,
     "typing.Generic": typing.Generic,
 }
+#: What a class decorator makes that `object` does not have: `@dataclass`'s, asked of no graph.
+_MADE = frozenset({"__match_args__", "__dataclass_fields__", "__dataclass_params__", "__slots__"})
 #: Each repository's graph, built once a command however many sources ask: by its root and its Python files.
 _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
@@ -121,11 +122,10 @@ def built(paths: Iterable[str], lines: Callable[[str], list[str] | str], *, comm
     sources: dict[str, str] = {}
     unread: dict[str, str] = {}
     for path in paths:
-        if path.endswith(PYTHON):
-            if isinstance(held := lines(path), list):
-                sources[path] = "\n".join(held)
-            else:
-                unread[path] = held
+        if isinstance(held := lines(path), list):
+            sources[path] = "\n".join(held)
+        else:
+            unread[path] = held
     return build(sources, commit=commit, unread=unread)
 
 
@@ -153,12 +153,13 @@ def ranked(graph: Graph, text: str, limit: int = RANKED_SHOWN) -> list[tuple[str
     if not text.strip():
         return _hubs(graph, tests, limit)
     names = _matched(graph, text, tests)
+    shown = {file.path for file in graph.files if file.parsed}  # a file the reading withholds is never ranked
     if not names:
         return []
     seeds = {path: held[0][0] for path, held in names.items()}
     scores = _pagerank(graph, seeds)
     order = sorted(
-        (path for path, score in scores.items() if score > 0 and path not in tests),
+        (path for path, score in scores.items() if score > 0 and path not in tests and path in shown),
         key=lambda one: (-round(scores[one], 9), one),
     )
     return [(path, _reason(graph, path, names, seeds)) for path in order[:limit]]
@@ -174,47 +175,55 @@ def reach_text(graph: Graph, paths: Sequence[str]) -> str:
     which keep the importers working and run those tests. A test matched by its name alone is left out, as a task's
     check would rest on the graph alone. A file with neither is left out."""
     known = {file.path for file in graph.files if file.parsed}
-    tests = {file.path for file in graph.files if file.test}
     lines = []
     for path in [one for one in dict.fromkeys(paths) if one in known][:REACH_FILES]:
         said = []
         if users := graph.users(path):
             said.append(f"imported by {first_of(users, REACH_NAMED)}")
-        if testing := [one for one in graph.users(path, tests=True) if one in tests]:
+        if testing := [one for one in graph.users(path, tests=True) if one not in users]:
             said.append(f"tested by {first_of(testing, REACH_NAMED)}")
         if said:
             lines.append(f"- {path}: {'; '.join(said)}")
     return "\n".join(lines)
 
 
-def undefined(graph: Graph, statements: Sequence[Statement]) -> list[tuple[int, str]]:
+def undefined(
+    graph: Graph, statements: Sequence[Statement], lines: Callable[[str], list[str] | str]
+) -> list[tuple[int, str]]:
     """Each `Class.member` a statement's note names where the class is this repository's and the code may truly not
     define the member, with the statement's number: a lead for the review, which may dispute it. Only that form:
     measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
-    defined nowhere. A risk is left out, as it may name what is missing; so is a dunder, Python's, which every class
-    has or a decorator makes (`@dataclass`'s `__init__`)."""
-    classes: dict[str, list[str]] = {}
+    defined nowhere. A risk is left out, as it may name what is missing; so is what every class has or a decorator
+    makes (`__init__`, `__match_args__`), which no graph answers. `lines` gives a file as the reading shows it."""
+    classes: dict[str, list[Symbol]] = {}
     for symbol in graph.symbols:
         if symbol.kind == "class":
-            classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol.id)
+            classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol)
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if cls not in classes or member in vars(builtins) or _dunder(member):
+            if cls not in classes or member in vars(builtins) or hasattr(object, member) or member in _MADE:
                 continue
-            if not any(_member_of(graph, held, member) for held in classes[cls]):
+            if not any(_member_of(graph, held, member, lines) for held in classes[cls]):
                 found.append((number, f"{cls}.{member}"))
     return found[:UNDEFINED_SAID]
 
 
-def _member_of(graph: Graph, cls: str, member: str) -> bool:
+def _member_of(graph: Graph, cls: Symbol, member: str, lines: Callable[[str], list[str] | str]) -> bool:
     """Whether the class `cls` may define `member` (the outside audit of 1805963 found 8 of 11 real members named
-    defined nowhere): codegraph finds it, on the class, an attribute a method sets, or a base here (`lookup`); or a
-    base no class here may define it (`open_bases`), as pydantic's `BaseModel` does, or one the repository makes some
-    other way (`Base = declarative_base()`). Python's own bases, `Exception`, `ABC`, are asked."""
-    if graph.lookup(cls, member):
+    defined nowhere): codegraph finds it, on the class, an attribute a method sets, or a base here (`lookup`), or the
+    class answers any name (`__getattr__`); a base no class here may define it (`open_bases`), as pydantic's
+    `BaseModel` does, or one the repository makes otherwise (`Base = declarative_base()`), Python's own asked; or the
+    class's own lines set it through `self.` or `cls.`, which no graph sees in a closure or `__new__`, nor under a base
+    that is a call (`namedtuple(...)`) (phase 33's code review). A class whose lines the reading cannot give is not
+    checked."""
+    if any(graph.lookup(cls.id, name) for name in (member, "__getattr__", "__getattribute__")):
         return True
-    return any(base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member) for base in graph.open_bases(cls))
+    if any(base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member) for base in graph.open_bases(cls.id)):
+        return True
+    text = lines(cls.path)
+    said = re.compile(rf"\b(?:self|cls)\.{re.escape(member)}\b")
+    return not isinstance(text, list) or bool(said.search("\n".join(text[cls.first - 1 : cls.last])))
 
 
 def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[float, str]]]:
@@ -245,7 +254,7 @@ def _reason(graph: Graph, path: str, names: Mapping[str, list[tuple[float, str]]
     near = [one.target for one in graph.imports if one.local and one.path == path and one.target in seeds]
     if near:
         return f"imports {min(near)}"
-    return f"imported by {counted(len(graph.importers(path)), 'file')}"
+    return f"imported by {counted(len(graph.users(path)), 'file')}"
 
 
 def _hubs(graph: Graph, tests: set[str], limit: int) -> list[tuple[str, str]]:

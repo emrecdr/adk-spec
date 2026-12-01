@@ -40,6 +40,7 @@ from typing import NamedTuple
 from codegraph import Graph, store
 from codegraph.extract import PYTHON
 
+from ..domain.model import Statement
 from ..domain.secrets import KEY_WORDS, holds_a_key, scrub_lines
 from ..domain.text import counted, lines_of, normalise, plain, sha256_of
 from ..domain.verify import parts_of_diff
@@ -48,7 +49,7 @@ from .context import tree_text
 from .files import NotTextError, read_text
 from .git import GitError, committed, diffs, grep, head, is_repository, top
 from .git import files as listed_by_git
-from .graph import GRAPH_MAX_BYTES, built, empty, shared
+from .graph import GRAPH_MAX_BYTES, built, empty, shared, undefined
 from .installed import Environment, environments
 from .layout import CONFIG, ROOT_NAME
 from .paths import linked
@@ -433,10 +434,10 @@ class Source:
         return "\n".join(blocks)
 
     def graph(self) -> Graph:
-        """The code graph of this repository's Python files as a reading may show them, scrubbed, a key's file listed
-        unread and never read: built once a command for the repository, whichever source asks, and empty past `GRAPH_MAX_BYTES` of
-        Python, where the reading runs as before. A graph that is exactly a commit's is kept in `.codegraph/` too, for
-        every tool (the owner's request)."""
+        """The code graph of this repository's Python files as a reading may show them, scrubbed, a key's file
+        listed unread and never read: built once a command for the repository, whichever source asks, and empty past
+        `GRAPH_MAX_BYTES` of Python, where the reading runs as before. A graph that is exactly a commit's is kept in
+        `.codegraph/` too, for every tool (the owner's request)."""
         if self._graph is None:
             here, python = self._here, [path for path in self._here.paths if path.endswith(PYTHON)]
             small = _bytes(here.root, python) <= GRAPH_MAX_BYTES
@@ -446,18 +447,27 @@ class Source:
     def _built(self, python: list[str]) -> Graph:
         """The graph of `python`, kept where it is exactly the commit's, as its label says to every reader (agreed with
         adk-review, amb #736): every Python file the commit holds here, none changed or excluded; one the reading
-        withholds is in it, listed unread (codegraph 0.2.6, amb #759). A narrower one, or one of unsaved work, is not
-        kept, and leaves the one kept alone; a write that fails says nothing."""
+        withholds for a key is in it, listed unread (codegraph 0.2.6, amb #759). A narrower one, one with a file unread
+        for another reason, or one of unsaved work, is not kept, and leaves the one kept alone; a write that fails
+        says nothing."""
         here = self._here
         try:
             held = committed(here.root, suffixes=PYTHON)
         except GitError:  # git cannot say: nothing is kept
             held = None
         graph = built(python, here.lines, commit=held[0] if held else "working tree")
-        if held and sorted(held[1]) == [file.path for file in graph.files]:
+        # Unread only for a key (phase 33's reviews): a file past the cap, a link, one not UTF-8 or a failed read is
+        # this machine's or adk-spec's policy, and another tool would read it, so the graph is not the commit's.
+        withheld = [path for path in python if isinstance(why := here.lines(path), str) and why != HOLDS_A_KEY]
+        if held and not withheld and sorted(held[1]) == [file.path for file in graph.files]:
             with contextlib.suppress(store.StoreError):
                 store.save(graph, here.root)
         return graph
+
+    def undefined(self, statements: Sequence[Statement]) -> list[tuple[int, str]]:
+        """Each `Class.member` a statement names that the code may not define, with the statement's number: leads for
+        the review, checked against this repository's files as the graph was built from them."""
+        return undefined(self.graph(), statements, self._here.lines)
 
     def libraries(self) -> str:
         """The installed libraries as a stage is told of them, and how to read one: nothing where none are read."""
@@ -598,14 +608,12 @@ class Source:
         last line: the graph finds the lines, and the text read is the file's own. Where the graph knows no such
         definition (a file that did not parse, another repository's, a library's), the whole file is read: the graph
         never refuses a read (the code review of phase 29)."""
-        path = asked.partition(_DEFINED)[0]
+        path, _, name = asked.partition(_DEFINED)
         if path not in self._listed:
             return asked, None, None
-        graph = self.graph()
-        found = next((one for one in graph.symbols if one.id == asked), None)
-        if found is None:  # `path::start` for `Engine.start`: one definition of that name in that file is read
-            named = [one for one in graph.definition(asked.partition(_DEFINED)[2]) if one.path == path]
-            found = named[0] if len(named) == 1 else None
+        # `path::start` for `Engine.start`: the one definition of that name in that file is read, as the exact one is
+        named = [one for one in self.graph().definition(name) if one.path == path]
+        found = next((one for one in named if one.qualname == name), named[0] if len(named) == 1 else None)
         return (path, found.first, found.last) if found else (path, None, None)
 
     def _file(self, asked: str, got: _Round) -> None:

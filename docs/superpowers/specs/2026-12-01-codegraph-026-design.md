@@ -38,6 +38,26 @@ call, command, flag or `change.json` field.
 - `users` counts no module a re-export passes on under another name (`from . import core as engine`), codegraph's
   stated limit.
 
+## After the review
+
+One cleanup review and one code review, applied in one pass, each tested:
+
+- **A withheld file is never ranked:** listed unread, a key's file took import edges and ranked second, and the scout
+  was sent to read what the reading refuses. Ranking keeps parsed files only, as the hubs and the reach do.
+- **A graph is kept only where a key alone is unread:** a file past the cap, a link, one not UTF-8 or a failed read is
+  adk-spec's policy or this machine's state, which another tool would read; such a graph is not the commit's.
+- **What codegraph cannot see stays checked by the class's own lines:** a base that is a call (`namedtuple(...)`), an
+  attribute set in a closure or through `__new__`'s own `self`. The `self.`/`cls.` match runs after `lookup` and
+  `open_bases`, and a class with `__getattr__` may have any member.
+- **A dunder is a lead unless `object` has it or a decorator makes it:** `Ctx.__enter__` on a class with none is one.
+- **The "at least" note says "not read or not parsed"**, as unread files are counted there now.
+- **Smaller:** `path::name` in one `definition` call; `_reason` counts the reach's users; `built` reads what it is
+  given.
+- **Left:** `_hubs` and the PageRank still read imports, not a re-export's users (a ranking change, to measure); a
+  base spelled as its import binds it (`ConnectionError` from `requests.exceptions`) is matched by its short name to
+  Python's own; a bare name Python also binds (`set`, `filter`) is never a lead, as before. Sent to codegraph's
+  session for its next round: call bases, closure and `__new__` attributes, and an open base's full dotted name.
+
 ## Decided with the other sessions
 
 codegraph's session built and pushed the additions at the owner's word (amb #763). adk-review was asked how adk-spec

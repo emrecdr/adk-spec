@@ -24,7 +24,7 @@ from ..domain.drafts import ReviewDraft, ScoutDraft, SurveyDraft
 from ..domain.model import Statement
 from ..domain.text import counted, plain
 from ..workspace.context import graph_text
-from ..workspace.graph import ranked, ranked_text, undefined
+from ..workspace.graph import ranked, ranked_text
 from ..workspace.source import Source, merged
 from .gate import AGAIN, GIVE_UP, OK, checked, tries_key
 from .graph import NONE, SOME, _app, _ended
@@ -303,9 +303,9 @@ def _leads(state: Mapping[str, Any], statements: Sequence[Statement], source: So
     why = "Most imported" if state.get(_HUBS) else "Ranked first for this change"
     lines = [f"- {why}, and not read: {', '.join(unread)}"] if unread else []
     graph = source.graph()
-    floor = sum(1 for one in graph.unparsed() if one.why != "not Python")
-    at_least = f" (of the files that parsed: {counted(floor, 'Python file')} did not)" if floor else ""
-    for number, name in undefined(graph, statements):
+    floor = len(graph.unparsed())
+    at_least = f" (at least: {counted(floor, 'Python file')} not read or not parsed)" if floor else ""
+    for number, name in source.undefined(statements):
         lines.append(f"- Statement {number} names `{name}`, which the code defines nowhere{at_least}")
     return "\n".join(lines)
 
