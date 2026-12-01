@@ -18,7 +18,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 
 from codegraph import Graph, Symbol, build
-from codegraph.model import stem_of
+from codegraph.model import module_parts, stem_of
 from codegraph.words import words_of
 
 from ..domain.model import Statement
@@ -211,11 +211,12 @@ def undefined(
 
 def _member_of(graph: Graph, cls: Symbol, member: str, lines: Callable[[str], list[str] | str]) -> bool:
     """Whether the class `cls` may define `member` (the outside audit of 1805963 found 8 of 11 real members named
-    defined nowhere): codegraph finds it, on the class, an attribute a method sets, or a base here (`lookup`), or the
-    class answers any name (`__getattr__`); a base no class here may define it (`open_bases`), as pydantic's
-    `BaseModel` does, one the repository makes otherwise (`Base = declarative_base()`) or a call (`namedtuple(...)`),
-    Python's own asked; or the class's own lines set it through `self.` or `cls.`, which no graph sees in a closure or
-    `__new__` (phase 33's code review). A class whose lines the reading cannot give is not checked."""
+    defined nowhere): codegraph finds it, on the class, an attribute a method sets, or a base here (`lookup`; a private
+    `__x` on the class alone, as Python mangles it, since 0.2.9), or the class answers any name (`__getattr__`); a base
+    no class here may define it (`open_bases`), as pydantic's `BaseModel` does, one the repository makes otherwise
+    (`Base = declarative_base()`) or a call (`namedtuple(...)`), Python's own asked; or the class's own lines set it
+    through `self.` or `cls.`, which no graph sees in a closure or `__new__` (phase 33's code review). A class whose
+    lines the reading cannot give is not checked."""
     if any(graph.lookup(cls.id, name) for name in (member, "__getattr__", "__getattribute__")):
         return True
     if any(base not in _KNOWN_BASES or hasattr(_KNOWN_BASES[base], member) for base in graph.open_bases(cls.id)):
@@ -232,7 +233,7 @@ def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[f
     common ones; so is a dunder, `__init__`, which is Python's name, not the code's, and matched "init" in every
     request saying it."""
     held = [
-        (symbol, set(words_of(symbol.qualname)) | set(words_of(stem_of(symbol.path))))
+        (symbol, set(words_of(symbol.qualname)) | set(words_of(_module(symbol.path))))
         for symbol in graph.symbols
         if symbol.path not in tests and not _dunder(symbol.qualname.rsplit(".", 1)[-1])
     ]
@@ -294,6 +295,14 @@ def _pagerank(
                 step[target] += damping * rank[node] * weight / out[node]
         rank = step
     return rank
+
+
+def _module(path: str) -> str:
+    """The name a file's definitions are read by, as codegraph 0.2.9 reads them: the module's own, `widgets` for
+    widgets/__init__.py, where its stem, `__init__`, matched "init" in every request saying it; a dunder stem, as
+    `__main__`, by its package's (phase 35's code review)."""
+    named = [part for part in module_parts(path) if not _dunder(part)]
+    return named[-1] if named else ""
 
 
 def _dunder(name: str) -> bool:
