@@ -46,7 +46,7 @@ def test_init_reads_the_code_writes_the_profile_and_drafts_the_rules(
 ) -> None:
     from adk_spec.interfaces import cli
 
-    monkeypatch.setattr(cli, "on_path", lambda name: f"/elsewhere/{name}")  # an editor finds it: no PATH hint
+    monkeypatch.setattr(cli, "on_path", lambda name, *_: f"/elsewhere/{name}")  # an editor finds it: no PATH hint
     repository(tmp_path, FILES)
     reads_the_tests(fake_provider)
     assert run(tmp_path, "init") == 0

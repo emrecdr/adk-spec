@@ -477,11 +477,15 @@ def _mcp(workspace: Workspace) -> None:
 
 
 def _editor_finds(name: str) -> bool:
-    """Whether an editor would find the program `name` on PATH: not in this run's own environment, which `uv run`
-    puts first on PATH and an editor's PATH does not hold (the code review of phase 28)."""
-    found = on_path(name)
+    """Whether an editor would find the program `name` on PATH: PATH less this run's own environment, which `uv run`
+    puts first and an editor's PATH does not hold (the code review of phase 28), and with what stands after it (an
+    outside audit of 1805963: the installed tool behind it was never looked for)."""
     own = os.path.normcase(str(Path(sys.executable).parent))
-    return found is not None and os.path.normcase(str(Path(found).parent)) != own
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    return (
+        on_path(name, os.pathsep.join(one for one in entries if os.path.normcase(os.path.normpath(one)) != own))
+        is not None
+    )
 
 
 def _unheld(root: Path) -> Path:
@@ -1195,9 +1199,14 @@ def _line() -> str:
         # Where a person types and reads (U6): an output that goes to a pipe or a file would hold the prompt glued to
         # its next line (the code review of phase 22).
         if sys.stdin.isatty() and sys.stdout.isatty():
-            print("answer> ", end="", flush=True)
+            # Through `input`, where `readline` edits the line: read raw, an arrow key printed `^[[D` (an outside
+            # audit of 1805963). Windows has no `readline`, and its console edits the line itself.
+            with contextlib.suppress(ImportError):
+                import readline  # noqa: F401  # its import is what turns line editing on
+
+            return input("answer> ") + "\n"
         return sys.stdin.readline()
-    except OSError, ValueError:  # a closed stream; a `UnicodeDecodeError` is a `ValueError`
+    except EOFError, OSError, ValueError:  # the input's end; a closed stream; a `UnicodeDecodeError` is a `ValueError`
         return ""
 
 

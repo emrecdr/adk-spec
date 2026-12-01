@@ -117,6 +117,8 @@ class Gathered:
     deferred: tuple[str, ...] = ()
     #: Each search made and folder listed, with what it found: phase 18, they were shown and never said.
     looked: tuple[str, ...] = ()
+    #: A definition or a range cut at the cap, as it was asked, and the range that reads on from where it stopped.
+    cut: dict[str, str] = field(default_factory=dict)
 
 
 def merged(one: str, other: str) -> str:
@@ -136,6 +138,7 @@ class _Round:
     reached: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     deferred: list[str] = field(default_factory=list)
     looked: list[str] = field(default_factory=list)
+    cut: dict[str, str] = field(default_factory=dict)
 
     def shows(self, block: str) -> bool:
         """Whether `block` still fits the round, in which case it is taken."""
@@ -518,7 +521,14 @@ class Source:
             got.parts.append(f"=== not shown, for room. Ask again for what is still needed: {named}")
         shown = "\n".join(got.parts)
         return Gathered(
-            got.texts, shown, tuple(got.read), tuple(got.left_out), got.reached, tuple(got.deferred), tuple(got.looked)
+            got.texts,
+            shown,
+            tuple(got.read),
+            tuple(got.left_out),
+            got.reached,
+            tuple(got.deferred),
+            tuple(got.looked),
+            got.cut,
         )
 
     def without_keys(self, diff: str) -> tuple[str, tuple[str, ...]]:
@@ -542,7 +552,7 @@ class Source:
         from `_approve` was kept under a note about `propose`, and only the block a line stands in shows that; then
         indentation named the nearest `if`, where a person names the function. By the file's own text alone: the
         code graph named the outer function for a closure (the code review of phase 29)."""
-        lines = self._lines(path) if path in self._listed else ""
+        lines = self.lines(path) if path in self._listed else ""
         if not isinstance(lines, list) or not 1 <= line <= len(lines):
             return ""
         indent, block = _indent(lines[line - 1]), ""
@@ -564,7 +574,8 @@ class Source:
         other = self._others.get(name)
         return (other, rest) if other is not None and rest else (self._here, path)
 
-    def _lines(self, path: str) -> list[str] | str:
+    def lines(self, path: str) -> list[str] | str:
+        """The file at `path` as a reading may show it, of whichever repository or library it names, or why not."""
         where, inner = self._where(path)
         return where.lines(inner)
 
@@ -598,7 +609,7 @@ class Source:
         if path not in self._listed:
             got.left_out.append(f"{_named(asked, '(no path)')}: git lists no such file")
             return
-        lines = self._lines(path)
+        lines = self.lines(path)
         if isinstance(lines, str):
             got.left_out.append(f"{path}: {lines}")
             return
@@ -620,6 +631,8 @@ class Source:
             return
         got.read.append(f"{path} ({said})")
         got.reached[path] = (first, upto, total)
+        if asked.strip() != path and upto < (end := min(last or total, total)):  # a path alone reads on by `reached`
+            got.cut[asked.strip()] = f"{path}:{upto + 1}-{end}"
         got.holds(path, first, text)
 
     def _canonical(self, asked: str) -> str:

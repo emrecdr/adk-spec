@@ -169,34 +169,60 @@ def reach_text(graph: Graph, paths: Sequence[str]) -> str:
     return "\n".join(lines)
 
 
-def undefined(graph: Graph, statements: Sequence[Statement]) -> list[tuple[int, str]]:
-    """Each `Class.member` a statement's note names where the class is this repository's and neither it nor a base it
-    inherits defines the member, with the statement's number: a lead for the review, which may dispute it. Only that
-    form: measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
-    defined nowhere. A risk is left out, as it may name what is missing."""
-    classes: dict[str, list[Symbol]] = {}
+def undefined(
+    graph: Graph, statements: Sequence[Statement], lines: Callable[[str], list[str] | str]
+) -> list[tuple[int, str]]:
+    """Each `Class.member` a statement's note names where the class is this repository's and the code may truly not
+    define the member, with the statement's number: a lead for the review, which may dispute it. Only that form:
+    measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
+    defined nowhere. A risk is left out, as it may name what is missing. `lines` gives a file as a reading shows
+    it."""
+    symbols = {one.id: one for one in graph.symbols}
+    classes: dict[str, list[str]] = {}
     for symbol in graph.symbols:
         if symbol.kind == "class":
-            classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol)
+            classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol.id)
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if cls in classes and member not in vars(builtins) and not _member_of(graph, classes[cls], member):
+            if (
+                cls in classes
+                and member not in vars(builtins)
+                and not _member_of(graph, symbols, classes[cls], member, lines)
+            ):
                 found.append((number, f"{cls}.{member}"))
     return found[:UNDEFINED_SAID]
 
 
-def _member_of(graph: Graph, held: Sequence[Symbol], member: str) -> bool:
-    """Whether any class of that name, or a base it inherits from this repository, defines `member`."""
-    todo, seen = [one.id for one in held], set()
+def _member_of(
+    graph: Graph,
+    symbols: Mapping[str, Symbol],
+    held: Sequence[str],
+    member: str,
+    lines: Callable[[str], list[str] | str],
+) -> bool:
+    """Whether a class of that name, or a base it inherits, may define `member`: the graph holds it, the class's own
+    lines name it (an attribute set in a method, which the graph does not hold), or a base outside the repository may
+    define it (pydantic's `BaseModel`; the outside audit of 1805963 found 8 of 11 real members named defined nowhere).
+    A class whose lines the reading cannot give is not checked."""
+    todo, seen = list(held), set()
+    word = re.compile(rf"\b{re.escape(member)}\b")
     while todo:
         if (cls := todo.pop()) in seen:
             continue
         seen.add(cls)
-        path, _, qualname = cls.partition("::")
-        if any(one.path == path and one.qualname == f"{qualname}.{member}" for one in graph.symbols):
+        symbol = symbols[cls]
+        text = lines(symbol.path)
+        if f"{cls}.{member}" in symbols or not isinstance(text, list):
             return True
-        todo += [base for base in graph.parents(cls) if "::" in base]
+        if word.search("\n".join(text[symbol.first - 1 : symbol.last])):
+            return True
+        for base in graph.parents(cls):
+            if base not in symbols:  # outside the repository, where any member may be defined
+                if base != "object":
+                    return True
+            else:
+                todo.append(base)
     return False
 
 

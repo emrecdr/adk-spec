@@ -10,8 +10,9 @@ dependencies = [
     # Held: ADK declares litellm below 1.106.3, and 1.110.0 removed the names the login imports.
     "litellm==1.106.2",
     "mcp==2.3.0",
-    # The code graph, shared with adk-review: its own repository, pinned by commit below.
-    "codegraph",
+    # The code graph, shared with adk-review: its own repository, pinned by commit here, where every installer reads
+    # it (PyPI's `codegraph` is another author's). A bump is a reviewed change of the commit, decided with adk-review.
+    "codegraph @ git+https://github.com/emrecdr/codegraph@bafc76efa87103caaa75c63ec5392fc011d26d07",
     "pydantic>=2.12",
     "python-dotenv>=1.0",
     # Certificates through the operating system's store, for a company proxy that re-signs HTTPS.
@@ -28,6 +29,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["adk_spec"]
+
+[tool.hatch.metadata]
+# codegraph is pinned by its commit in the dependencies above.
+allow-direct-references = true
 
 [dependency-groups]
 dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff==0.17.6", "pyrefly==1.5.0"]
@@ -46,10 +51,6 @@ filterwarnings = [
     "ignore:Items 'device_code', 'user_code', 'verification_uri' on TypedDict class '_DeviceCode':UserWarning",
     "ignore:Items 'access_token', 'error' on TypedDict class '_AccessTokenPoll':UserWarning",
 ]
-
-[tool.uv.sources]
-# Pinned by commit: a reviewed bump of the rev is the only way a change of the graph reaches adk-spec.
-codegraph = { git = "https://github.com/emrecdr/codegraph", rev = "bafc76efa87103caaa75c63ec5392fc011d26d07" }
 
 [tool.uv]
 # A release is taken three days after it is published, never sooner.

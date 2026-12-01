@@ -61,10 +61,12 @@ def _copilot() -> list[dict[str, Any]]:
 
 
 def _gemini() -> list[dict[str, Any]]:
-    """Google's list, by google-genai, which reads a key or a project its own way."""
+    """Google's list, by google-genai, which reads a key or a project its own way, given up after 30 seconds as
+    Copilot's is (an outside audit of 1805963: with none, a stalled network held the command)."""
     from google import genai
+    from google.genai import types
 
-    listed = genai.Client().models.list()
+    listed = genai.Client(http_options=types.HttpOptions(timeout=30_000)).models.list()  # milliseconds
     return [{"id": (model.name or "").removeprefix("models/"), "display_name": model.display_name} for model in listed]
 
 

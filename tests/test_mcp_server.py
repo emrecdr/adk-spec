@@ -239,6 +239,14 @@ async def test_every_parameter_says_what_it_is_and_the_assistant_is_told_how_to_
         assert said in INSTRUCTIONS, said
 
 
+def test_the_skill_and_the_server_say_where_planning_stops() -> None:
+    """An outside audit of 1805963: neither text said that a request to build something through adk-spec writes no
+    code before the person approves the change, nor that `.spec/` is never written by hand, `init` being the
+    person's."""
+    for said in ("edit no project code until status shows it approved", "no file in `.spec/` by hand", "adk-spec init"):
+        assert said in " ".join(INSTRUCTIONS.split()) and said in " ".join(SKILL_TEXT.split()), said
+
+
 def test_the_skill_init_writes_keeps_the_rules_the_server_gives() -> None:
     """Found by the cleanup review: the two texts that tell an assistant how to use adk-spec, one for the server's
     tools and one for a terminal, had drifted, and the skill left naming another repository to the assistant."""

@@ -96,6 +96,7 @@ project, never inside adk-spec's own folder:
 │   ├── specs/             the living specs: one folder per capability
 │   └── changes/           one folder per change: brief.md, specs/, context.md, design.md, tasks.md, reports/
 ├── .claude/skills/adk-spec/SKILL.md   written by init: how your coding assistant uses adk-spec; commit it too
+├── .mcp.json              written by init: how your editor starts adk-spec's MCP server; commit it too
 ├── src/
 └── tests/
 ```

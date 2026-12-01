@@ -42,6 +42,15 @@ def test_a_file_a_task_named_that_the_diff_never_touched_is_listed() -> None:
     assert left.untouched == ("src/auth/lockout.py",) and left.ticked == ("T002",) and left.open == ()
 
 
+def test_a_task_naming_the_top_folder_adds_no_blank_path() -> None:
+    """An outside audit of 1805963: `files: ./` read as the empty path, and `remaining.md` listed it untouched."""
+    groups = parse_tasks(
+        TASKS.replace("files: src/auth/passkey.py, src/auth/lockout.py", "files: ./, src/auth/lockout.py")
+    )
+    (left,) = remaining(SAID, groups, frozenset({"src/auth/passkey.py"}))
+    assert left.untouched == ("src/auth/lockout.py",)
+
+
 def test_the_models_reason_is_labelled_as_its_own_words() -> None:
     text = render_remaining("passkeys", remaining(SAID, GROUPS, frozenset()))
     assert "The model's reason, which code has not checked: Still five." in text

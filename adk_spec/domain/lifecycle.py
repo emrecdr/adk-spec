@@ -247,9 +247,11 @@ def verified(
     """The state with a verification recorded. The change is `verified` where every requirement's verdict is `met`
     and every run of the project's tests passed, or a person says so with a reason, which is kept only where it was
     needed. Otherwise it is `approved`, also where it was verified before: the newest judgement is the one that
-    stands."""
+    stands. Nothing judged and no test run shows nothing met (an outside audit of 1805963: a change of no spec with
+    no test command came out verified)."""
     ran = dict(tests or {})
-    met = all(verdict == "met" for verdict in verdicts.values()) and all(one == PASSED for one in ran.values())
+    shown = all(verdict == "met" for verdict in verdicts.values()) and all(one == PASSED for one in ran.values())
+    met = shown and bool(verdicts or ran)
     reason = None if met else (override or None)
     held = Verification(
         at=at,

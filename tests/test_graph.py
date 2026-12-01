@@ -68,7 +68,54 @@ def test_a_member_its_class_defines_nowhere_is_a_lead_and_no_other_name_is() -> 
         Statement(kind="exists", path="app/cli.py", line=1, quote="x", note=note),
         Statement(kind="risk", path="app/cli.py", line=1, quote="x", note="`Engine.gone` may break"),
     ]
-    assert undefined(build(files, commit="c"), statements) == [(1, "Engine.stop")]
+    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Engine.stop")]
+
+
+def test_a_member_set_in_a_method_or_taken_from_a_base_outside_is_no_lead() -> None:
+    """An outside audit of 1805963: on adk-spec itself 8 of 11 real members were named as defined nowhere. The graph
+    holds no attribute set in a method (`self.root = root`), and a base outside the repository (pydantic's
+    `BaseModel`) may define any member; a name the class's own lines hold is defined. `object` is every class's base,
+    and defines no member a note names."""
+    files = {
+        "app/model.py": "from pydantic import BaseModel\n\nclass Record(BaseModel):\n    name: str\n",
+        "app/reader.py": "class Reader(object):\n    def __init__(self, root):\n        self.root = root\n",
+        "app/plain.py": "class Plain:\n    pass\n",
+    }
+    note = "`Record.model_dump`, `Record.name`, `Reader.root`, `Reader.close` and `Plain.root`"
+    statements = [Statement(kind="exists", path="app/reader.py", line=1, quote="x", note=note)]
+    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Reader.close"), (1, "Plain.root")]
+
+
+def test_a_class_whose_lines_cannot_be_read_names_no_lead() -> None:
+    """What the reading cannot show cannot be checked: a lead rests on the class's own text."""
+    files = {"app/plain.py": "class Plain:\n    pass\n"}
+    statements = [Statement(kind="exists", path="app/plain.py", line=1, quote="x", note="`Plain.root`")]
+    assert undefined(build(files, commit="c"), statements, lambda _path: "holds a private key") == []
+
+
+def test_codegraph_is_pinned_by_commit_where_every_installer_reads_it() -> None:
+    """An outside audit of 1805963: a bare `codegraph` in the project's dependencies, with the commit in uv's sources
+    alone, which a wheel's metadata drops: `pip install` took PyPI's `codegraph`, another author's. The commit is in
+    the dependency itself, the lock holds the same one, and Dependabot leaves it: a bump is a reviewed change."""
+    import re
+    import tomllib
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    (named,) = [one for one in project["project"]["dependencies"] if one.startswith("codegraph")]
+    pinned = re.fullmatch(r"codegraph @ git\+https://github\.com/emrecdr/codegraph@([0-9a-f]{40})", named)
+    assert pinned, named
+    assert project["tool"]["hatch"]["metadata"]["allow-direct-references"] is True
+    lock = tomllib.loads((root / "uv.lock").read_text(encoding="utf-8"))
+    (locked,) = [one for one in lock["package"] if one["name"] == "codegraph"]
+    assert locked["source"]["git"].endswith(f"#{pinned[1]}")
+    bot = (root / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    assert '- dependency-name: "codegraph"' in bot
+
+
+def _lines_of(files: dict[str, str]):
+    return lambda path: files[path].split("\n")
 
 
 def test_a_definition_is_read_by_its_file_and_name_and_an_unknown_one_whole(tmp_path) -> None:

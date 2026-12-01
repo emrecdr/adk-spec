@@ -361,6 +361,33 @@ def test_a_person_typing_at_a_terminal_is_shown_where_to_answer(tmp_path, monkey
     assert "answer> " in capsys.readouterr().out
 
 
+def test_an_answer_typed_at_a_terminal_is_read_with_its_line_editable(monkeypatch) -> None:
+    """An outside audit of 1805963: read as a raw line, an arrow key printed `^[[D` at `answer> ` on macOS and Linux.
+    `input` edits the line where `readline` is there; the end of the input is an empty answer, as before."""
+    from adk_spec.interfaces import cli
+
+    class Typed(io.StringIO):
+        def isatty(self) -> bool:
+            return True
+
+    prompts = []
+
+    def typed(prompt: str) -> str:
+        prompts.append(prompt)
+        return "Chrome"
+
+    monkeypatch.setattr("sys.stdin", Typed(""))
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    monkeypatch.setattr("builtins.input", typed)
+    assert cli._line() == "Chrome\n" and prompts == ["answer> "]
+
+    def ended(_prompt: str) -> str:
+        raise EOFError
+
+    monkeypatch.setattr("builtins.input", ended)
+    assert cli._line() == ""
+
+
 def test_no_prompt_is_written_where_the_output_goes_to_a_pipe(tmp_path, monkeypatch, capsys, fake_provider) -> None:
     """Found by the code review of phase 22: typed at a terminal, piped to `tee`, the prompt glued itself to the next
     line a script reads."""
