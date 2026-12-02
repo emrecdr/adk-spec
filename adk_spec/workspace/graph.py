@@ -16,6 +16,7 @@ import re
 import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 from codegraph import Graph, Symbol, build
 from codegraph.model import module_parts, stem_of
@@ -108,8 +109,18 @@ _KNOWN_BASES: dict[str, object] = {
     "Generic": typing.Generic,
     "typing.Generic": typing.Generic,
 }
-#: What a class decorator makes that `object` does not have: `@dataclass`'s, asked of no graph.
-_MADE = frozenset({"__match_args__", "__dataclass_fields__", "__dataclass_params__", "__slots__"})
+
+
+@dataclass
+class _Given:
+    """A class as Python makes one and `@dataclass` adds to it, on the Python running: a member it has, every such
+    class may, asked of no graph (`__match_args__`, `__replace__` since 3.13, `__static_attributes__`, a class's
+    annotations; an outside audit of 636b166 and its code review, where a list of them fell behind). `__slots__` is a
+    dataclass's only where it asks for them."""
+
+    held: int
+
+
 #: Each repository's graph, built once a command however many sources ask: by its root and its Python files.
 _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
@@ -188,13 +199,20 @@ def reach_text(graph: Graph, paths: Sequence[str]) -> str:
 
 
 def undefined(
-    graph: Graph, statements: Sequence[Statement], lines: Callable[[str], list[str] | str]
+    graph: Graph,
+    statements: Sequence[Statement],
+    lines: Callable[[str], list[str] | str],
+    *,
+    files: Iterable[str] = (),
 ) -> list[tuple[int, str]]:
     """Each `Class.member` a statement's note names where the class is this repository's and the code may truly not
     define the member, with the statement's number: a lead for the review, which may dispute it. Only that form:
     measured by the code review of phase 29, any other backticked name (an attribute, a parameter, a file) read as
     defined nowhere. A risk is left out, as it may name what is missing; so is what every class has or a decorator
-    makes (`__init__`, `__match_args__`), which no graph answers. `lines` gives a file as the reading shows it."""
+    makes (`__init__`, `__match_args__`), which no graph answers, and the name of a file among `files`, in any case
+    (`Config.toml`; an outside audit of 636b166, and its cleanup review: a list of suffixes lost a real `Store.lock`).
+    `lines` gives a file as the reading shows it."""
+    named = {path.rsplit("/", 1)[-1].casefold() for path in files}
     classes: dict[str, list[Symbol]] = {}
     for symbol in graph.symbols:
         if symbol.kind == "class":
@@ -202,7 +220,9 @@ def undefined(
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if cls not in classes or member in vars(builtins) or hasattr(object, member) or member in _MADE:
+            if cls not in classes or member in vars(builtins) or hasattr(_Given, member) or member == "__slots__":
+                continue
+            if f"{cls}.{member}".casefold() in named:
                 continue
             if not any(_member_of(graph, held, member, lines) for held in classes[cls]):
                 found.append((number, f"{cls}.{member}"))

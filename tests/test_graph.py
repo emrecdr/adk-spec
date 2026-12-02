@@ -3,6 +3,9 @@ ever a hint or a lead a stage confirms by reading (the owner, 27 November 2026: 
 
 from __future__ import annotations
 
+import os
+
+import pytest
 from codegraph import build, store
 from codegraph.store import path_of
 from conftest import ROOT, _git, repository
@@ -132,8 +135,14 @@ def test_what_every_class_has_or_a_decorator_makes_names_no_lead() -> None:
     lacks, `__enter__`, is a lead, as `with` would fail."""
     files = {"app/plain.py": "from dataclasses import dataclass\n\n@dataclass\nclass Plain:\n    x: int\n"}
     note = "`Plain.__init__`, `Plain.__eq__`, `Plain.__match_args__`, `Plain.x`, `Plain.__enter__` and `Plain.y`"
+    # An outside audit of 636b166: what Python gives a dataclass since 3.13 and any class since 3.14, and a file's
+    # name, which reads as a member of a class named as the file is; its cleanup review: a file the repository lists,
+    # as `json` or `lock` is a member's name too.
+    note += ", `Plain.__replace__`, `Plain.__annotations__`, `Plain.__annotate__`, `Plain.toml` and `Plain.json`"
+    note += ", `Plain.__static_attributes__`, `Plain.__firstlineno__`, `Plain.__weakref__`"  # its code review
     statements = [Statement(kind="exists", path="app/plain.py", line=1, quote="x", note=note)]
-    assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Plain.__enter__"), (1, "Plain.y")]
+    found = undefined(build(files, commit="c"), statements, _lines_of(files), files=["app/plain.py", "conf/plain.toml"])
+    assert found == [(1, "Plain.__enter__"), (1, "Plain.y"), (1, "Plain.json")]
 
 
 def test_what_codegraph_cannot_see_a_class_set_or_take_is_no_lead() -> None:
@@ -274,10 +283,22 @@ def test_a_graph_exactly_a_commits_is_kept_where_every_tool_looks(tmp_path) -> N
 
 
 def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path) -> None:
-    """A file the person excluded is never listed, so the graph is narrower than the commit's."""
+    """A file the person excluded is never listed, so the graph is narrower than the commit's. An outside audit of
+    636b166: it was labelled by the commit all the same, which a reader takes for the commit's whole graph."""
     repository(tmp_path, FILES)
-    assert Source.of(tmp_path, exclude=("app/store.py",)).graph().files
+    graph = Source.of(tmp_path, exclude=("app/store.py",)).graph()
+    assert graph.files and graph.commit == "working tree"
     assert not (tmp_path / ".codegraph").exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows names no file with a colon")
+def test_a_definition_in_a_file_whose_name_holds_two_colons_is_read(tmp_path) -> None:
+    """An outside audit of 636b166: `path::name` was split at its first `::`, though a name never holds one."""
+    repository(tmp_path, {"app/odd::name.py": "def f():\n    return 1\n", "src/lib.rs": "fn parse() {}\n"})
+    source = Source.of(tmp_path, exclude=())
+    assert source._defined("app/odd::name.py::f") == ("app/odd::name.py", 1, 2)
+    # Its code review: a Rust or C++ name holds `::` too, and its file is read whole, as before.
+    assert source._defined("src/lib.rs::Parser::parse") == ("src/lib.rs", None, None)
 
 
 def test_a_graph_with_a_file_unread_for_another_reason_is_not_kept(tmp_path, monkeypatch) -> None:

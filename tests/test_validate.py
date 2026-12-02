@@ -126,6 +126,31 @@ CASES: dict[str, Callable[[], list[Finding]]] = {
 }
 
 
+def test_a_marker_in_a_purpose_a_groups_title_or_malformed_is_found_too() -> None:
+    """An outside audit of 636b166: a new capability's purpose, a group's title and a marker written with no colon
+    passed every check and the approval, and the first reached the living spec's purpose at archive."""
+    from adk_spec.domain.validate import validate_delta, validate_tasks
+
+    marker = "[NEEDS CLARIFICATION: include SSO?]"
+    new = parse_delta(SEARCH.replace("# Delta: search\n", f"# Delta: search\n\n## Purpose\n\nSearch. {marker}\n"))
+    assert [f.code for f in validate_delta(new, None, {})] == ["delta.marker"]
+    titled = parse_tasks(TASKS.replace("## 1. Passkey sign-in", f"## 1. Passkey sign-in {marker}"))
+    assert [f.code for f in validate_tasks(titled)] == ["tasks.marker"]
+    filed = parse_tasks(TASKS.replace("  - files: tests/test_passkey.py\n", f"  - files: {marker}\n"))
+    assert [f.code for f in validate_tasks(filed)] == ["tasks.marker"], "its cleanup review: a task's files too"
+    unclosed = DELTA.replace("with a passkey.\n", "with a passkey. [NEEDS CLARIFICATION which browsers?]\n", 1)
+    assert "delta.marker" in {f.code for f in _change(delta=unclosed)}
+
+
+def test_a_marker_quoted_in_an_indented_code_block_asks_nothing() -> None:
+    """Phase 37's code review: four spaces after a blank line make a code block, which quotes the syntax as a code
+    span does; a line indented as much that goes on with a paragraph is the paragraph's, and its marker asks."""
+    block = DELTA.replace("with a passkey.\n", "with a passkey.\n\n    [NEEDS CLARIFICATION how?]\n", 1)
+    assert "delta.marker" not in {f.code for f in _change(delta=block)}
+    going_on = DELTA.replace("with a passkey.\n", "with a passkey.\n    [NEEDS CLARIFICATION: which?]\n", 1)
+    assert "delta.marker" in {f.code for f in _change(delta=going_on)}
+
+
 def test_a_target_another_change_retired_names_that_change_and_the_way_out() -> None:
     """Phase 36, from OpenSpec: the refusal said "add it under ADDED", which `delta.added-exists` then refused, as a
     retired number is never given again."""
