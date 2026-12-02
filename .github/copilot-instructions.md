@@ -145,6 +145,10 @@ agent decides which case applies and says why.
 
 A fix that cannot wait branches from `main` and merges under the same steps; `develop` then takes it in.
 
+**Clean up after the merge.** Once `main` holds the work, delete each merged feature branch here and on `origin`,
+with its worktree, and remove the temporary files the work made. Then check the clean state: `main` and `develop`
+match `origin`, no stash, and nothing the work made is left uncommitted. `develop` stays.
+
 Copilot runs steps 1 to 5 with `.github/skills/simplify` and `.github/skills/code-review`. Each file's part above
 `<!-- end shared -->` is the same in codegraph and adk-review, and changes only with them.
 
