@@ -538,3 +538,15 @@ def test_the_whole_repository_listed_holds_none_of_its_libraries(tmp_path) -> No
     got = Source.of(tmp_path, exclude=(), installed=True).gathered([], ["."], [])
     assert "app.py" in got.shown and "python:" not in got.shown
     assert "python:<name>" in _libraries_shown(environments(tmp_path))
+
+
+def test_a_file_another_repository_holds_names_no_member(tmp_path) -> None:
+    """Phase 37's code review: a file's name read as a member only where this repository listed it, not where a
+    repository named with the change did."""
+    from adk_spec.domain.model import Statement
+
+    repository(tmp_path / "app", {"src/settings.py": "class Settings:\n    pass\n"})
+    repository(tmp_path / "api", {"settings.toml": "x = 1\n"})
+    held = Source.of(tmp_path / "app", exclude=(), others={"api": "../api"})
+    note = Statement(kind="exists", path="src/settings.py", line=1, quote="x", note="`Settings.toml` holds it")
+    assert held.undefined([note]) == []

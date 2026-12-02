@@ -45,15 +45,24 @@ _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 
 def asks(text: str) -> bool:
     """Whether `text` begins a marker outside code, well formed or not: one written with no colon asks as much (an
-    outside audit of 636b166), and one in a code span or a fence quotes the syntax, and asks nothing (the code review
-    of phase 36: a requirement that names it was sent back on every try). A fence never closed, mid-edit or in a
-    removal's reason read alone, is read as text with no fence, as `changed_ids` reads one."""
+    outside audit of 636b166), and one in a code span, a fence or a block indented four spaces after a blank line
+    quotes the syntax, and asks nothing (the code review of phase 36: a requirement that names it was sent back on
+    every try; and of phase 37). A line indented as much that goes on with a paragraph is the paragraph's. A fence
+    never closed, mid-edit or in a removal's reason read alone, is read as text with no fence, as `changed_ids` does."""
     lines = lines_of(text)
     try:
         fenced = fenced_lines(lines)
     except GrammarError:
         fenced = [False] * len(lines)
-    prose = (line for line, held in zip(lines, fenced, strict=True) if not held)
+    prose, code, blank = [], False, True
+    for line, held in zip(lines, fenced, strict=True):
+        if not line.strip():
+            blank = True
+            continue
+        code = not held and line.startswith(("    ", "\t")) and (code or blank)
+        blank = False
+        if not (held or code):
+            prose.append(line)
     return _OPENER.search(_CODE_SPAN.sub("", "\n".join(prose))) is not None
 
 

@@ -16,6 +16,7 @@ import re
 import typing
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 
 from codegraph import Graph, Symbol, build
 from codegraph.model import module_parts, stem_of
@@ -108,19 +109,18 @@ _KNOWN_BASES: dict[str, object] = {
     "Generic": typing.Generic,
     "typing.Generic": typing.Generic,
 }
-#: What a class decorator makes or Python gives a class that `object` does not have, asked of no graph: `@dataclass`'s,
-#: its `__replace__` since 3.13, and a class's annotations (an outside audit of 636b166).
-_MADE = frozenset(
-    {
-        "__match_args__",
-        "__dataclass_fields__",
-        "__dataclass_params__",
-        "__slots__",
-        "__replace__",
-        "__annotations__",
-        "__annotate__",
-    }
-)
+
+
+@dataclass
+class _Given:
+    """A class as Python makes one and `@dataclass` adds to it, on the Python running: a member it has, every such
+    class may, asked of no graph (`__match_args__`, `__replace__` since 3.13, `__static_attributes__`, a class's
+    annotations; an outside audit of 636b166 and its code review, where a list of them fell behind). `__slots__` is a
+    dataclass's only where it asks for them."""
+
+    held: int
+
+
 #: Each repository's graph, built once a command however many sources ask: by its root and its Python files.
 _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
@@ -220,7 +220,7 @@ def undefined(
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
         for cls, member in [] if one.kind == "risk" else dict.fromkeys(_MEMBER.findall(one.note)):
-            if cls not in classes or member in vars(builtins) or hasattr(object, member) or member in _MADE:
+            if cls not in classes or member in vars(builtins) or hasattr(_Given, member) or member == "__slots__":
                 continue
             if f"{cls}.{member}".casefold() in named:
                 continue

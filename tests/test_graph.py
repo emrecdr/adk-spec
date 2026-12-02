@@ -139,6 +139,7 @@ def test_what_every_class_has_or_a_decorator_makes_names_no_lead() -> None:
     # name, which reads as a member of a class named as the file is; its cleanup review: a file the repository lists,
     # as `json` or `lock` is a member's name too.
     note += ", `Plain.__replace__`, `Plain.__annotations__`, `Plain.__annotate__`, `Plain.toml` and `Plain.json`"
+    note += ", `Plain.__static_attributes__`, `Plain.__firstlineno__`, `Plain.__weakref__`"  # its code review
     statements = [Statement(kind="exists", path="app/plain.py", line=1, quote="x", note=note)]
     found = undefined(build(files, commit="c"), statements, _lines_of(files), files=["app/plain.py", "conf/plain.toml"])
     assert found == [(1, "Plain.__enter__"), (1, "Plain.y"), (1, "Plain.json")]
@@ -293,8 +294,11 @@ def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path) -> None:
 @pytest.mark.skipif(os.name == "nt", reason="Windows names no file with a colon")
 def test_a_definition_in_a_file_whose_name_holds_two_colons_is_read(tmp_path) -> None:
     """An outside audit of 636b166: `path::name` was split at its first `::`, though a name never holds one."""
-    repository(tmp_path, {"app/odd::name.py": "def f():\n    return 1\n"})
-    assert Source.of(tmp_path, exclude=())._defined("app/odd::name.py::f") == ("app/odd::name.py", 1, 2)
+    repository(tmp_path, {"app/odd::name.py": "def f():\n    return 1\n", "src/lib.rs": "fn parse() {}\n"})
+    source = Source.of(tmp_path, exclude=())
+    assert source._defined("app/odd::name.py::f") == ("app/odd::name.py", 1, 2)
+    # Its code review: a Rust or C++ name holds `::` too, and its file is read whole, as before.
+    assert source._defined("src/lib.rs::Parser::parse") == ("src/lib.rs", None, None)
 
 
 def test_a_graph_with_a_file_unread_for_another_reason_is_not_kept(tmp_path, monkeypatch) -> None:

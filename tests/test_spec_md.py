@@ -92,6 +92,7 @@ def test_a_fence_written_before_phase_36_is_refused_with_the_rule_it_breaks() ->
     with pytest.raises(GrammarError) as caught:
         parse_spec(SPEC.replace("email and password.", f"email and password.\n\n{nested}"))
     assert caught.value.line == 17 and "a fence that holds another needs more backticks" in caught.value.message
+    assert "indented three spaces at most" in caught.value.message, "phase 37's code review: the indent read since"
 
 
 def test_a_statement_opening_with_inline_code_keeps_the_next_requirement_its_own() -> None:

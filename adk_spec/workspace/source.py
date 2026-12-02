@@ -469,7 +469,7 @@ class Source:
     def undefined(self, statements: Sequence[Statement]) -> list[tuple[int, str]]:
         """Each `Class.member` a statement names that the code may not define, with the statement's number: leads for
         the review, checked against this repository's files as the graph was built from them."""
-        return undefined(self.graph(), statements, self._here.lines, files=self._here.paths)
+        return undefined(self.graph(), statements, self._here.lines, files=self.paths)  # every repository's files
 
     def libraries(self) -> str:
         """The installed libraries as a stage is told of them, and how to read one: nothing where none are read."""
@@ -610,7 +610,9 @@ class Source:
         last line: the graph finds the lines, and the text read is the file's own. Where the graph knows no such
         definition (a file that did not parse, another repository's, a library's), the whole file is read: the graph
         never refuses a read (the code review of phase 29)."""
-        path, _, name = asked.rpartition(_DEFINED)  # a name never holds `::`, a path may (an outside audit of 636b166)
+        path, _, name = asked.partition(_DEFINED)  # a Rust or C++ name holds `::` too
+        if path not in self._listed:  # and a path may (an outside audit of 636b166, and its code review)
+            path, _, name = asked.rpartition(_DEFINED)
         if path not in self._listed:
             return asked, None, None
         # `path::start` for `Engine.start`: the one definition of that name in that file is read, as the exact one is

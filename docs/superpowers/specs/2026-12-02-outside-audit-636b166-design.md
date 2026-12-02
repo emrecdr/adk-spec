@@ -56,3 +56,19 @@ One cleanup review, four angles, applied in one pass, each tested:
 - **Smaller**: one label for the graph decided before it is built; the test of a purpose's marker made from the
   sample delta.
 - **Left**: nothing the efficiency review measured is material (microseconds a command).
+
+## After the code review
+
+One code review, applied in one pass, each by a test that failed first:
+
+- **A name may hold `::` too**: Rust's and C++'s do, so `path::name` is split at its first `::`, and at its last only
+  where the first names no file. Split at the last alone, `src/lib.rs::Parser::parse` named no file, and nothing was
+  read.
+- **What Python gives a class is asked of a class Python made**, a dataclass with one field, on the Python running:
+  a list of names (`__replace__`) fell behind the next ones (`__static_attributes__`, `__firstlineno__`,
+  `__weakref__`).
+- **A code block indented four spaces after a blank line quotes, as a fence does**: a requirement that showed the
+  marker's syntax so was sent back on every try. A line indented as much that goes on with a paragraph still asks.
+- **A file's name is any repository's or library's a stage may name**, a `--with` one's too.
+- **The never-closed refusal says the indent**: three spaces at most, read since this phase.
+- **The roadmap marks the phase done only once merged.**
