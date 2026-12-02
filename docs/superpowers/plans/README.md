@@ -65,10 +65,11 @@ How it is applied in every phase below:
 | 36 | What the parent tools met | `2026-12-01-parent-tools-design.md` | The owner's: OpenSpec and Spec Kit read as implemented, their fix commits since August mined by four reviewers and each failure checked here: a code fence read as CommonMark reads one (a statement opening with inline code took the next requirement into its own, with no finding); a target another change retired named, with the way out; `validate` reads `config.toml` and names what no command reads, and no ID is handed out twice; `init` refuses the home folder and a missing root, and no command finds a workspace there; the skill's copy for Antigravity refreshed and no code; a marker in a delta or task sent back; control characters and direction overrides escaped on the way out; test output in a Windows code page read; a held file waited for 5 s on Windows; attributes asked 100 paths at a time; `PLW1514`. Left, with reasons, in the design. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
 | 37 | An outside audit of 636b166 | `2026-12-02-outside-audit-636b166-design.md` | The owner's: an outside audit's claims probed offline and set against the decisions recorded; six built: a marker found in a new capability's purpose, a group's title and written with no colon; a fence indented up to three spaces read as one; what Python gives a class and a file's name no lead; the scrub fails closed on a part it does not read; `path::name` split at its last `::`; a narrower graph labelled as no commit's. The rest, with reasons, in the design. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
 | 38 | codegraph 0.2.12 | `2026-12-01-one-setup-design.md` | The owner's, confirmed here, with adk-review at the same release (amb #833, #834): the pin moves from `fd15a6e` (0.2.9) to `08948ed`, codegraph's 0.2.10 to 0.2.12. A name a package binds itself, a star or another module passes on, comes before its submodule; a class defined over a plain name is the class; a star between a base and its class leaves the base unknown; a method's bare annotation sets nothing. The four names adk-spec imports and the API it calls are unchanged; the ranking probe gives the same files, and a graph 0.2.9 stored is built again. | Merged after its gate |
+| 39 | A person's own filter drivers | `2026-12-02-git-filters-design.md` | Phase 36's owner item, decided with adk-review's session and approved by the owner: git's settled environment left the person's global filter drivers undefined, Git LFS's among them, so an unchanged filtered file read as changed in `verify`'s diff and the drift check. Each driver's four settings are now read from the person's own system and global config, never a repository's; a required filter that fails is an error. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
 
 ## The plan being followed now
 
-Phases 19 to 38 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
+Phases 19 to 39 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
 live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code and Claude Code), each on a go-ahead in so many
 words; and, each measured first, ranking by a re-export's users and a definition's signature where the whole is past a
 read's cap (phase 33's design), and a job of each Windows test run's own (phase 32's). Phase 18's second step, which
@@ -567,8 +568,7 @@ and a step moves to code only where its output is a function of its input with n
 - Phase 36's: whether a strict change's drafting gate sends back the warnings its approval blocks (`propose` can
   write a strict change its own approval refuses; it adds model retries, so a live measurement first), and with it a
   strict change that drops a scenario on purpose, which no approval can pass as a warning blocks there with no
-  override; whether git's settled environment keeps a global clean filter (Git LFS), so that an unchanged file does
-  not read as changed after a checkout: shared with adk-review, so decided with its session.
+  override. (Its Git LFS item was decided with adk-review's session and built in phase 39.)
 
 - A smoke run on the Gemini arm. It needs a `GOOGLE_API_KEY`.
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.

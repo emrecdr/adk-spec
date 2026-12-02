@@ -5,19 +5,24 @@ of what it gathers. What that project measured, each before it was fixed, is why
 
 - Git is started by its full path, found among PATH's absolute entries. Windows looks in the current folder first,
   and the current folder can be the checkout being read, whose own `git.exe` must never run.
-- Its environment is the caller's with every `GIT_*` variable left out, and no config but the repository's own and
-  what is fixed here. `GIT_DIR` read another repository under the requested folder's name; `GIT_DIFF_OPTS=-u0` took
-  every context line out of a diff; a person's `core.fsmonitor` started a program beside a diff.
+- Its environment is the caller's with every `GIT_*` variable left out, and no config but the repository's own, what
+  is fixed here, and two parts of the person's own: the file of what they ignore everywhere, and their filter
+  drivers (phase 39), passed only where the repository sets neither itself. `GIT_DIR` read another repository under
+  the requested folder's name; `GIT_DIFF_OPTS=-u0` took every context line out of a diff; a person's
+  `core.fsmonitor` started a program beside a diff.
 - Every call has a timeout. On Windows `git.exe` runs the real git as its child, which holds the output open, so
   the whole process tree is stopped before the output is read to its end.
 
-Only verbs that read are used here, and `GIT_OPTIONAL_LOCKS=0` keeps even those from refreshing the index.
+Only verbs that read are used here, and `GIT_OPTIONAL_LOCKS=0` keeps even those from refreshing the index. A filter
+of the person's runs as their own git would run it, and Git LFS's stores what it cleans in the repository's own
+store, as their `lfs.*` settings are not read.
 """
 
 from __future__ import annotations
 
 import functools
 import os
+import re
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -73,12 +78,10 @@ def _environment(root: Path, trust: bool = True) -> dict[str, str]:
     settled = dict(_SETTLED)
     if trust:
         settled["safe.directory"] = Path(os.path.realpath(top(root))).as_posix()
-    # And so is the file of what they ignore in every repository, which is read and passed on: without it a `.env`
-    # or an editor's folder they never see in `git status` would be read as new work.
-    if ignored := _excludes(
-        os.environ.get("HOME", ""), os.environ.get("USERPROFILE", ""), os.environ.get("XDG_CONFIG_HOME", "")
-    ):
-        settled |= {"core.excludesFile": ignored}
+    # And so are two parts of it, which are read and passed on: the file of what they ignore in every repository,
+    # without which a `.env` or an editor's folder they never see in `git status` would be read as new work; and
+    # their filter drivers, without which an unchanged Git LFS file would read as changed (phase 39).
+    settled |= _persons(top(root), *(os.environ.get(name, "") for name in _PERSON))
     env["GIT_CONFIG_COUNT"] = str(len(settled))
     for at, (key, value) in enumerate(settled.items()):
         env[f"GIT_CONFIG_KEY_{at}"], env[f"GIT_CONFIG_VALUE_{at}"] = key, value
@@ -91,20 +94,61 @@ def top(root: Path) -> Path:
     return next((folder for folder in (root, *root.parents) if (folder / ".git").exists()), root)
 
 
+#: What locates a person's own git config: their homes, and the variables that name its files.
+_PERSON = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
+#: What of a person's own config is read: the file of what they ignore in every repository, and a filter driver's
+#: settings, what git runs to store a file and to check it out, and whether it must succeed. A plain group, as git
+#: reads the pattern too, and POSIX's has no `(?:`.
+_THEIRS = re.compile(r"core\.excludesfile|filter\..+\.(clean|smudge|process|required)")
+#: The scopes a setting is the person's in. One the repository sets itself, local or a worktree's, outranks theirs
+#: in their own git, and adk-spec's git reads it as it is.
+_OWN = frozenset({"system", "global"})
+
+
 @functools.cache
-def _excludes(*_homes: str) -> str | None:
-    """The file of patterns a person ignores in every repository, as their own git config names it, or nothing.
-    Asked of git once for each home the process has had: the one setting of a person's config this layer reads."""
+def _persons(top: Path, *_located: str) -> dict[str, str]:
+    """What of a person's own git config this layer reads for the repository at `top`, asked of their git there once
+    for each place the process has found that config: the file of patterns they ignore in every repository; and each
+    filter driver, which a repository's attributes name to store a file, Git LFS's among them. Left undefined, git
+    read a file's content against what the filter stored, and an unchanged file as changed. Never a repository's own
+    setting, so a repository adds no program, and none it sets itself, which outranks the person's as in their own
+    git; `required` kept, a bare one git's true, so a filter that fails is git's refusal, never a change; a bare
+    program none (phase 39, agreed with adk-review, amb #842 to #848, and its code review)."""
+    found: dict[str, tuple[str, str]] = {}
+    said = _asked(top).split("\0")
+    for scope, entry in zip(said[0::2], said[1::2], strict=False):
+        key, given, value = entry.partition("\n")
+        if _THEIRS.fullmatch(key) and (given or key.endswith(".required")):
+            found[key] = (scope, value if given else "true")  # the last a scope gives is the one git keeps
+    return {key: value for key, (scope, value) in found.items() if scope in _OWN}
+
+
+def _asked(top: Path) -> str:
+    """Every setting `_THEIRS` names, with its scope, as the person's own git reads them in the repository at `top`:
+    their environment, the variables that name its files kept, an `[include]` followed and an `includeIf` matched
+    against that repository (phase 39's reviews: a driver in an included file, or one for a folder, was missed).
+    Nothing where git is not found, does not answer, or refuses: an included file that does not read refuses every
+    command of theirs, and every read of their config, as before (probed)."""
     program = on_path("git")
     if program is None:
-        return None
-    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
-    argv = [program, "config", "--global", "--type=path", "--get", "core.excludesFile"]
+        return ""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_") or name in _PERSON}
+    argv = [
+        program,
+        "-C",
+        str(top),
+        "config",
+        "--includes",
+        "--show-scope",
+        "-z",
+        "--get-regexp",
+        rf"^({_THEIRS.pattern})$",
+    ]
     try:
         done = run(argv, env=env | {"LC_ALL": "C"}, timeout=GIT_TIMEOUT_S)
     except OSError, TimedOut:
-        return None
-    return done.stdout.decode("utf-8", "replace").strip() or None
+        return ""
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else ""
 
 
 def _called(root: Path, *args: str, trust: bool = True) -> Completed[bytes]:
@@ -117,9 +161,16 @@ def _called(root: Path, *args: str, trust: bool = True) -> Completed[bytes]:
     try:
         return run([program, "-C", str(root), *args], env=_environment(root, trust), timeout=GIT_TIMEOUT_S)
     except TimedOut:
-        raise GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s") from None
+        hashing = "; a filter of yours may still be hashing large files" if _filtered(root) else ""
+        raise GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s{hashing}") from None
     except OSError as exc:  # found, and still could not start
         raise GitError(f"git {verb} could not start: {exc.strerror or exc}") from None
+
+
+def _filtered(root: Path) -> bool:
+    """Whether a filter of the person's runs in `root`'s git calls: Git LFS's hashes a gigabyte in about 1.6 s
+    (measured), so a call past its time may be one still hashing (phase 39's code review)."""
+    return any(key.startswith("filter.") for key in _persons(top(root), *(os.environ.get(n, "") for n in _PERSON)))
 
 
 def _verb(args: tuple[str, ...]) -> str:

@@ -359,3 +359,136 @@ def test_a_commit_is_said_only_where_its_python_files_are_exactly_the_commits(tm
     assert layer.committed(tmp_path, suffixes=python) is None, "a changed Python file"
     _git(tmp_path, "update-index", "--assume-unchanged", "app/a.py")
     assert layer.committed(tmp_path, suffixes=python) is None, "a file git is told to look past"
+
+
+#: A filter driver as `git lfs install` writes Git LFS's to a person's global config, written as a plain program.
+UPPER = '[filter "up"]\n\tclean = tr a-z A-Z\n\tsmudge = cat\n'
+
+
+def _as_the_person(
+    monkeypatch,
+    tmp_path,
+    driver: str,
+    *,
+    where: str = "home",
+    attributes: str = "",
+    home_made: bool = False,
+):
+    """A person whose own git config holds `driver`, in their home's file, a file it includes, or one
+    `GIT_CONFIG_GLOBAL` names; and a repository whose `a.txt` and `attributes` their own git committed, reading it."""
+    import subprocess
+
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    home.mkdir(exist_ok=home_made)
+    repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    if where == "included":
+        (home / "more.gitconfig").write_text(driver, encoding="utf-8")
+        driver = "[include]\n\tpath = more.gitconfig\n"
+    config = home / ".gitconfig"
+    if where == "named":
+        config = tmp_path / "elsewhere.gitconfig"
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    config.write_text(f"[user]\n\tname = t\n\temail = t@example.invalid\n{driver}", encoding="utf-8")
+    (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+    if attributes:
+        (repo / ".gitattributes").write_text(attributes, encoding="utf-8")
+    for argv in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True)
+    return repo
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+@pytest.mark.parametrize("where", ["home", "included", "named"])
+def test_a_persons_own_filter_reads_an_unchanged_file_as_unchanged(tmp_path, monkeypatch, where: str) -> None:
+    """Phase 39, agreed with adk-review (amb #842-#848): git's settled environment left the person's global filter
+    drivers undefined, Git LFS's among them, and git read a file's content against what the filter stored: an
+    unchanged file touched, or racy after a checkout, read as changed in `verify`'s diff and the drift check. Its
+    cleanup review: in a file their config includes, or one `GIT_CONFIG_GLOBAL` names, as their own git reads it."""
+    repo = _as_the_person(monkeypatch, tmp_path, UPPER, where=where, attributes="*.txt filter=up\n")
+    os.utime(repo / "a.txt", (0, 0))  # its stat changed, git hashes it again
+    assert git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+@pytest.mark.parametrize("required", ["required = true", "required"], ids=["true", "bare"])
+def test_a_required_filter_that_fails_is_an_error_and_no_change(tmp_path, monkeypatch, required: str) -> None:
+    """Phase 39, adk-review's point: a driver the person marks required is kept so, and where it fails git refuses,
+    which adk-spec says, never reading the file as changed. Its cleanup review: a bare `required`, git's true."""
+    repo = _as_the_person(monkeypatch, tmp_path, f'[filter "bad"]\n\tclean = false\n\t{required}\n')
+    (repo / ".gitattributes").write_text("*.txt filter=bad\n", encoding="utf-8")
+    os.utime(repo / "a.txt", (0, 0))
+    with pytest.raises(GitError):
+        git(repo, "status", "--porcelain")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_a_repositorys_own_driver_outranks_the_persons(tmp_path, monkeypatch) -> None:
+    """Phase 39's code review: the person's drivers were passed as a command's settings, which outrank the
+    repository's own, so a driver the repository sets itself (`git lfs install --local`) gave way to theirs."""
+    import subprocess
+
+    repo = _as_the_person(monkeypatch, tmp_path, UPPER)
+    subprocess.run(["git", "config", "filter.up.clean", "cat"], cwd=repo, check=True)
+    (repo / ".gitattributes").write_text("*.txt filter=up\n", encoding="utf-8")
+    os.utime(repo / "a.txt", (0, 0))
+    assert git(repo, "status", "--porcelain") == "?? .gitattributes\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_a_driver_included_for_a_folder_is_read_for_that_repository(tmp_path, monkeypatch) -> None:
+    """Phase 39's code review: an `includeIf "gitdir:"` was matched against the folder adk-spec ran in, not the
+    repository it read."""
+    repo_dir = (tmp_path / "repo").resolve()
+    driver = f'[includeIf "gitdir:{repo_dir}/"]\n\tpath = work.gitconfig\n'
+    (tmp_path / "home").mkdir()
+    (tmp_path / "home" / "work.gitconfig").write_text(UPPER, encoding="utf-8")
+    (tmp_path / "elsewhere").mkdir()
+    repo = _as_the_person(monkeypatch, tmp_path, driver, attributes="*.txt filter=up\n", home_made=True)
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    os.utime(repo / "a.txt", (0, 0))
+    assert git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_a_system_config_the_person_leaves_out_is_left_out(tmp_path, monkeypatch) -> None:
+    """Phase 39's code review: `git config --system` reads the system file whatever `GIT_CONFIG_NOSYSTEM` says, so a
+    driver the person's git never runs ran under adk-spec, and a failing required one refused."""
+    repo = _as_the_person(monkeypatch, tmp_path, "")
+    system = tmp_path / "system.gitconfig"
+    system.write_text('[filter "bad"]\n\tclean = false\n\trequired = true\n', encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_SYSTEM", str(system))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    (repo / ".gitattributes").write_text("*.txt filter=bad\n", encoding="utf-8")
+    os.utime(repo / "a.txt", (0, 0))
+    assert git(repo, "status", "--porcelain") == "?? .gitattributes\n"
+
+
+def test_a_bare_program_is_no_program(tmp_path, monkeypatch) -> None:
+    """Phase 39's code review: a bare `clean`, which the person's own git refuses, became the program `true`, which
+    stored every file as empty, and an unchanged one read as changed."""
+    repo = _as_the_person(monkeypatch, tmp_path, "")
+    with (tmp_path / "home" / ".gitconfig").open("a", encoding="utf-8") as config:
+        config.write('[filter "x"]\n\tclean\n')
+    (repo / ".gitattributes").write_text("*.txt filter=x\n", encoding="utf-8")
+    os.utime(repo / "a.txt", (0, 0))
+    assert git(repo, "status", "--porcelain") == "?? .gitattributes\n"
+
+
+def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monkeypatch) -> None:
+    """Phase 39's code review: a person's filter runs in every call now, Git LFS's on files of gigabytes (measured:
+    1.6 s a gigabyte), and a call past its time said nothing of it."""
+    from adk_spec.workspace.process import TimedOut
+
+    def late(*_args, **_kwargs):
+        raise TimedOut(["git"], 30.0)
+
+    repository(tmp_path)
+    monkeypatch.setattr(layer, "_persons", lambda *_: {"filter.lfs.process": "git-lfs filter-process"})
+    monkeypatch.setattr(layer, "run", late)
+    with pytest.raises(GitError, match="filter"):
+        git(tmp_path, "status")
