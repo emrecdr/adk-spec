@@ -147,8 +147,9 @@ def _asked(top: Path, trust: bool, *_finding: str) -> str:
     against that repository (phase 39's reviews: a driver in an included file, or one for a folder, was missed); and
     the repository trusted as adk-spec's own git trusts it, or their git, seeing another account's checkout as none,
     lists none of its settings, and theirs would outrank them (its last cleanup review).
-    Nothing where git is not found, does not answer, or refuses: an included file that does not read refuses every
-    command of theirs, and every read of their config, as before (probed)."""
+    Nothing where git is not found or refuses: an included file that does not read refuses every command of theirs,
+    and every read of their config, as before (probed). A read that does not answer or cannot start is a `GitError`,
+    as any call's is, and asked again: kept, it was their having none (a code review, 2026-12-02)."""
     program = on_path("git")
     if program is None:
         return ""
@@ -167,8 +168,8 @@ def _asked(top: Path, trust: bool, *_finding: str) -> str:
     ]
     try:
         done = run(argv, env=env | {"LC_ALL": "C"}, timeout=GIT_TIMEOUT_S)
-    except OSError, TimedOut:
-        return ""
+    except (OSError, TimedOut) as exc:  # said, never kept as their having none (a code review, 2026-12-02)
+        raise _refused("config", exc) from None
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else ""
 
 
@@ -182,13 +183,18 @@ def _called(root: Path, *args: str, trust: bool = True) -> Completed[bytes]:
     try:
         env = _environment(root, trust, filtered="--no-index" not in args)
         return run([program, "-C", str(root), *args], env=env, timeout=GIT_TIMEOUT_S)
-    except TimedOut:
+    except (OSError, TimedOut) as exc:
+        raise _refused(verb, exc) from None
+
+
+def _refused(verb: str, exc: OSError | TimedOut) -> GitError:
+    """A git call found that did not answer in time, or could not start, as it is said."""
+    if isinstance(exc, TimedOut):
         # A filter, Git LFS's say, hashes about a gigabyte in 1.6 s (measured): where git hashes files, one may still
         # be at work (phase 39, and its xhigh code review: a verb that hashes none was told so too).
         hashing = "; a filter, Git LFS's say, may still be hashing" if verb in _HASHING else ""
-        raise GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s{hashing}") from None
-    except OSError as exc:  # found, and still could not start
-        raise GitError(f"git {verb} could not start: {exc.strerror or exc}") from None
+        return GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s{hashing}")
+    return GitError(f"git {verb} could not start: {exc.strerror or exc}")
 
 
 #: The verbs that hash a file of the working tree, through the person's filters where they apply.

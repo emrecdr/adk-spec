@@ -104,8 +104,8 @@ def _program(word: str, path: str) -> tuple[str | None, str]:
 def _tail(output: bytes, *, cut: bool) -> str:
     """The end of a run's output as it may be shown: from a whole line, withheld whole where it names a private key,
     scrubbed as a text cut off where it ends, a value the stop broke off included."""
-    # A cut window holds 256 KB and shows its last few thousand characters, from a whole line: what is left of a
-    # character cut in two at its start is never shown (phase 36's deep cleanup review, probed).
+    if cut:
+        output = _uncut(output)
     # Without the final line end the text is given, so that a value running to the stop is one that runs to its end.
     text = _from_a_line(normalise(_decoded(output)), cut=cut).rstrip("\n")
     if mentions_a_key(text):
@@ -113,8 +113,24 @@ def _tail(output: bytes, *, cut: bool) -> str:
     return _end(scrub(text, cut=True)[0], TAIL_MAX_CHARS, cut=cut)
 
 
+#: The bytes a UTF-8 character goes on with, past its first: what is left of one cut in two at a window's start.
+_CONTINUING = bytes(range(0x80, 0xC0))
 #: A whole UTF-8 character of more than one byte: a line holding one is UTF-8, a stray byte beside it or not.
 _MULTIBYTE = re.compile(rb"[\xc2-\xdf][\x80-\xbf]|[\xe0-\xef][\x80-\xbf]{2}|[\xf0-\xf4][\x80-\xbf]{3}")
+
+
+def _uncut(output: bytes) -> bytes:
+    """`output` past what is left of a UTF-8 character its window cut in two, so that it leaves no line undecodable:
+    at most three bytes, dropped only where the line they start reads as UTF-8 without them. In a code page they are
+    characters of its own, `\u0142` in cp1250 (the code review of phase 36)."""
+    rest = output.lstrip(_CONTINUING)
+    if not 0 < len(output) - len(rest) <= 3:
+        return output
+    try:
+        (rest.splitlines() or [b""])[0].decode("utf-8")
+    except UnicodeDecodeError:
+        return output
+    return rest
 
 
 def _from_a_line(text: str, *, cut: bool) -> str:

@@ -395,10 +395,12 @@ def _as_the_person(
 
 
 def _as_them(repo, *argv: str) -> None:
-    """`git *argv` in `repo` as the person's own git runs it, their config read: conftest's `_git` reads none."""
+    """`git *argv` in `repo` as the person's own git runs it, their config read: conftest's `_git` reads none. Where
+    it fails, git's own words are said (the code review of the deep cleanup since phase 36's)."""
     import subprocess
 
-    subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    done = subprocess.run(["git", *argv], cwd=repo, capture_output=True, text=True, check=False)
+    assert done.returncode == 0, f"git {' '.join(argv)}: {done.stderr}"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
@@ -481,8 +483,12 @@ def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monke
     1.6 s a gigabyte), and a call past its time said nothing of it."""
     from adk_spec.workspace.process import TimedOut
 
-    def late(*_args, **_kwargs):
-        raise TimedOut(["git"], 30.0)
+    real = layer.run
+
+    def late(argv, **kwargs):
+        if "config" in argv:  # the read of the person's config answers
+            return real(argv, **kwargs)
+        raise TimedOut(argv, 30.0)
 
     repository(tmp_path)
     monkeypatch.setattr(layer, "run", late)
@@ -492,6 +498,27 @@ def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monke
     with pytest.raises(GitError) as caught:
         git(tmp_path, "ls-files")
     assert "filter" not in str(caught.value)
+
+
+def test_a_read_of_the_persons_config_past_its_time_is_an_error_and_asked_again(tmp_path, monkeypatch) -> None:
+    """The code review of the deep cleanup since phase 36's: a read of the person's config that did not answer was
+    kept as their having none for the life of the process: in `adk web` their Git LFS driver went unset, and its
+    files read as changed until a restart. It is an error, as a call of adk-spec's own past its time is."""
+    from adk_spec.workspace.process import TimedOut
+
+    real = layer.run
+
+    def late(argv, **kwargs):
+        if "config" in argv:
+            raise TimedOut(argv, 30.0)
+        return real(argv, **kwargs)
+
+    repository(tmp_path)
+    monkeypatch.setattr(layer, "run", late)
+    with pytest.raises(GitError, match="git config did not answer"):
+        git(tmp_path, "status", "--porcelain")
+    monkeypatch.setattr(layer, "run", real)
+    git(tmp_path, "status", "--porcelain")  # asked again: answered now
 
 
 def test_the_persons_lfs_store_is_passed_and_a_repositorys_own_is_not(tmp_path, monkeypatch) -> None:

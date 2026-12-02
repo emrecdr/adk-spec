@@ -63,6 +63,26 @@ def test_on_windows_a_file_put_back_is_waited_for_too(tmp_path, monkeypatch) -> 
     assert refused and (tmp_path / "a.md").read_text(encoding="utf-8") == "old\n"
 
 
+def test_a_temporary_that_will_not_go_leaves_the_files_put_back(tmp_path, monkeypatch) -> None:
+    """The code review of the deep cleanup since phase 36's: a temporary file that would not go, one an antivirus
+    still holds, stopped the rollback before any file was put back, and the set was left half written."""
+    from conftest import held_open_from
+
+    (tmp_path / "a.md").write_text("old\n", encoding="utf-8")
+    held_open_from(monkeypatch, nth=2)
+    real = Path.unlink
+
+    def scanned(path, missing_ok=False):
+        if path.suffix == ".tmp":
+            raise PermissionError("held by an antivirus")
+        return real(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", scanned)
+    with pytest.raises(PermissionError, match="another process holds the file"):
+        files.write_all({tmp_path / "a.md": "new\n", tmp_path / "b.md": "new\n"})
+    assert (tmp_path / "a.md").read_text(encoding="utf-8") == "old\n" and not (tmp_path / "b.md").exists()
+
+
 def test_elsewhere_a_permission_error_is_not_retried(tmp_path, monkeypatch) -> None:
     """Outside Windows a PermissionError is a real refusal: it is said at once."""
     calls = []

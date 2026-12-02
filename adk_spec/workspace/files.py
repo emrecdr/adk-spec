@@ -97,14 +97,15 @@ def write_all(files: Mapping[Path, str]) -> None:
             _retried(os.replace, temporary, path)
             replaced.append((path, before))
     except BaseException:
-        for temporary, _path in staged:
-            temporary.unlink(missing_ok=True)
         for path, before in reversed(replaced):  # held a moment as a file just replaced is: waited for too
             with contextlib.suppress(OSError):
                 if before is None:
                     _retried(path.unlink, missing_ok=True)
                 else:
                     _retried(path.write_bytes, before)
+        for temporary, _path in staged:  # after: one still held stopped the files' put-back (a code review, 2026-12-02)
+            with contextlib.suppress(OSError):
+                _retried(temporary.unlink, missing_ok=True)
         raise
 
 

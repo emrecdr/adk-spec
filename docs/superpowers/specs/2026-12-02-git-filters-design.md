@@ -129,7 +129,8 @@ One code review at xhigh, applied in one pass, each by a test that failed first:
 ## After the owner's deep cleanup review
 
 A deep cleanup review of everything merged since phase 36's, four angles reading each function with its callers,
-applied in one pass; nothing it found changes what adk-spec does:
+applied in one pass. It changed one thing adk-spec does, found by its code review: an untracked file's diff is given
+the person's `lfs.storage` too, where only their excludes file was, and no filter runs there to read it:
 
 - **One function reads the person's config** (`git._theirs`): their settings and every driver git knows, from one
   parse of the one cached answer, where three helpers parsed it twice; `_environment` merges their settings always
@@ -138,9 +139,25 @@ applied in one pass; nothing it found changes what adk-spec does:
 - **One rule for a fence that never closes** (`spec_md.fenced_or_none`), which the markers' reader and
   `changed_ids` both wrote out.
 - **A move and a file put back are retried by one call** (`files._retried(act, *args)`), its one-line wrapper gone.
-- **What is left of a character a test output's window cut in two is no longer dropped**: a cut window holds 256 KB
-  and shows its last few thousand characters, from a whole line, so it was never shown (probed on five shapes of
-  window, UTF-8 and cp1250, with lines and without); the check that held it, phase 36's twice-fixed `_uncut`, went.
 - **Tests**: one conftest helper for a repository another account owns, which passes on all `_environment` is
-  given; one for git run as the person; a short window marked cut, which no run gives, no longer tested.
+  given; one for git run as the person.
 - **Measured, nothing material**: each cost the merged work added is 1.6% of the work around it or less.
+
+## After that cleanup's code review
+
+The owner's xhigh code review of the cleanup, and one run beside it, each finding probed; every one fixed, test first:
+
+- **What is left of a character cut in two at a test output's window start shows again** (the cleanup's own
+  regression): a full window whose last lines are blank is one line once `normalise` drops them, shown whole, its
+  half character read in the code page. Phase 36's `_uncut` is back, tested with a full window.
+- **A rollback stopped by a temporary that would not go**: one an antivirus still holds raised before any file was
+  put back, and the set was left half written. The files are put back first; each temporary is then removed, tried
+  again as a move is, and one that stays is left.
+- **A read of the person's config that did not answer was kept as their having none** for the life of the process:
+  in `adk web`, their Git LFS driver unset and its files read as changed until a restart. It is a `GitError` now,
+  as any git call past its time is, and asked again next time; a refusal is still their having none.
+- **A marker in a list item's own paragraph asked nothing**: four spaces after a blank line were read as a code block,
+  where under a list item CommonMark reads them as the item's text, and the marker passed `validate` into a living
+  spec (a scenario's steps refuse such a line; a list in a requirement's text does not). Under an item, a block is
+  four spaces past its text.
+- **Nits**: the design's claim above corrected; a failing setup step in `test_git.py` says git's own words.
