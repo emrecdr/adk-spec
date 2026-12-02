@@ -17,7 +17,7 @@ pointer against its content, drift read verified work as moved, and the graph wa
 
 - **The person's own filter drivers are passed through**: each `filter.<name>.clean|smudge|process|required` of
   their system and global config, the global's last, asked of their own git once for each home the process has had,
-  as their global excludes file already is (`git._filters`). Nothing else of that config is read.
+  as their global excludes file already is (`git._persons`). Nothing else of that config is read.
 - **Never a repository's own config**, so a repository adds no program; the programs run are the person's own, as
   their PATH's are. For every repository adk-spec runs git in: the driver is the person's, not the repository's.
 - **`required` is kept**: a required filter that fails is git's refusal, said as an error, never a changed file.
@@ -38,3 +38,25 @@ One cleanup review, four angles, applied in one pass, each tested:
   committed with the file; a stat changed in place of a second's sleep.
 - **Left**: one call for both reads (`--show-scope`): it would follow an `[include]` the scoped reads did not, and the
   excludes file's `--type=path` would reach the drivers; about 5 ms once a process.
+
+## After the code review
+
+One code review, applied in one pass, each by a test that failed first:
+
+- **A setting the repository makes itself outranks the person's**, as in their own git: passed as a command's
+  settings, theirs outranked the repository's (`git lfs install --local`). Their config is now asked once a
+  repository, with its scopes (`--show-scope`), and a setting is passed only where its last word is the system's or
+  the person's global one; the repository's own is git's to read, as before.
+- **Asked in the repository read**: an `includeIf "gitdir:"` was matched against the folder adk-spec ran in. The one
+  read runs in the repository (`git -C <top>`), keyed by it.
+- **A system config the person leaves out is left out**: `git config --system` reads the system file whatever
+  `GIT_CONFIG_NOSYSTEM` says. Asked with no scope, git honours it, as their own git does.
+- **A bare program is none**: a bare `clean`, which the person's own git refuses, became the program `true`.
+- **A call past its time names a filter that may be hashing**: Git LFS's rehashed a touched gigabyte in 1.6 s
+  (measured), so the 30 s a call waits holds about 18 GB; past it the error says a filter of theirs may be at work.
+- **The module's docstring** names the two parts of the person's config it reads, and that Git LFS's filter stores
+  what it cleans in the repository's own store.
+- **Left**: a broken included file drops the excludes file, as the review found, but no read through git can keep
+  it: git refuses every command then, the person's own included, and did before this phase (probed: exit 128 for
+  the read of `core.excludesFile` as it was). Git LFS's own `lfs.*` settings (`lfs.storage`, say) are not passed:
+  widening what is read is adk-review's to agree too, and the default store is where the person's git writes as well.
