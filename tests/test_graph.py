@@ -48,6 +48,17 @@ def test_files_are_ranked_for_a_request_by_the_names_they_define_with_tests_left
     assert "app/store.py" not in dict(found), "a file that shares no word and imports nothing near is not ranked"
 
 
+def test_a_file_that_takes_a_definition_through_a_re_export_is_said_to_import_its_file() -> None:
+    """codegraph's session (amb #893): a file taking a seed's definition through a package's re-export has the
+    package's `__init__.py` as its import's target, and was said to be "imported by 0 files"."""
+    files = {
+        "pkg/__init__.py": "from .core import Engine\n",
+        "pkg/core.py": "class Engine:\n    def start(self):\n        pass\n",
+        "app/run.py": "from pkg import Engine\n\ndef main():\n    Engine().start()\n",
+    }
+    assert dict(ranked(build(files, commit="c"), "Start the Engine"))["app/run.py"] == "imports pkg/core.py"
+
+
 def test_a_request_no_name_shares_a_word_with_ranks_nothing() -> None:
     assert ranked(build(FILES, commit="c"), "Write the release notes") == []
 
