@@ -78,11 +78,18 @@ def _environment(root: Path, trust: bool = True, *, filtered: bool = True) -> di
     settled = dict(_SETTLED)
     if trust:
         settled["safe.directory"] = Path(os.path.realpath(top(root))).as_posix()
-    # And so are the parts of it `_THEIRS` names, which are read and passed on (phase 39); its filters only where git
-    # hashes a file it tracks, which has a stored form to match: one it does not track has none, and Git LFS's filter
-    # stored a copy of each, where the person's own `git status` stores none (its xhigh code review).
-    theirs = _theirs(root, trust=trust)
-    settled |= theirs if filtered else {key: value for key, value in theirs.items() if key == "core.excludesfile"}
+    # And so are the parts of it `_THEIRS` names, which are read and passed on (phase 39). Its filters, and every other
+    # driver git knows, the repository's own too, run only where git hashes a file it tracks, which has a stored form
+    # to match: one it does not track has none, and Git LFS's filter stored a copy of each, where the person's own
+    # `git status` stores none (its xhigh code reviews). An empty program is none.
+    located = _located(root, trust)
+    if filtered:
+        settled |= _persons(*located)
+    else:
+        settled |= {key: value for key, value in _persons(*located).items() if key == "core.excludesfile"}
+        for name in sorted(_named(*located)):
+            settled |= {f"filter.{name}.{part}": "" for part in ("clean", "smudge", "process")}
+            settled[f"filter.{name}.required"] = "false"
     env["GIT_CONFIG_COUNT"] = str(len(settled))
     for at, (key, value) in enumerate(settled.items()):
         env[f"GIT_CONFIG_KEY_{at}"], env[f"GIT_CONFIG_VALUE_{at}"] = key, value
@@ -109,13 +116,28 @@ _OWN = frozenset({"system", "global"})
 
 
 def _theirs(root: Path, *, trust: bool) -> dict[str, str]:
-    """What of the person's own git config is passed on to git run in `root`: `_persons`, keyed as every caller keys
-    it, so that each asks git once a repository."""
-    return _persons(top(root), trust, *(os.environ.get(name, "") for name in _PERSON))
+    """What of the person's own git config is passed on to git run in `root`: `_persons`."""
+    return _persons(*_located(root, trust))
 
 
-@functools.cache
-def _persons(top: Path, trust: bool, *_located: str) -> dict[str, str]:
+def _located(root: Path, trust: bool) -> tuple:
+    """How the person's config is found for git run in `root`: the key `_asked` is cached by, so that git is asked
+    once a repository whichever reads it."""
+    return (top(root), trust, *(os.environ.get(name, "") for name in _PERSON))
+
+
+def _named(top: Path, trust: bool, *located: str) -> frozenset[str]:
+    """Every filter driver git knows in the repository at `top`, whichever scope sets it, the repository's own
+    included: the ones an untracked file's diff switches off (phase 39's last code review)."""
+    said = _asked(top, trust, *located).split("\0")
+    return frozenset(
+        entry.partition("\n")[0].removeprefix("filter.").rpartition(".")[0]
+        for entry in said[1::2]
+        if entry.startswith("filter.")
+    )
+
+
+def _persons(top: Path, trust: bool, *located: str) -> dict[str, str]:
     """What of a person's own git config this layer reads for the repository at `top`, asked of their git there once
     for each place the process has found that config: the file of patterns they ignore in every repository; each
     filter driver, which a repository's attributes name to store a file, Git LFS's among them; and Git LFS's store.
@@ -124,7 +146,7 @@ def _persons(top: Path, trust: bool, *_located: str) -> dict[str, str]:
     adds no program; `required` kept, a bare one git's true, so a filter that fails is git's refusal, never a change;
     a bare program none (phase 39, agreed with adk-review, amb #842 to #848, and its code review)."""
     found: dict[str, tuple[str, str]] = {}
-    said = _asked(top, trust).split("\0")
+    said = _asked(top, trust, *located).split("\0")
     for scope, entry in zip(said[0::2], said[1::2], strict=False):  # git's own pattern chose each key
         key, given, value = entry.partition("\n")
         if given or key.endswith(".required"):
@@ -132,7 +154,8 @@ def _persons(top: Path, trust: bool, *_located: str) -> dict[str, str]:
     return {key: value for key, (scope, value) in found.items() if scope in _OWN}
 
 
-def _asked(top: Path, trust: bool) -> str:
+@functools.cache
+def _asked(top: Path, trust: bool, *_located: str) -> str:
     """Every setting `_THEIRS` names, with its scope, as the person's own git reads them in the repository at `top`:
     their environment, the variables that name its files kept, an `[include]` followed and an `includeIf` matched
     against that repository (phase 39's reviews: a driver in an included file, or one for a folder, was missed); and

@@ -506,7 +506,7 @@ def test_the_persons_lfs_store_is_passed_and_a_repositorys_own_is_not(tmp_path, 
     repo = _as_the_person(monkeypatch, tmp_path, "[lfs]\n\tstorage = /elsewhere/lfs\n")
     assert layer._theirs(repo, trust=True).get("lfs.storage") == "/elsewhere/lfs"
     _git(repo, "config", "lfs.storage", "own")
-    layer._persons.cache_clear()
+    layer._asked.cache_clear()
     assert "lfs.storage" not in layer._theirs(repo, trust=True)
 
 
@@ -545,14 +545,17 @@ def test_a_repositorys_own_driver_outranks_the_persons_in_another_accounts_check
 
 
 @pytest.mark.skipif(os.name == "nt" or on_path("git-lfs") is None, reason="needs git-lfs, and its install as tested")
-def test_an_untracked_file_is_diffed_with_no_filter_of_the_persons(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("scope", [(), ("--local",)], ids=["the persons", "the repositorys own"])
+def test_an_untracked_file_is_diffed_with_no_filter_of_the_persons(
+    tmp_path, monkeypatch, scope: tuple[str, ...]
+) -> None:
     """Phase 39's xhigh code review: `git diff --no-index` ran the person's Git LFS filter on each untracked file, which
     stored a copy in their LFS store where their own `git status` stores none, and showed the file as a pointer. An
     untracked file has nothing stored to be hashed as: it is diffed as it was before phase 39."""
     import subprocess
 
     repo = _as_the_person(monkeypatch, tmp_path, "")
-    for argv in (["lfs", "install"], ["lfs", "track", "*.bin"]):
+    for argv in (["lfs", "install", *scope], ["lfs", "track", "*.bin"]):  # the code review: the repository's own too
         subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
     _git(repo, "add", ".gitattributes")
     _git(repo, "commit", "-qm", "two")
@@ -560,3 +563,16 @@ def test_an_untracked_file_is_diffed_with_no_filter_of_the_persons(tmp_path, mon
     shown, _ = diffs(repo, head(repo), exclude=())
     assert "+new" in shown and "git-lfs.github.com/spec" not in shown
     assert not list((repo / ".git" / "lfs" / "objects").rglob("*")), "nothing stored for a file git does not track"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_an_untracked_file_is_diffed_through_no_filter_the_repository_sets_either(tmp_path, monkeypatch) -> None:
+    """Phase 39's last code review: only the person's drivers were left out of an untracked file's diff, and one the
+    repository sets itself, as plain `nbstripout --install` does in `.git/config` and `.git/info/attributes`, still
+    ran on it. Every driver git knows is switched off there: an empty program is none."""
+    repo = _as_the_person(monkeypatch, tmp_path, "")
+    _git(repo, "config", "filter.strip.clean", "tr a-z A-Z")
+    (repo / ".git" / "info" / "attributes").write_text("*.nb filter=strip\n", encoding="utf-8")
+    (repo / "new.nb").write_text("untracked lower\n", encoding="utf-8")
+    shown, _ = diffs(repo, head(repo), exclude=())
+    assert "+untracked lower" in shown

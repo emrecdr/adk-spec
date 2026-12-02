@@ -856,11 +856,14 @@ read again.
 
 adk-spec runs git with your own git config unread, so that no setting of yours changes what it prints, but for three
 parts of it, each where the repository does not set it itself: the file of what you ignore everywhere
-(`core.excludesFile`), your filter drivers (Git LFS's), and Git LFS's store (`lfs.storage`). Reading a repository
-that uses Git LFS runs your own git-lfs on the files git tracks, which stores the object of a file it rehashes in
-your LFS store, as your own `git status` does; a file git does not track yet is shown as it is, through none of your
-filters. Verified work that holds a Git LFS file reads as moved once after the upgrade to this version, as its diff
-now shows the file as git stores it.
+(`core.excludesFile`), your filter drivers (Git LFS's), and Git LFS's store (`lfs.storage`). Your filters run where
+the repository assigns them, in `.gitattributes` or `.git/info/attributes` (where plain `nbstripout --install`
+writes); one you assign in your global or system attributes file, as `nbstripout --install --global` does, is not
+applied, so a notebook you run again shows its outputs in the diff, and verified work reads as moved. Reading a
+repository that uses Git LFS runs your own git-lfs on the files git tracks, which stores the object of a file it
+rehashes in your LFS store, as your own `git status` does; a file git does not track yet is shown as it is, through
+no filter, yours or the repository's. Verified work that holds a Git LFS file reads as moved once after the upgrade
+to this version, as its diff now shows the file as git stores it.
 
 A file that holds a private key is treated as an excluded path is, with nothing to set up: it is never read, and
 `verify` leaves its changes out and says so. A key held in a string, as a test holds one, counts too.

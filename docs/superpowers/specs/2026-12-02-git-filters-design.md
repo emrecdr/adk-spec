@@ -101,9 +101,27 @@ One code review at xhigh, applied in one pass, each by a test that failed first:
   on a slow share was told a filter may be at work.
 - **Left, with reasons**:
   - A driver the person assigns in their own global attributes file (`nbstripout --install --global` writes
-    `~/.config/git/attributes`) is passed and never named, as `core.attributesFile` stays unread: attributes change
-    what a diff prints, so reading them is a wider rule, the owner's and adk-review's to agree (put to adk-review).
+    `~/.config/git/attributes`), or their system one (`--system`), is passed and never named, as
+    `core.attributesFile` stays unread and `GIT_ATTR_NOSYSTEM` is set: attributes change what a diff prints, so
+    reading them is a wider rule. Agreed with adk-review (amb #876): left until a person meets it, and the README
+    says such a filter is not applied, and how a repository assigns one instead. If it comes, adk-review's narrow
+    form keeps git's config unread but for named parts: pass as `core.attributesFile` a file adk-spec writes holding,
+    in order, every `filter` state of the person's own attributes file with its pattern (set, `-filter`, `!filter`)
+    and any `[attr]` macro that carries one, the file found as their git finds it (`core.attributesFile`, else
+    `$XDG_CONFIG_HOME/git/attributes`), so their filters are named as their git names them and none of their `diff=`,
+    `-text` or `eol` reaches what adk-spec prints (its last code review: `filter=` lines alone would apply a filter
+    their git unsets).
   - A process that stays up, `adk web`, keeps the config it first read for a repository: a driver set there later
     is read on its next start.
   - Verified work that holds a Git LFS file reads as moved once after the upgrade, as its diff now shows the file
     as git stores it: the README says so.
+
+## After the owner's last code review
+
+- **An untracked file is diffed through no filter at all**: only the person's drivers were left out, and one the
+  repository sets itself (plain `nbstripout --install`, `git lfs install --local`) still ran on it, Git LFS's storing
+  a copy in the repository's store. Every driver git knows in any scope is switched off for that diff, by its
+  programs set empty and `required` false on git's command line, which outranks every config file (probed with
+  git-lfs 3.8.1: the pointer and the copy go). One cache, on the read of the person's config, serves both.
+- **The README** names the system attributes file too, says that verified work reads as moved where a global filter
+  is not applied, and that an untracked file goes through no filter, the repository's included.
