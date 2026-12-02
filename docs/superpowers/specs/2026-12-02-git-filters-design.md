@@ -103,7 +103,7 @@ One code review at xhigh, applied in one pass, each by a test that failed first:
   - A driver the person assigns in their own global attributes file (`nbstripout --install --global` writes
     `~/.config/git/attributes`) is passed and never named, as `core.attributesFile` stays unread: attributes change
     what a diff prints, so reading them is a wider rule. Agreed with adk-review (amb #876): left until a person meets
-    it, and the README says that such a filter is not applied. If it comes, adk-review's narrow form keeps the rule:
+    it, and the README says that such a filter is not applied. If it comes, adk-review's narrow form keeps git's config unread but for named parts:
     pass as `core.attributesFile` a file adk-spec writes holding only the `filter=` assignments of the person's own
     attributes file, so their filters are named as their git names them and none of their `diff=`, `-text` or `eol`
     reaches what adk-spec prints.
