@@ -71,3 +71,20 @@ settings that touch what a clean stores: `lfs.storage`, and `lfs.extension.<name
 seldom used, left until a case needs it; the rest steer fetching, pushing, locking and credentials, which a `status`
 never does. The README says that reading a Git LFS repository runs the person's git-lfs, which stores what it
 rehashes in their LFS store.
+
+## After the owner's cleanup review of the whole phase
+
+The owner's rule from today: before a merge, `/simplify --fix`, then `/code-review xhigh`. The cleanup review of the
+whole phase, four angles, applied in one pass:
+
+- **The person's git is asked with the trust adk-spec's own git gives**: adk-spec trusts the repository it runs in,
+  whoever owns it, but the person's git asked for their config did not, saw another account's checkout as no
+  repository, listed none of its settings, and passed theirs over the repository's own again. The same
+  `safe.directory` is given to that read, and the trust keys its cache.
+- **One way to key the read** (`git._theirs`), which `_environment` and the tests share, so each asks git once.
+- **A call past its time says a filter may still be hashing, whatever the person's config holds**: keyed on their
+  global drivers, the hint missed a repository's own Git LFS and fired for everyone with a global one. `_filtered`
+  went.
+- **Smaller**: a key git's own pattern chose is not matched again; the tests write a repository's own setting
+  through conftest's `_git`, and the helper's `home_made` went; the comments name the parts read in one place.
+- **Measured, nothing material**: a read is about 5 ms once a repository a command, and a cached one 45 µs a call.
