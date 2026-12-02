@@ -58,5 +58,16 @@ One code review, applied in one pass, each by a test that failed first:
   what it cleans in the repository's own store.
 - **Left**: a broken included file drops the excludes file, as the review found, but no read through git can keep
   it: git refuses every command then, the person's own included, and did before this phase (probed: exit 128 for
-  the read of `core.excludesFile` as it was). Git LFS's own `lfs.*` settings (`lfs.storage`, say) are not passed:
-  widening what is read is adk-review's to agree too, and the default store is where the person's git writes as well.
+  the read of `core.excludesFile` as it was). Git LFS's own `lfs.*` settings were not passed then: widening what
+  is read was adk-review's to agree too (taken up below).
+
+## Git LFS's store
+
+adk-review's view (amb #860), measured here and approved by the owner: `lfs.storage` is passed by the drivers' rule,
+the person's alone, never a repository's own. Measured offline with git-lfs 3.8.1 and a global `lfs.storage`, a
+touched 10 MB file: the person's own `git status` stored nothing new, adk-spec's stored a second copy in the
+repository's own `.git/lfs/objects`, and with `lfs.storage` passed, none. git-lfs's config documentation names two
+settings that touch what a clean stores: `lfs.storage`, and `lfs.extension.<name>.clean`, an experimental feature
+seldom used, left until a case needs it; the rest steer fetching, pushing, locking and credentials, which a `status`
+never does. The README says that reading a Git LFS repository runs the person's git-lfs, which stores what it
+rehashes in their LFS store.

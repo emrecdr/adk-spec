@@ -854,6 +854,12 @@ among the repository's files, and never part of the diff `verify` sends, so work
 `verify`. A `context.md` written before a path was excluded still holds what it quoted from it: delete the file to
 read again.
 
+adk-spec runs git with your own git config unread, so that no setting of yours changes what it prints, but for three
+parts of it, each where the repository does not set it itself: the file of what you ignore everywhere
+(`core.excludesFile`), your filter drivers (Git LFS's), and Git LFS's store (`lfs.storage`). Reading a repository that
+uses Git LFS runs your own git-lfs, which stores the object of a file it rehashes in your LFS store, as your own
+`git status` does.
+
 A file that holds a private key is treated as an excluded path is, with nothing to set up: it is never read, and
 `verify` leaves its changes out and says so. A key held in a string, as a test holds one, counts too.
 
