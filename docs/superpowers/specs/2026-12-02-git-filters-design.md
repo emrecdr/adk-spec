@@ -102,7 +102,11 @@ One code review at xhigh, applied in one pass, each by a test that failed first:
 - **Left, with reasons**:
   - A driver the person assigns in their own global attributes file (`nbstripout --install --global` writes
     `~/.config/git/attributes`) is passed and never named, as `core.attributesFile` stays unread: attributes change
-    what a diff prints, so reading them is a wider rule, the owner's and adk-review's to agree (put to adk-review).
+    what a diff prints, so reading them is a wider rule. Agreed with adk-review (amb #876): left until a person meets
+    it, and the README says that such a filter is not applied. If it comes, adk-review's narrow form keeps the rule:
+    pass as `core.attributesFile` a file adk-spec writes holding only the `filter=` assignments of the person's own
+    attributes file, so their filters are named as their git names them and none of their `diff=`, `-text` or `eol`
+    reaches what adk-spec prints.
   - A process that stays up, `adk web`, keeps the config it first read for a repository: a driver set there later
     is read on its next start.
   - Verified work that holds a Git LFS file reads as moved once after the upgrade, as its diff now shows the file

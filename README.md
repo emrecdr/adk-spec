@@ -860,7 +860,9 @@ parts of it, each where the repository does not set it itself: the file of what 
 that uses Git LFS runs your own git-lfs on the files git tracks, which stores the object of a file it rehashes in
 your LFS store, as your own `git status` does; a file git does not track yet is shown as it is, through none of your
 filters. Verified work that holds a Git LFS file reads as moved once after the upgrade to this version, as its diff
-now shows the file as git stores it.
+now shows the file as git stores it. A filter you assign in your own global attributes file, as `nbstripout --install
+--global` does, is not applied: the files it names read as changed, while the repository's own `.gitattributes`
+assignments are applied.
 
 A file that holds a private key is treated as an excluded path is, with nothing to set up: it is never read, and
 `verify` leaves its changes out and says so. A key held in a string, as a test holds one, counts too.
