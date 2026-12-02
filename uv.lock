@@ -30,7 +30,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "codegraph", git = "https://github.com/emrecdr/codegraph?rev=3a80c565948a4896d33a7ba4430942c2d321e817" },
+    { name = "codegraph", git = "https://github.com/emrecdr/codegraph?rev=5210f12ccb5c47e1a2975dd969a64960e0abc04a" },
     { name = "google-adk", specifier = "==2.15.0" },
     { name = "litellm", specifier = "==1.106.2" },
     { name = "mcp", specifier = "==2.3.0" },
@@ -334,8 +334,8 @@ wheels = [
 
 [[package]]
 name = "codegraph"
-version = "0.2.13"
-source = { git = "https://github.com/emrecdr/codegraph?rev=3a80c565948a4896d33a7ba4430942c2d321e817#3a80c565948a4896d33a7ba4430942c2d321e817" }
+version = "0.2.14"
+source = { git = "https://github.com/emrecdr/codegraph?rev=5210f12ccb5c47e1a2975dd969a64960e0abc04a#5210f12ccb5c47e1a2975dd969a64960e0abc04a" }
 
 [[package]]
 name = "colorama"
