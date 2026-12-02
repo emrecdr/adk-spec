@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .model import Brief, GrammarError
-from .spec_md import fenced_lines, paragraphs, sections_of, title_of
+from .spec_md import fenced_lines, fenced_or_none, paragraphs, sections_of, title_of
 from .text import flat, lines_of, normalise, plain
 
 SECTIONS = ("Why", "What changes", "Non-goals", "Capabilities", "Impact", "Assumptions")
@@ -50,10 +50,7 @@ def asks(text: str) -> bool:
     every try; and of phase 37). A line indented as much that goes on with a paragraph is the paragraph's. A fence
     never closed, mid-edit or in a removal's reason read alone, is read as text with no fence, as `changed_ids` does."""
     lines = lines_of(text)
-    try:
-        fenced = fenced_lines(lines)
-    except GrammarError:
-        fenced = [False] * len(lines)
+    fenced = fenced_or_none(lines)
     prose, code, blank = [], False, True
     for line, held in zip(lines, fenced, strict=True):
         if not line.strip():

@@ -6,7 +6,7 @@ import os
 import stat
 
 import pytest
-from conftest import _git, repository
+from conftest import _git, owned_by_another, repository
 
 from adk_spec.domain.text import sha256_of
 from adk_spec.workspace import git as layer
@@ -170,12 +170,7 @@ def test_a_subfolder_of_a_repository_another_account_owns_is_still_a_repository(
     """Found by the code review: the folder named was trusted where git asks about the repository's top, so a
     workspace in a subfolder of a bind mount or a shared folder was told it is in no git repository."""
     sha = repository(tmp_path / "repo", {"service/src/app.py": "a = 1\n"})
-    own = layer._environment
-    monkeypatch.setattr(
-        layer,
-        "_environment",
-        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
-    )
+    owned_by_another(monkeypatch)
     assert is_repository(tmp_path / "repo/service") and head(tmp_path / "repo/service") == sha
 
 
@@ -263,12 +258,7 @@ def test_another_repository_is_given_no_trust_of_its_own(tmp_path, monkeypatch) 
     change names gets git's own check of who owns it: on a shared machine, another account's repository is not
     opened, and nothing of its config runs."""
     repository(tmp_path / "repo")
-    own = layer._environment
-    monkeypatch.setattr(
-        layer,
-        "_environment",
-        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
-    )
+    owned_by_another(monkeypatch)
     assert is_repository(tmp_path / "repo")
     with pytest.raises(GitError, match="dubious ownership"):
         is_repository(tmp_path / "repo", trust=False)
@@ -379,7 +369,6 @@ def _as_the_person(
 ):
     """A person whose own git config holds `driver`, in their home's file, a file it includes, or one
     `GIT_CONFIG_GLOBAL` names; and a repository whose `a.txt` and `attributes` their own git committed, reading it."""
-    import subprocess
 
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         monkeypatch.delenv(name)
@@ -401,8 +390,15 @@ def _as_the_person(
     if attributes:
         (repo / ".gitattributes").write_text(attributes, encoding="utf-8")
     for argv in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"]):
-        subprocess.run(["git", *argv], cwd=repo, check=True)
+        _as_them(repo, *argv)
     return repo
+
+
+def _as_them(repo, *argv: str) -> None:
+    """`git *argv` in `repo` as the person's own git runs it, their config read: conftest's `_git` reads none."""
+    import subprocess
+
+    subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
@@ -492,9 +488,8 @@ def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monke
     monkeypatch.setattr(layer, "run", late)
     with pytest.raises(GitError, match="filter"):
         git(tmp_path, "status")
-    with pytest.raises(
-        GitError
-    ) as caught:  # the code review of xhigh: a verb that hashes no file is told nothing of it
+    # The code review of xhigh: a verb that hashes no file is told nothing of it.
+    with pytest.raises(GitError) as caught:
         git(tmp_path, "ls-files")
     assert "filter" not in str(caught.value)
 
@@ -504,25 +499,24 @@ def test_the_persons_lfs_store_is_passed_and_a_repositorys_own_is_not(tmp_path, 
     filter stores, and left unread, a file rehashed under adk-spec was stored a second time in the repository's own
     store. Passed by the drivers' rule: the person's alone, never a repository's own, which git reads itself."""
     repo = _as_the_person(monkeypatch, tmp_path, "[lfs]\n\tstorage = /elsewhere/lfs\n")
-    assert layer._theirs(repo, trust=True).get("lfs.storage") == "/elsewhere/lfs"
+    assert layer._theirs(repo, trust=True)[0].get("lfs.storage") == "/elsewhere/lfs"
     _git(repo, "config", "lfs.storage", "own")
     layer._asked.cache_clear()
-    assert "lfs.storage" not in layer._theirs(repo, trust=True)
+    assert "lfs.storage" not in layer._theirs(repo, trust=True)[0]
 
 
 @pytest.mark.skipif(os.name == "nt" or on_path("git-lfs") is None, reason="needs git-lfs, and its install as tested")
 def test_a_rehashed_lfs_file_is_stored_once_in_the_persons_store(tmp_path, monkeypatch) -> None:
     """Phase 39, measured: with the person's `lfs.storage` unread, `git status` under adk-spec stored a second copy
     of a touched file in the repository's own `.git/lfs/objects`, where the person's own git stored none."""
-    import subprocess
 
     store = tmp_path / "store"
     repo = _as_the_person(monkeypatch, tmp_path, f"[lfs]\n\tstorage = {store}\n")
     for argv in (["lfs", "install"], ["lfs", "track", "*.bin"]):
-        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+        _as_them(repo, *argv)
     (repo / "big.bin").write_bytes(os.urandom(1 << 20))
     for argv in (["add", "-A"], ["commit", "-qm", "two"]):
-        subprocess.run(["git", *argv], cwd=repo, check=True)
+        _as_them(repo, *argv)
     os.utime(repo / "big.bin", (0, 0))
     assert git(repo, "status", "--porcelain") == ""
     assert not list((repo / ".git" / "lfs" / "objects").rglob("*")), "no second copy in the repository's own store"
@@ -552,11 +546,10 @@ def test_an_untracked_file_is_diffed_with_no_filter_of_the_persons(
     """Phase 39's xhigh code review: `git diff --no-index` ran the person's Git LFS filter on each untracked file, which
     stored a copy in their LFS store where their own `git status` stores none, and showed the file as a pointer. An
     untracked file has nothing stored to be hashed as: it is diffed as it was before phase 39."""
-    import subprocess
 
     repo = _as_the_person(monkeypatch, tmp_path, "")
     for argv in (["lfs", "install", *scope], ["lfs", "track", "*.bin"]):  # the code review: the repository's own too
-        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+        _as_them(repo, *argv)
     _git(repo, "add", ".gitattributes")
     _git(repo, "commit", "-qm", "two")
     (repo / "new.bin").write_bytes(b"new\n")
