@@ -172,7 +172,9 @@ def test_a_subfolder_of_a_repository_another_account_owns_is_still_a_repository(
     sha = repository(tmp_path / "repo", {"service/src/app.py": "a = 1\n"})
     own = layer._environment
     monkeypatch.setattr(
-        layer, "_environment", lambda root, trust=True: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        layer,
+        "_environment",
+        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
     )
     assert is_repository(tmp_path / "repo/service") and head(tmp_path / "repo/service") == sha
 
@@ -181,7 +183,7 @@ def test_a_refusal_of_gits_that_is_no_missing_repository_is_said_and_never_read_
     repository(tmp_path / "repo")
     own = layer._environment
 
-    def distrusted(root, trust=True):
+    def distrusted(root, trust=True, **_):
         # Only the settings adk-spec passes go, its trust of the folder with them: the machine's own config stays
         # unread, as adk-spec leaves it. GitHub's runners trust every folder in theirs, and read it, git opened all.
         env = {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
@@ -263,7 +265,9 @@ def test_another_repository_is_given_no_trust_of_its_own(tmp_path, monkeypatch) 
     repository(tmp_path / "repo")
     own = layer._environment
     monkeypatch.setattr(
-        layer, "_environment", lambda root, trust=True: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        layer,
+        "_environment",
+        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
     )
     assert is_repository(tmp_path / "repo")
     with pytest.raises(GitError, match="dubious ownership"):
@@ -488,6 +492,11 @@ def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monke
     monkeypatch.setattr(layer, "run", late)
     with pytest.raises(GitError, match="filter"):
         git(tmp_path, "status")
+    with pytest.raises(
+        GitError
+    ) as caught:  # the code review of xhigh: a verb that hashes no file is told nothing of it
+        git(tmp_path, "ls-files")
+    assert "filter" not in str(caught.value)
 
 
 def test_the_persons_lfs_store_is_passed_and_a_repositorys_own_is_not(tmp_path, monkeypatch) -> None:
@@ -533,3 +542,21 @@ def test_a_repositorys_own_driver_outranks_the_persons_in_another_accounts_check
         layer, "run", lambda argv, *, env, **kw: real(argv, env={**env, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}, **kw)
     )
     assert git(repo, "status", "--porcelain") == "?? .gitattributes\n"
+
+
+@pytest.mark.skipif(os.name == "nt" or on_path("git-lfs") is None, reason="needs git-lfs, and its install as tested")
+def test_an_untracked_file_is_diffed_with_no_filter_of_the_persons(tmp_path, monkeypatch) -> None:
+    """Phase 39's xhigh code review: `git diff --no-index` ran the person's Git LFS filter on each untracked file, which
+    stored a copy in their LFS store where their own `git status` stores none, and showed the file as a pointer. An
+    untracked file has nothing stored to be hashed as: it is diffed as it was before phase 39."""
+    import subprocess
+
+    repo = _as_the_person(monkeypatch, tmp_path, "")
+    for argv in (["lfs", "install"], ["lfs", "track", "*.bin"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    _git(repo, "add", ".gitattributes")
+    _git(repo, "commit", "-qm", "two")
+    (repo / "new.bin").write_bytes(b"new\n")
+    shown, _ = diffs(repo, head(repo), exclude=())
+    assert "+new" in shown and "git-lfs.github.com/spec" not in shown
+    assert not list((repo / ".git" / "lfs" / "objects").rglob("*")), "nothing stored for a file git does not track"

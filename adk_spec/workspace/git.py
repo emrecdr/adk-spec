@@ -65,7 +65,7 @@ class GitError(Exception):
     """git could not answer: a reason to say, never an empty answer to read."""
 
 
-def _environment(root: Path, trust: bool = True) -> dict[str, str]:
+def _environment(root: Path, trust: bool = True, *, filtered: bool = True) -> dict[str, str]:
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
     env |= {"LC_ALL": "C", "LANGUAGE": ""}  # git's messages as written, whatever the person's language
     env |= {"GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1", "GIT_OPTIONAL_LOCKS": "0"}
@@ -78,8 +78,11 @@ def _environment(root: Path, trust: bool = True) -> dict[str, str]:
     settled = dict(_SETTLED)
     if trust:
         settled["safe.directory"] = Path(os.path.realpath(top(root))).as_posix()
-    # And so are the parts of it `_THEIRS` names, which are read and passed on (phase 39).
-    settled |= _theirs(root, trust=trust)
+    # And so are the parts of it `_THEIRS` names, which are read and passed on (phase 39); its filters only where git
+    # hashes a file it tracks, which has a stored form to match: one it does not track has none, and Git LFS's filter
+    # stored a copy of each, where the person's own `git status` stores none (its xhigh code review).
+    theirs = _theirs(root, trust=trust)
+    settled |= theirs if filtered else {key: value for key, value in theirs.items() if key == "core.excludesfile"}
     env["GIT_CONFIG_COUNT"] = str(len(settled))
     for at, (key, value) in enumerate(settled.items()):
         env[f"GIT_CONFIG_KEY_{at}"], env[f"GIT_CONFIG_VALUE_{at}"] = key, value
@@ -168,13 +171,19 @@ def _called(root: Path, *args: str, trust: bool = True) -> Completed[bytes]:
     if program is None:  # Git for Windows can be installed for Git Bash alone
         raise GitError("git is not on PATH. Install git, with its folder among PATH's absolute entries")
     try:
-        return run([program, "-C", str(root), *args], env=_environment(root, trust), timeout=GIT_TIMEOUT_S)
+        env = _environment(root, trust, filtered="--no-index" not in args)
+        return run([program, "-C", str(root), *args], env=env, timeout=GIT_TIMEOUT_S)
     except TimedOut:
-        # A filter, Git LFS's say, hashes about a gigabyte in 1.6 s (measured): one may still be at work (phase 39).
-        said = f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s; a filter, Git LFS's say, may still be hashing"
-        raise GitError(said) from None
+        # A filter, Git LFS's say, hashes about a gigabyte in 1.6 s (measured): where git hashes files, one may still
+        # be at work (phase 39, and its xhigh code review: a verb that hashes none was told so too).
+        hashing = "; a filter, Git LFS's say, may still be hashing" if verb in _HASHING else ""
+        raise GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s{hashing}") from None
     except OSError as exc:  # found, and still could not start
         raise GitError(f"git {verb} could not start: {exc.strerror or exc}") from None
+
+
+#: The verbs that hash a file of the working tree, through the person's filters where they apply.
+_HASHING = frozenset({"status", "diff"})
 
 
 def _verb(args: tuple[str, ...]) -> str:
