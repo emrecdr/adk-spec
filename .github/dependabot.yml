@@ -1,10 +1,12 @@
 # Each week: one pull request for the workflows' actions, one for the Python packages `pyproject.toml` names, and one
 # each for google-adk and litellm, which move only with a live measurement on both arms. Every release waits three
 # days, the span `[tool.uv]` gives the lock.
+# Each opens against `develop`, which gathers the work before it merges into `main` (CLAUDE.md, Finishing a branch).
 version: 2
 updates:
   - package-ecosystem: "uv"
     directory: "/"
+    target-branch: "develop"
     schedule:
       interval: "weekly"
     cooldown:
@@ -22,6 +24,7 @@ updates:
       - dependency-name: "codegraph"
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "develop"
     schedule:
       interval: "weekly"
     cooldown:
