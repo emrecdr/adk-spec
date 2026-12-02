@@ -359,3 +359,63 @@ def test_a_commit_is_said_only_where_its_python_files_are_exactly_the_commits(tm
     assert layer.committed(tmp_path, suffixes=python) is None, "a changed Python file"
     _git(tmp_path, "update-index", "--assume-unchanged", "app/a.py")
     assert layer.committed(tmp_path, suffixes=python) is None, "a file git is told to look past"
+
+
+def _as_the_person(home, repo, config: str) -> dict[str, str]:
+    """A home whose own git config holds `config`, and a repository in `repo` committed by the person's own git, which
+    reads it: what `git lfs install` writes to a person's global config, written here as a plain filter."""
+    import subprocess
+
+    home.mkdir()
+    (home / ".gitconfig").write_text(f"[user]\n\tname = t\n\temail = t@example.invalid\n{config}", encoding="utf-8")
+    env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "HOME": str(home)}
+    env.pop("XDG_CONFIG_HOME", None)
+    repo.mkdir()
+    for argv in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"]):
+        if argv[0] == "add":
+            (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+        subprocess.run(["git", *argv], cwd=repo, env=env, check=True)
+    return env
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_a_persons_own_filter_reads_an_unchanged_file_as_unchanged(tmp_path, monkeypatch) -> None:
+    """Phase 39, agreed with adk-review (amb #842-#848): git's settled environment left the person's global filter
+    drivers undefined, Git LFS's among them, and git read a file's content against what the filter stored: an
+    unchanged file touched, or racy after a checkout, read as changed in `verify`'s diff and the drift check."""
+    import time
+
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    monkeypatch.setattr(
+        os, "environ", _as_the_person(home, repo, '[filter "up"]\n\tclean = tr a-z A-Z\n\tsmudge = cat\n')
+    )
+    (repo / ".gitattributes").write_text("*.txt filter=up\n", encoding="utf-8")
+    _committed_again(repo)
+    time.sleep(1)
+    os.utime(repo / "a.txt")
+    assert git(repo, "status", "--porcelain") == ""
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_a_required_filter_that_fails_is_an_error_and_no_change(tmp_path, monkeypatch) -> None:
+    """Phase 39, adk-review's point: a driver the person marks required is kept so, and where it fails git refuses,
+    which adk-spec says, never reading the file as changed."""
+    import time
+
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    monkeypatch.setattr(
+        os, "environ", _as_the_person(home, repo, '[filter "bad"]\n\tclean = false\n\trequired = true\n')
+    )
+    (repo / ".gitattributes").write_text("*.txt filter=bad\n", encoding="utf-8")
+    time.sleep(1)
+    os.utime(repo / "a.txt")
+    with pytest.raises(GitError):
+        git(repo, "status", "--porcelain")
+
+
+def _committed_again(repo) -> None:
+    """`repo`'s files committed again by the person's own git, its attributes and filters with them."""
+    import subprocess
+
+    for argv in (["add", "-A"], ["rm", "-q", "--cached", "a.txt"], ["add", "a.txt"], ["commit", "-qm", "two"]):
+        subprocess.run(["git", *argv], cwd=repo, env=os.environ, check=True)

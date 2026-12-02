@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 import os
+import re
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 
@@ -74,11 +75,11 @@ def _environment(root: Path, trust: bool = True) -> dict[str, str]:
     if trust:
         settled["safe.directory"] = Path(os.path.realpath(top(root))).as_posix()
     # And so is the file of what they ignore in every repository, which is read and passed on: without it a `.env`
-    # or an editor's folder they never see in `git status` would be read as new work.
-    if ignored := _excludes(
-        os.environ.get("HOME", ""), os.environ.get("USERPROFILE", ""), os.environ.get("XDG_CONFIG_HOME", "")
-    ):
+    # or an editor's folder they never see in `git status` would be read as new work. So are their filter drivers.
+    homes = (os.environ.get("HOME", ""), os.environ.get("USERPROFILE", ""), os.environ.get("XDG_CONFIG_HOME", ""))
+    if ignored := _excludes(*homes):
         settled |= {"core.excludesFile": ignored}
+    settled |= _filters(*homes)
     env["GIT_CONFIG_COUNT"] = str(len(settled))
     for at, (key, value) in enumerate(settled.items()):
         env[f"GIT_CONFIG_KEY_{at}"], env[f"GIT_CONFIG_VALUE_{at}"] = key, value
@@ -94,7 +95,7 @@ def top(root: Path) -> Path:
 @functools.cache
 def _excludes(*_homes: str) -> str | None:
     """The file of patterns a person ignores in every repository, as their own git config names it, or nothing.
-    Asked of git once for each home the process has had: the one setting of a person's config this layer reads."""
+    Asked of git once for each home the process has had: with `_filters`, what of a person's config this layer reads."""
     program = on_path("git")
     if program is None:
         return None
@@ -105,6 +106,36 @@ def _excludes(*_homes: str) -> str | None:
     except OSError, TimedOut:
         return None
     return done.stdout.decode("utf-8", "replace").strip() or None
+
+
+#: A filter driver's settings that the person's own config gives: what git runs to store a file and to check it out,
+#: and whether it must succeed. A plain group, as git reads the pattern too, and POSIX's has no `(?:`.
+_DRIVER = re.compile(r"filter\..+\.(clean|smudge|process|required)")
+
+
+@functools.cache
+def _filters(*_homes: str) -> dict[str, str]:
+    """Each filter driver of the person's own system and global config, the global's last: what a repository's
+    attributes name to store a file, Git LFS's among them. Left undefined, git read a file's content against what the
+    filter stored, and an unchanged file as changed. Those four settings alone, and never a repository's own config,
+    so a repository adds no program; `required` kept, so a filter that fails is git's refusal, never a change (phase
+    39, agreed with adk-review, amb #842 to #848). Asked of git once for each home the process has had."""
+    program = on_path("git")
+    if program is None:
+        return {}
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")} | {"LC_ALL": "C"}
+    found: dict[str, str] = {}
+    for scope in ("--system", "--global"):
+        argv = [program, "config", scope, "-z", "--get-regexp", rf"^{_DRIVER.pattern}$"]
+        try:
+            done = run(argv, env=env, timeout=GIT_TIMEOUT_S)
+        except OSError, TimedOut:
+            continue
+        for entry in done.stdout.decode("utf-8", "replace").split("\0"):
+            key, _, value = entry.partition("\n")
+            if _DRIVER.fullmatch(key):
+                found[key] = value
+    return found
 
 
 def _called(root: Path, *args: str, trust: bool = True) -> Completed[bytes]:
