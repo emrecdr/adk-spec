@@ -131,9 +131,9 @@ rest (it conflicts, waits on another repository, or is not approved yet) waits, 
 4. **Fix every valid finding.** Use the smallest sound fix. Where a fix would be large and the case is rare, a
    sentence in the guide that names the limit may be the fix. Name each declined finding with its reason.
 5. **More rounds only for majors** (a major is a real defect at major severity or above):
-   - **Round 2** runs only if round 1 found at least one major. It runs a code review at high effort (Claude
-     Code's `/code-review high`), not the highest.
-   - **Round 3** runs only if round 2 found **two or more** majors. It runs at high effort too.
+   - **Round 2** runs only if round 1 found at least one major, with a code review at high effort (Claude Code's
+     `/code-review high`).
+   - **Round 3** runs only if round 2 found **two or more** majors, with a code review at high effort too.
    - Otherwise, fix every valid finding of the last round and finish there.
    - **Never run a fourth round.**
 6. **Gate and merge.** Run lint, the type check and the full test suite, then commit, push and wait for CI on all
