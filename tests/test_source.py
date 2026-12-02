@@ -446,7 +446,9 @@ def test_a_repository_another_account_owns_is_left_out_and_said(tmp_path, monkey
     repository(tmp_path / "api", API)
     own = git_layer._environment
     monkeypatch.setattr(
-        git_layer, "_environment", lambda root, trust=True: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        git_layer,
+        "_environment",
+        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
     )
     held = Source.of(tmp_path / "app", exclude=(), others={"api": "../api"})
     assert held.names == () and held.paths == ["src/app.py", "src/auth/session.py"]

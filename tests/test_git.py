@@ -172,7 +172,9 @@ def test_a_subfolder_of_a_repository_another_account_owns_is_still_a_repository(
     sha = repository(tmp_path / "repo", {"service/src/app.py": "a = 1\n"})
     own = layer._environment
     monkeypatch.setattr(
-        layer, "_environment", lambda root, trust=True: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        layer,
+        "_environment",
+        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
     )
     assert is_repository(tmp_path / "repo/service") and head(tmp_path / "repo/service") == sha
 
@@ -181,7 +183,7 @@ def test_a_refusal_of_gits_that_is_no_missing_repository_is_said_and_never_read_
     repository(tmp_path / "repo")
     own = layer._environment
 
-    def distrusted(root, trust=True):
+    def distrusted(root, trust=True, **_):
         # Only the settings adk-spec passes go, its trust of the folder with them: the machine's own config stays
         # unread, as adk-spec leaves it. GitHub's runners trust every folder in theirs, and read it, git opened all.
         env = {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
@@ -263,7 +265,9 @@ def test_another_repository_is_given_no_trust_of_its_own(tmp_path, monkeypatch) 
     repository(tmp_path / "repo")
     own = layer._environment
     monkeypatch.setattr(
-        layer, "_environment", lambda root, trust=True: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+        layer,
+        "_environment",
+        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
     )
     assert is_repository(tmp_path / "repo")
     with pytest.raises(GitError, match="dubious ownership"):
@@ -372,7 +376,6 @@ def _as_the_person(
     *,
     where: str = "home",
     attributes: str = "",
-    home_made: bool = False,
 ):
     """A person whose own git config holds `driver`, in their home's file, a file it includes, or one
     `GIT_CONFIG_GLOBAL` names; and a repository whose `a.txt` and `attributes` their own git committed, reading it."""
@@ -381,7 +384,7 @@ def _as_the_person(
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         monkeypatch.delenv(name)
     home, repo = tmp_path / "home", tmp_path / "repo"
-    home.mkdir(exist_ok=home_made)
+    home.mkdir(exist_ok=True)
     repo.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
@@ -430,10 +433,8 @@ def test_a_required_filter_that_fails_is_an_error_and_no_change(tmp_path, monkey
 def test_a_repositorys_own_driver_outranks_the_persons(tmp_path, monkeypatch) -> None:
     """Phase 39's code review: the person's drivers were passed as a command's settings, which outrank the
     repository's own, so a driver the repository sets itself (`git lfs install --local`) gave way to theirs."""
-    import subprocess
-
     repo = _as_the_person(monkeypatch, tmp_path, UPPER)
-    subprocess.run(["git", "config", "filter.up.clean", "cat"], cwd=repo, check=True)
+    _git(repo, "config", "filter.up.clean", "cat")
     (repo / ".gitattributes").write_text("*.txt filter=up\n", encoding="utf-8")
     os.utime(repo / "a.txt", (0, 0))
     assert git(repo, "status", "--porcelain") == "?? .gitattributes\n"
@@ -448,7 +449,7 @@ def test_a_driver_included_for_a_folder_is_read_for_that_repository(tmp_path, mo
     (tmp_path / "home").mkdir()
     (tmp_path / "home" / "work.gitconfig").write_text(UPPER, encoding="utf-8")
     (tmp_path / "elsewhere").mkdir()
-    repo = _as_the_person(monkeypatch, tmp_path, driver, attributes="*.txt filter=up\n", home_made=True)
+    repo = _as_the_person(monkeypatch, tmp_path, driver, attributes="*.txt filter=up\n")
     monkeypatch.chdir(tmp_path / "elsewhere")
     os.utime(repo / "a.txt", (0, 0))
     assert git(repo, "status", "--porcelain") == ""
@@ -488,24 +489,25 @@ def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monke
         raise TimedOut(["git"], 30.0)
 
     repository(tmp_path)
-    monkeypatch.setattr(layer, "_persons", lambda *_: {"filter.lfs.process": "git-lfs filter-process"})
     monkeypatch.setattr(layer, "run", late)
     with pytest.raises(GitError, match="filter"):
         git(tmp_path, "status")
+    with pytest.raises(
+        GitError
+    ) as caught:  # the code review of xhigh: a verb that hashes no file is told nothing of it
+        git(tmp_path, "ls-files")
+    assert "filter" not in str(caught.value)
 
 
 def test_the_persons_lfs_store_is_passed_and_a_repositorys_own_is_not(tmp_path, monkeypatch) -> None:
     """Phase 39, the owner's on adk-review's view (amb #860): `lfs.storage` says where Git LFS keeps what its clean
     filter stores, and left unread, a file rehashed under adk-spec was stored a second time in the repository's own
     store. Passed by the drivers' rule: the person's alone, never a repository's own, which git reads itself."""
-    import subprocess
-
     repo = _as_the_person(monkeypatch, tmp_path, "[lfs]\n\tstorage = /elsewhere/lfs\n")
-    located = [os.environ.get(name, "") for name in layer._PERSON]
-    assert layer._persons(layer.top(repo), *located).get("lfs.storage") == "/elsewhere/lfs"
-    subprocess.run(["git", "config", "lfs.storage", "own"], cwd=repo, check=True)
+    assert layer._theirs(repo, trust=True).get("lfs.storage") == "/elsewhere/lfs"
+    _git(repo, "config", "lfs.storage", "own")
     layer._persons.cache_clear()
-    assert "lfs.storage" not in layer._persons(layer.top(repo), *located)
+    assert "lfs.storage" not in layer._theirs(repo, trust=True)
 
 
 @pytest.mark.skipif(os.name == "nt" or on_path("git-lfs") is None, reason="needs git-lfs, and its install as tested")
@@ -524,3 +526,37 @@ def test_a_rehashed_lfs_file_is_stored_once_in_the_persons_store(tmp_path, monke
     os.utime(repo / "big.bin", (0, 0))
     assert git(repo, "status", "--porcelain") == ""
     assert not list((repo / ".git" / "lfs" / "objects").rglob("*")), "no second copy in the repository's own store"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
+def test_a_repositorys_own_driver_outranks_the_persons_in_another_accounts_checkout(tmp_path, monkeypatch) -> None:
+    """Phase 39's last cleanup review: adk-spec trusts the repository it runs in, whoever owns it, but the person's
+    git asked for their config did not, saw no repository, listed none of its own settings, and passed theirs over
+    the repository's again. Asked with the same trust."""
+    repo = _as_the_person(monkeypatch, tmp_path, UPPER)
+    _git(repo, "config", "filter.up.clean", "cat")
+    (repo / ".gitattributes").write_text("*.txt filter=up\n", encoding="utf-8")
+    os.utime(repo / "a.txt", (0, 0))
+    real = layer.run
+    monkeypatch.setattr(
+        layer, "run", lambda argv, *, env, **kw: real(argv, env={**env, "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}, **kw)
+    )
+    assert git(repo, "status", "--porcelain") == "?? .gitattributes\n"
+
+
+@pytest.mark.skipif(os.name == "nt" or on_path("git-lfs") is None, reason="needs git-lfs, and its install as tested")
+def test_an_untracked_file_is_diffed_with_no_filter_of_the_persons(tmp_path, monkeypatch) -> None:
+    """Phase 39's xhigh code review: `git diff --no-index` ran the person's Git LFS filter on each untracked file, which
+    stored a copy in their LFS store where their own `git status` stores none, and showed the file as a pointer. An
+    untracked file has nothing stored to be hashed as: it is diffed as it was before phase 39."""
+    import subprocess
+
+    repo = _as_the_person(monkeypatch, tmp_path, "")
+    for argv in (["lfs", "install"], ["lfs", "track", "*.bin"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    _git(repo, "add", ".gitattributes")
+    _git(repo, "commit", "-qm", "two")
+    (repo / "new.bin").write_bytes(b"new\n")
+    shown, _ = diffs(repo, head(repo), exclude=())
+    assert "+new" in shown and "git-lfs.github.com/spec" not in shown
+    assert not list((repo / ".git" / "lfs" / "objects").rglob("*")), "nothing stored for a file git does not track"

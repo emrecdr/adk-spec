@@ -71,3 +71,39 @@ settings that touch what a clean stores: `lfs.storage`, and `lfs.extension.<name
 seldom used, left until a case needs it; the rest steer fetching, pushing, locking and credentials, which a `status`
 never does. The README says that reading a Git LFS repository runs the person's git-lfs, which stores what it
 rehashes in their LFS store.
+
+## After the owner's cleanup review of the whole phase
+
+The owner's rule from today: before a merge, `/simplify --fix`, then `/code-review xhigh`. The cleanup review of the
+whole phase, four angles, applied in one pass:
+
+- **The person's git is asked with the trust adk-spec's own git gives**: adk-spec trusts the repository it runs in,
+  whoever owns it, but the person's git asked for their config did not, saw another account's checkout as no
+  repository, listed none of its settings, and passed theirs over the repository's own again. The same
+  `safe.directory` is given to that read, and the trust keys its cache.
+- **One way to key the read** (`git._theirs`), which `_environment` and the tests share, so each asks git once.
+- **A call past its time says a filter may still be hashing, whatever the person's config holds**: keyed on their
+  global drivers, the hint missed a repository's own Git LFS and fired for everyone with a global one. `_filtered`
+  went.
+- **Smaller**: a key git's own pattern chose is not matched again; the tests write a repository's own setting
+  through conftest's `_git`, and the helper's `home_made` went; the comments name the parts read in one place.
+- **Measured, nothing material**: a read is about 5 ms once a repository a command, and a cached one 45 µs a call.
+
+## After the owner's xhigh code review
+
+One code review at xhigh, applied in one pass, each by a test that failed first:
+
+- **A file git does not track is diffed through none of the person's filters**: `git diff --no-index` ran Git LFS's
+  filter on each untracked file, which stored a copy in their LFS store where their own `git status` stores none,
+  and showed the file as a pointer (reproduced with git-lfs 3.8.1). An untracked file has nothing stored to be
+  hashed as; its diff is what it was before this phase. Their excludes file is still read there.
+- **A call past its time names a filter only where git hashes files** (`status`, `diff`): `ls-files` past its time
+  on a slow share was told a filter may be at work.
+- **Left, with reasons**:
+  - A driver the person assigns in their own global attributes file (`nbstripout --install --global` writes
+    `~/.config/git/attributes`) is passed and never named, as `core.attributesFile` stays unread: attributes change
+    what a diff prints, so reading them is a wider rule, the owner's and adk-review's to agree (put to adk-review).
+  - A process that stays up, `adk web`, keeps the config it first read for a repository: a driver set there later
+    is read on its next start.
+  - Verified work that holds a Git LFS file reads as moved once after the upgrade, as its diff now shows the file
+    as git stores it: the README says so.
