@@ -271,7 +271,14 @@ def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[f
 def _reason(graph: Graph, path: str, names: Mapping[str, list[tuple[float, str]]], seeds: Mapping[str, float]) -> str:
     if path in names:
         return "defines " + ", ".join(f"`{name}`" for _score, name in names[path][:NAMES_SAID])
-    near = [one.target for one in graph.imports if one.local and one.path == path and one.target in seeds]
+    near = [
+        seed
+        for one in graph.imports
+        if one.local and one.path == path
+        # Through a re-export the package's `__init__.py` is the target, the file defining it its symbol's (amb #893).
+        for seed in (one.target, one.symbol.rpartition("::")[0])
+        if seed in seeds
+    ]
     if near:
         return f"imports {min(near)}"
     return f"imported by {counted(len(graph.users(path)), 'file')}"
