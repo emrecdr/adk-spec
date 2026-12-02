@@ -10,7 +10,7 @@ Report a finding only after reproducing it with a probe or a test that fails fir
 
 ## The owner's rule
 
-The owner's rule. Before a finished branch merges into `main`, and before calling the work finished:
+The owner's rule. Before a finished branch merges into `main`, and before calling the task finished:
 
 1. **Simplify, once.** Run `/simplify --fix` on the branch's diff. Apply what holds up. One pass only.
 2. **Review round 1.** Run `/code-review xhigh` on the branch.
@@ -29,9 +29,9 @@ The owner's rule. Before a finished branch merges into `main`, and before callin
 **Skip steps 1–5** for a version-number bump, a very small change or a docs-only change. Step 6 still applies. The
 agent decides which case applies and says why.
 
-**One branch for approved work.** Where more than one approved task is ready and they can be done in one go,
-do them all on one branch, then run steps 1–6 once over that branch. Do not run the simplify and review loop
-again for each task.
+**One branch for the approved work.** Where more than one approved task can be done in one go, do them all on one
+branch, then run steps 1–5 once over that branch, not once a task. Split the work only where it cannot go together
+(the tasks conflict, one waits on another repository, or one is not approved yet), and say why.
 
 ## How a round runs
 
