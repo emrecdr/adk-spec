@@ -361,61 +361,58 @@ def test_a_commit_is_said_only_where_its_python_files_are_exactly_the_commits(tm
     assert layer.committed(tmp_path, suffixes=python) is None, "a file git is told to look past"
 
 
-def _as_the_person(home, repo, config: str) -> dict[str, str]:
-    """A home whose own git config holds `config`, and a repository in `repo` committed by the person's own git, which
-    reads it: what `git lfs install` writes to a person's global config, written here as a plain filter."""
+#: A filter driver as `git lfs install` writes Git LFS's to a person's global config, written as a plain program.
+UPPER = '[filter "up"]\n\tclean = tr a-z A-Z\n\tsmudge = cat\n'
+
+
+def _as_the_person(monkeypatch, tmp_path, driver: str, *, where: str = "home", attributes: str = ""):
+    """A person whose own git config holds `driver`, in their home's file, a file it includes, or one
+    `GIT_CONFIG_GLOBAL` names; and a repository whose `a.txt` and `attributes` their own git committed, reading it."""
     import subprocess
 
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    home, repo = tmp_path / "home", tmp_path / "repo"
     home.mkdir()
-    (home / ".gitconfig").write_text(f"[user]\n\tname = t\n\temail = t@example.invalid\n{config}", encoding="utf-8")
-    env = {**{k: v for k, v in os.environ.items() if not k.startswith("GIT_")}, "HOME": str(home)}
-    env.pop("XDG_CONFIG_HOME", None)
     repo.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    if where == "included":
+        (home / "more.gitconfig").write_text(driver, encoding="utf-8")
+        driver = "[include]\n\tpath = more.gitconfig\n"
+    config = home / ".gitconfig"
+    if where == "named":
+        config = tmp_path / "elsewhere.gitconfig"
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    config.write_text(f"[user]\n\tname = t\n\temail = t@example.invalid\n{driver}", encoding="utf-8")
+    (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+    if attributes:
+        (repo / ".gitattributes").write_text(attributes, encoding="utf-8")
     for argv in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"]):
-        if argv[0] == "add":
-            (repo / "a.txt").write_text("hello\n", encoding="utf-8")
-        subprocess.run(["git", *argv], cwd=repo, env=env, check=True)
-    return env
+        subprocess.run(["git", *argv], cwd=repo, check=True)
+    return repo
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
-def test_a_persons_own_filter_reads_an_unchanged_file_as_unchanged(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("where", ["home", "included", "named"])
+def test_a_persons_own_filter_reads_an_unchanged_file_as_unchanged(tmp_path, monkeypatch, where: str) -> None:
     """Phase 39, agreed with adk-review (amb #842-#848): git's settled environment left the person's global filter
     drivers undefined, Git LFS's among them, and git read a file's content against what the filter stored: an
-    unchanged file touched, or racy after a checkout, read as changed in `verify`'s diff and the drift check."""
-    import time
-
-    home, repo = tmp_path / "home", tmp_path / "repo"
-    monkeypatch.setattr(
-        os, "environ", _as_the_person(home, repo, '[filter "up"]\n\tclean = tr a-z A-Z\n\tsmudge = cat\n')
-    )
-    (repo / ".gitattributes").write_text("*.txt filter=up\n", encoding="utf-8")
-    _committed_again(repo)
-    time.sleep(1)
-    os.utime(repo / "a.txt")
+    unchanged file touched, or racy after a checkout, read as changed in `verify`'s diff and the drift check. Its
+    cleanup review: in a file their config includes, or one `GIT_CONFIG_GLOBAL` names, as their own git reads it."""
+    repo = _as_the_person(monkeypatch, tmp_path, UPPER, where=where, attributes="*.txt filter=up\n")
+    os.utime(repo / "a.txt", (0, 0))  # its stat changed, git hashes it again
     assert git(repo, "status", "--porcelain") == ""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the filter is a POSIX program")
-def test_a_required_filter_that_fails_is_an_error_and_no_change(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("required", ["required = true", "required"], ids=["true", "bare"])
+def test_a_required_filter_that_fails_is_an_error_and_no_change(tmp_path, monkeypatch, required: str) -> None:
     """Phase 39, adk-review's point: a driver the person marks required is kept so, and where it fails git refuses,
-    which adk-spec says, never reading the file as changed."""
-    import time
-
-    home, repo = tmp_path / "home", tmp_path / "repo"
-    monkeypatch.setattr(
-        os, "environ", _as_the_person(home, repo, '[filter "bad"]\n\tclean = false\n\trequired = true\n')
-    )
+    which adk-spec says, never reading the file as changed. Its cleanup review: a bare `required`, git's true."""
+    repo = _as_the_person(monkeypatch, tmp_path, f'[filter "bad"]\n\tclean = false\n\t{required}\n')
     (repo / ".gitattributes").write_text("*.txt filter=bad\n", encoding="utf-8")
-    time.sleep(1)
-    os.utime(repo / "a.txt")
+    os.utime(repo / "a.txt", (0, 0))
     with pytest.raises(GitError):
         git(repo, "status", "--porcelain")
-
-
-def _committed_again(repo) -> None:
-    """`repo`'s files committed again by the person's own git, its attributes and filters with them."""
-    import subprocess
-
-    for argv in (["add", "-A"], ["rm", "-q", "--cached", "a.txt"], ["add", "a.txt"], ["commit", "-qm", "two"]):
-        subprocess.run(["git", *argv], cwd=repo, env=os.environ, check=True)
