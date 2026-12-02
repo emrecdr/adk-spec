@@ -114,7 +114,13 @@ of the evidence, changelog or report files enters an approval's fingerprints.
 
 ## Finishing a branch
 
-The owner's rule. Before a finished branch merges into `main`, and before calling the task finished:
+The owner's rule. Before `develop` merges into `main`, and before calling the work finished:
+
+**Two branches: `main` and `develop`.** `main` is production; `develop` gathers the work. Each approved feature is
+built on its own branch made from `develop`, in its own worktree where several run at once, and merges back into
+`develop` once it is done and its gate passes; its branch and worktree are then deleted. A feature not done stays on
+its branch and holds back no other. When the features in progress have all merged, the steps below run once over
+`develop`, never once for each feature, and `develop` then merges into `main`. `develop` is never deleted.
 
 1. **Simplify, once.** Run `/simplify --fix` on the branch's diff. Apply what holds up. One pass only.
 2. **Review round 1.** Run `/code-review xhigh` on the branch.
@@ -128,11 +134,7 @@ The owner's rule. Before a finished branch merges into `main`, and before callin
    - Otherwise, fix every valid finding of the last round and finish there.
    - **Never run a fourth round.**
 6. **Gate and merge.** Run lint, the type check and the full test suite, then commit, push and wait for CI on all
-   platforms. Merge only when CI is green, then delete the branch and its worktree.
+   platforms. Merge `develop` into `main` only when CI is green; `develop` stays.
 
 **Skip steps 1–5** for a version-number bump, a very small change or a docs-only change. Step 6 still applies. The
 agent decides which case applies and says why.
-
-**One branch for the approved work.** Where more than one approved task can be done in one go, do them all on one
-branch, then run steps 1–5 once over that branch, not once a task. Split the work only where it cannot go together
-(the tasks conflict, one waits on another repository, or one is not approved yet), and say why.
