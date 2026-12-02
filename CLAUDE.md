@@ -102,7 +102,9 @@ of the evidence, changelog or report files enters an approval's fingerprints.
   names are sentences of the behaviour; do not name a helper `test*`. Ruff keeps complexity at 10 and lines at 120.
 - `.github/copilot-instructions.md` gives GitHub Copilot the same guidance as this file, with folder rules in
   `.github/instructions/`, and `.github/workflows/copilot-setup-steps.yml` readies Copilot's cloud agent: change them
-  together with this file.
+  together with this file. `.github/skills/` runs **Finishing a branch** for Copilot, whose own `simplify` and
+  `code-review` passes they are; each file's part above `<!-- end shared -->` is the same in codegraph and
+  adk-review, and changes only with them.
 - Docs: designs in `docs/superpowers/specs/`, plans in `docs/superpowers/plans/`, the roadmap and every phase's state
   in `docs/superpowers/plans/README.md`, live measurements in `docs/measurements/`. A phase is designed with the
   owner's decisions recorded, built test first, then finished as **Finishing a branch** says.

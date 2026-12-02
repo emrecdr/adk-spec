@@ -1,0 +1,73 @@
+---
+name: code-review
+description: Review a branch before it merges, in rounds by validated majors as the owner's finishing rule asks - each finding reproduced first, given a severity, and fixed or declined with its reason. Use on a branch, a pull request or a diff of this repository.
+---
+
+# Review a branch
+
+<!-- shared word for word by codegraph, adk-spec and adk-review, front matter and title too; changed only together -->
+Report a finding only after reproducing it with a probe or a test that fails first; say what was checked and how.
+
+## The owner's rule
+
+The owner's rule. Before a finished branch merges into `main`, and before calling the task finished:
+
+1. **Simplify, once.** Run `/simplify --fix` on the branch's diff. Apply what holds up. One pass only.
+2. **Review round 1.** Run `/code-review xhigh` on the branch.
+3. **Validate every finding before fixing it.** Reproduce it with a probe or a test that fails first. A finding that
+   does not reproduce is reported, never fixed.
+4. **Fix every valid finding.** Use the smallest sound fix. Where a fix would be large and the case is rare, a
+   sentence in the guide that names the limit may be the fix. Name each declined finding with its reason.
+5. **More rounds only for majors** (a major is a real defect at major severity or above):
+   - **Round 2** runs only if round 1 found at least one major.
+   - **Round 3** runs only if round 2 found **two or more** majors.
+   - Otherwise, fix every valid finding of the last round and finish there.
+   - **Never run a fourth round.**
+6. **Gate and merge.** Run lint, the type check and the full test suite, then commit, push and wait for CI on all
+   platforms. Merge only when CI is green, then delete the branch and its worktree.
+
+**Skip steps 1–5** for a version-number bump, a very small change or a docs-only change. Step 6 still applies. The
+agent decides which case applies and says why.
+
+## How a round runs
+
+Steps 2 to 5 of the rule, for an agent without Claude Code's `/code-review`.
+
+- **Scope:** the branch's diff against `main`, after the simplify pass.
+- **Each finding** carries: the file and line; what is wrong; its **severity**, one of blocker, major, minor,
+  pre-existing or nit, where a blocker or a major is a real defect at major severity or above, as this repository
+  defines it below; **how it was validated**, the probe or the test that fails first; and its **verdict**: valid, not
+  reproduced (reported, never fixed), or declined with its reason.
+- **Fix** every valid finding with the smallest sound fix; for a large fix of a rare case, a sentence in the guide
+  that names the limit may be the fix.
+- **Count the majors**, blockers among them, in a round's valid findings: round 2 only if round 1 found at least one,
+  round 3 only if round 2 found two or more, never a fourth.
+- **Report** each round's findings in that form, the majors counted, and whether another round runs.
+- **Never** run a command that calls a model or spends the owner's quota without the owner's word, nor one this
+  repository's limits forbid; each repository lists those commands in its own section.
+<!-- end shared -->
+
+## This repository
+
+adk-spec's own part: what a major is here, what to check and the limits.
+
+- **A major here** is a real defect a person using adk-spec meets:
+  - a gate or `validate` passes what it should refuse, or refuses on every try what it should pass: a marker reaching
+    a living spec, an approval an edit did not void;
+  - a model's words kept where `quoted_at` did not find the quote;
+  - a secret reaching a model, a recording or a report;
+  - a command calling a model where none is allowed;
+  - a file set left half written, or a living spec merged wrong;
+  - a command that crashes or hangs on some input, or a layering rule broken.
+
+  No major: a less helpful hint (a graph lead's reason), wording, a limit the guide names, a nit.
+- **What to check:**
+  - The Copilot instructions' "Reviewing a change", and the rules that span files in their "Architecture".
+  - Each fix has a test that failed on the commit before, named as a sentence of the behaviour. No test calls a real
+    model: the `fake_provider` fixture answers each stage.
+  - Windows and macOS alike: paths, line ends, a file another program holds open.
+- **Limits:** never run `propose`, `plan`, `check` without `--no-model`, `verify`, `approve` on a standard or strict
+  change whose check is missing or stale, `init` without `--no-explore`, `smoke`, `models`, `login`, `adk-spec-mcp`
+  with a tool that runs one of these, or `python -m scripts.measure`: each sends a real model request (the Copilot
+  instructions' "Hard limits"). Read no `.env` and no credentials. Never edit the owner's numbered files in
+  `docs/reports/` and `docs/research_notes/`; never commit `docs/sources/`; stage files by name.
