@@ -77,19 +77,16 @@ def _environment(root: Path, trust: bool = True, *, filtered: bool = True) -> di
     # account's repository is not opened, and nothing of its config runs.
     settled = dict(_SETTLED)
     if trust:
-        settled["safe.directory"] = Path(os.path.realpath(top(root))).as_posix()
+        settled["safe.directory"] = _safe_directory(top(root))
     # And so are the parts of it `_THEIRS` names, which are read and passed on (phase 39). Its filters, and every other
     # driver git knows, the repository's own too, run only where git hashes a file it tracks, which has a stored form
     # to match: one it does not track has none, and Git LFS's filter stored a copy of each, where the person's own
     # `git status` stores none (its xhigh code reviews). An empty program is none.
-    located = _located(root, trust)
-    if filtered:
-        settled |= _persons(*located)
-    else:
-        settled |= {key: value for key, value in _persons(*located).items() if key == "core.excludesfile"}
-        for name in sorted(_named(*located)):
-            settled |= {f"filter.{name}.{part}": "" for part in ("clean", "smudge", "process")}
-            settled[f"filter.{name}.required"] = "false"
+    theirs, drivers = _theirs(root, trust=trust)
+    settled |= theirs
+    for name in () if filtered else sorted(drivers):
+        settled |= {f"filter.{name}.{part}": "" for part in ("clean", "smudge", "process")}
+        settled[f"filter.{name}.required"] = "false"
     env["GIT_CONFIG_COUNT"] = str(len(settled))
     for at, (key, value) in enumerate(settled.items()):
         env[f"GIT_CONFIG_KEY_{at}"], env[f"GIT_CONFIG_VALUE_{at}"] = key, value
@@ -115,61 +112,51 @@ _THEIRS = re.compile(r"core\.excludesfile|lfs\.storage|filter\..+\.(clean|smudge
 _OWN = frozenset({"system", "global"})
 
 
-def _theirs(root: Path, *, trust: bool) -> dict[str, str]:
-    """What of the person's own git config is passed on to git run in `root`: `_persons`."""
-    return _persons(*_located(root, trust))
-
-
-def _located(root: Path, trust: bool) -> tuple:
-    """How the person's config is found for git run in `root`: the key `_asked` is cached by, so that git is asked
-    once a repository whichever reads it."""
-    return (top(root), trust, *(os.environ.get(name, "") for name in _PERSON))
-
-
-def _named(top: Path, trust: bool, *located: str) -> frozenset[str]:
-    """Every filter driver git knows in the repository at `top`, whichever scope sets it, the repository's own
-    included: the ones an untracked file's diff switches off (phase 39's last code review)."""
-    said = _asked(top, trust, *located).split("\0")
-    return frozenset(
-        entry.partition("\n")[0].removeprefix("filter.").rpartition(".")[0]
-        for entry in said[1::2]
-        if entry.startswith("filter.")
-    )
-
-
-def _persons(top: Path, trust: bool, *located: str) -> dict[str, str]:
-    """What of a person's own git config this layer reads for the repository at `top`, asked of their git there once
-    for each place the process has found that config: the file of patterns they ignore in every repository; each
-    filter driver, which a repository's attributes name to store a file, Git LFS's among them; and Git LFS's store.
-    Left undefined, git read a file's content against what the filter stored, and an unchanged file as changed.
-    Never a setting the repository makes itself, which outranks the person's as in their own git, so a repository
-    adds no program; `required` kept, a bare one git's true, so a filter that fails is git's refusal, never a change;
-    a bare program none (phase 39, agreed with adk-review, amb #842 to #848, and its code review)."""
+def _theirs(root: Path, *, trust: bool) -> tuple[dict[str, str], frozenset[str]]:
+    """What of a person's own git config this layer reads for git run in `root`, asked of their git in its
+    repository once for each place the process has found that config: the file of patterns they ignore in every
+    repository; each filter driver, which a repository's attributes name to store a file, Git LFS's among them; and
+    Git LFS's store. Left undefined, git read a file's content against what the filter stored, and an unchanged file
+    as changed. Never a setting the repository makes itself, which outranks the person's as in their own git, so a
+    repository adds no program; `required` kept, a bare one git's true, so a filter that fails is git's refusal,
+    never a change; a bare program none (phase 39, agreed with adk-review, amb #842 to #848, and its code review).
+    With them, every filter driver git knows there, whichever scope sets it: the ones an untracked file's diff
+    switches off."""
+    said = _asked(top(root), trust, *(os.environ.get(name, "") for name in _PERSON)).split("\0")
     found: dict[str, tuple[str, str]] = {}
-    said = _asked(top, trust, *located).split("\0")
+    drivers: set[str] = set()
     for scope, entry in zip(said[0::2], said[1::2], strict=False):  # git's own pattern chose each key
         key, given, value = entry.partition("\n")
+        if key.startswith("filter."):
+            drivers.add(key.removeprefix("filter.").rpartition(".")[0])
         if given or key.endswith(".required"):
             found[key] = (scope, value if given else "true")  # the last a scope gives is the one git keeps
-    return {key: value for key, (scope, value) in found.items() if scope in _OWN}
+    return {key: value for key, (scope, value) in found.items() if scope in _OWN}, frozenset(drivers)
+
+
+def _safe_directory(top: Path) -> str:
+    """The repository at `top` as git's `safe.directory` names it: adk-spec's own git and the person's, asked for
+    their config, trust it alike (phase 39's last cleanup review: they did not)."""
+    return Path(os.path.realpath(top)).as_posix()
 
 
 @functools.cache
-def _asked(top: Path, trust: bool, *_located: str) -> str:
+def _asked(top: Path, trust: bool, *_finding: str) -> str:
     """Every setting `_THEIRS` names, with its scope, as the person's own git reads them in the repository at `top`:
     their environment, the variables that name its files kept, an `[include]` followed and an `includeIf` matched
     against that repository (phase 39's reviews: a driver in an included file, or one for a folder, was missed); and
     the repository trusted as adk-spec's own git trusts it, or their git, seeing another account's checkout as none,
     lists none of its settings, and theirs would outrank them (its last cleanup review).
-    Nothing where git is not found, does not answer, or refuses: an included file that does not read refuses every
-    command of theirs, and every read of their config, as before (probed)."""
+    Nothing where git is not found or refuses: an included file that does not read refuses every command of theirs,
+    and every read of their config, as before (probed). A read that does not answer or cannot start is a `GitError`,
+    as any call's is, and asked again: kept, it was their having none (a code review, 2026-12-02)."""
     program = on_path("git")
     if program is None:
         return ""
     env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_") or name in _PERSON}
     argv = [
         program,
-        *(("-c", f"safe.directory={Path(os.path.realpath(top)).as_posix()}") if trust else ()),
+        *(("-c", f"safe.directory={_safe_directory(top)}") if trust else ()),
         "-C",
         str(top),
         "config",
@@ -181,8 +168,8 @@ def _asked(top: Path, trust: bool, *_located: str) -> str:
     ]
     try:
         done = run(argv, env=env | {"LC_ALL": "C"}, timeout=GIT_TIMEOUT_S)
-    except OSError, TimedOut:
-        return ""
+    except (OSError, TimedOut) as exc:  # said, never kept as their having none (a code review, 2026-12-02)
+        raise _refused("config", exc) from None
     return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else ""
 
 
@@ -196,13 +183,18 @@ def _called(root: Path, *args: str, trust: bool = True) -> Completed[bytes]:
     try:
         env = _environment(root, trust, filtered="--no-index" not in args)
         return run([program, "-C", str(root), *args], env=env, timeout=GIT_TIMEOUT_S)
-    except TimedOut:
+    except (OSError, TimedOut) as exc:
+        raise _refused(verb, exc) from None
+
+
+def _refused(verb: str, exc: OSError | TimedOut) -> GitError:
+    """A git call found that did not answer in time, or could not start, as it is said."""
+    if isinstance(exc, TimedOut):
         # A filter, Git LFS's say, hashes about a gigabyte in 1.6 s (measured): where git hashes files, one may still
         # be at work (phase 39, and its xhigh code review: a verb that hashes none was told so too).
         hashing = "; a filter, Git LFS's say, may still be hashing" if verb in _HASHING else ""
-        raise GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s{hashing}") from None
-    except OSError as exc:  # found, and still could not start
-        raise GitError(f"git {verb} could not start: {exc.strerror or exc}") from None
+        return GitError(f"git {verb} did not answer within {GIT_TIMEOUT_S:g} s{hashing}")
+    return GitError(f"git {verb} could not start: {exc.strerror or exc}")
 
 
 #: The verbs that hash a file of the working tree, through the person's filters where they apply.

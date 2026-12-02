@@ -17,7 +17,7 @@ pointer against its content, drift read verified work as moved, and the graph wa
 
 - **The person's own filter drivers are passed through**: each `filter.<name>.clean|smudge|process|required` of
   their system and global config, the global's last, asked of their own git once for each home the process has had,
-  as their global excludes file already is (`git._persons`). Nothing else of that config is read.
+  as their global excludes file already is (`git._theirs`). Nothing else of that config is read.
 - **Never a repository's own config**, so a repository adds no program; the programs run are the person's own, as
   their PATH's are. For every repository adk-spec runs git in: the driver is the person's, not the repository's.
 - **`required` is kept**: a required filter that fails is git's refusal, said as an error, never a changed file.
@@ -28,7 +28,7 @@ pointer against its content, drift read verified work as moved, and the graph wa
 
 One cleanup review, four angles, applied in one pass, each tested:
 
-- **One reader of the person's own config** (`git._persons`), for the excludes file and the filter drivers alike,
+- **One reader of the person's own config** (`git._theirs` today), for the excludes file and the filter drivers alike,
   asked as their own git reads it: an `[include]` followed, as git follows it only when told (a driver or an excludes
   file in an included file was missed), and the variables that name its files kept (`GIT_CONFIG_GLOBAL`,
   `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM`), which locate it as surely as a home does and key its cache with them.
@@ -125,3 +125,39 @@ One code review at xhigh, applied in one pass, each by a test that failed first:
   git-lfs 3.8.1: the pointer and the copy go). One cache, on the read of the person's config, serves both.
 - **The README** names the system attributes file too, says that verified work reads as moved where a global filter
   is not applied, and that an untracked file goes through no filter, the repository's included.
+
+## After the owner's deep cleanup review
+
+A deep cleanup review of everything merged since phase 36's, four angles reading each function with its callers,
+applied in one pass. It changed one thing adk-spec does, found by its code review: an untracked file's diff is given
+the person's `lfs.storage` too, where only their excludes file was, and no filter runs there to read it:
+
+- **One function reads the person's config** (`git._theirs`): their settings and every driver git knows, from one
+  parse of the one cached answer, where three helpers parsed it twice; `_environment` merges their settings always
+  and switches the drivers off for an untracked file's diff. The trusted folder is named once (`_safe_directory`),
+  for adk-spec's own git and for theirs, whose disagreeing was the last cleanup review's bug.
+- **One rule for a fence that never closes** (`spec_md.fenced_or_none`), which the markers' reader and
+  `changed_ids` both wrote out.
+- **A move and a file put back are retried by one call** (`files._retried(act, *args)`), its one-line wrapper gone.
+- **Tests**: one conftest helper for a repository another account owns, which passes on all `_environment` is
+  given; one for git run as the person.
+- **Measured, nothing material**: each cost the merged work added is 1.6% of the work around it or less.
+
+## After that cleanup's code review
+
+The owner's xhigh code review of the cleanup, and one run beside it, each finding probed; every one fixed, test first:
+
+- **What is left of a character cut in two at a test output's window start shows again** (the cleanup's own
+  regression): a full window whose last lines are blank is one line once `normalise` drops them, shown whole, its
+  half character read in the code page. Phase 36's `_uncut` is back, tested with a full window.
+- **A rollback stopped by a temporary that would not go**: one an antivirus still holds raised before any file was
+  put back, and the set was left half written. The files are put back first; each temporary is then removed, tried
+  again as a move is, and one that stays is left.
+- **A read of the person's config that did not answer was kept as their having none** for the life of the process:
+  in `adk web`, their Git LFS driver unset and its files read as changed until a restart. It is a `GitError` now,
+  as any git call past its time is, and asked again next time; a refusal is still their having none.
+- **A marker in a list item's own paragraph asked nothing**: four spaces after a blank line were read as a code block,
+  where under a list item CommonMark reads them as the item's text, and the marker passed `validate` into a living
+  spec (a scenario's steps refuse such a line; a list in a requirement's text does not). Under an item, a block is
+  four spaces past its text.
+- **Nits**: the design's claim above corrected; a failing setup step in `test_git.py` says git's own words.

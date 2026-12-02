@@ -8,10 +8,9 @@ import os
 import shutil
 
 import pytest
-from conftest import repository
+from conftest import owned_by_another, repository
 
 from adk_spec.workspace import context, source
-from adk_spec.workspace import git as git_layer
 from adk_spec.workspace.context import tree_text
 from adk_spec.workspace.git import diff, grep
 from adk_spec.workspace.source import Source, SourceError
@@ -444,12 +443,7 @@ def test_finding_the_key_files_of_a_diff_scrubs_no_file(tmp_path, monkeypatch) -
 def test_a_repository_another_account_owns_is_left_out_and_said(tmp_path, monkeypatch) -> None:
     repository(tmp_path / "app", FILES)
     repository(tmp_path / "api", API)
-    own = git_layer._environment
-    monkeypatch.setattr(
-        git_layer,
-        "_environment",
-        lambda root, trust=True, **_: {**own(root, trust), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"},
-    )
+    owned_by_another(monkeypatch)
     held = Source.of(tmp_path / "app", exclude=(), others={"api": "../api"})
     assert held.names == () and held.paths == ["src/app.py", "src/auth/session.py"]
     assert held.missing[0].startswith("api: ") and "dubious ownership" in held.missing[0]

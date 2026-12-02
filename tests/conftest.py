@@ -600,6 +600,17 @@ def removed(path: Path) -> None:
     shutil.rmtree(path, onexc=writable_then_again)
 
 
+def owned_by_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every repository git is run in reads as another account's, as on a shared machine or a bind mount: git's own
+    check of who owns one applies, and whatever `_environment` is given is passed on."""
+    from adk_spec.workspace import git as layer
+
+    own = layer._environment
+    monkeypatch.setattr(
+        layer, "_environment", lambda *args, **kwargs: {**own(*args, **kwargs), "GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"}
+    )
+
+
 def held_open_from(monkeypatch: pytest.MonkeyPatch, nth: int = 2) -> None:
     """`os.replace` refused on the file its `nth` call names, from then on: held open, as Windows holds a file, so
     every try at it fails, a retry's too, and every other file is replaced."""

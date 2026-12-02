@@ -56,6 +56,15 @@ def fenced_lines(lines: list[str]) -> list[bool]:
     return held
 
 
+def fenced_or_none(lines: list[str]) -> list[bool]:
+    """`fenced_lines`, or no line fenced where a fence never closes: text mid-edit, or a part read alone, a removal's
+    reason say, is read as text with no fence."""
+    try:
+        return fenced_lines(lines)
+    except GrammarError:
+        return [False] * len(lines)
+
+
 def is_heading(lines: list[str], fenced: list[bool], at: int) -> bool:
     return not fenced[at] and _HEADING.match(lines[at]) is not None
 

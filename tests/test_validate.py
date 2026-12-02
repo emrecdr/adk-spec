@@ -151,6 +151,16 @@ def test_a_marker_quoted_in_an_indented_code_block_asks_nothing() -> None:
     assert "delta.marker" in {f.code for f in _change(delta=going_on)}
 
 
+def test_a_marker_in_a_list_items_own_paragraph_asks() -> None:
+    """The code review of the deep cleanup since phase 36's: four spaces after a blank line under a list item go on
+    with the item, as CommonMark reads them, and the marker reached the living spec; four past its text quote."""
+    item = "with a passkey.\n\n- on a phone\n\n    [NEEDS CLARIFICATION: which browsers?]\n"
+    listed = DELTA.replace("with a passkey.\n", item, 1)
+    assert "delta.marker" in {f.code for f in _change(delta=listed)}
+    quoted = listed.replace("    [NEEDS", "      [NEEDS")
+    assert "delta.marker" not in {f.code for f in _change(delta=quoted)}
+
+
 def test_a_target_another_change_retired_names_that_change_and_the_way_out() -> None:
     """Phase 36, from OpenSpec: the refusal said "add it under ADDED", which `delta.added-exists` then refused, as a
     retired number is never given again."""

@@ -187,6 +187,10 @@ def test_output_in_the_code_page_is_read_line_by_line(monkeypatch) -> None:
     returned = tests._tail(b"step1\r" + line + b"\rstep2\nlast\n", cut=True)
     assert returned.endswith("\nok \u2713 \u00c7a\u011fr\u0131\nstep2\nlast") and "step1" not in returned
     assert tests._tail(line[11:] + line, cut=True).endswith("\nr\u0131ok \u2713 \u00c7a\u011fr\u0131")
+    # The code review of the deep cleanup since phase 36's: a full window whose last lines are blank is one line once
+    # they are dropped, and it was shown whole, its half character read in the code page.
+    blank = tests._tail(b"\x93 done\n" + b"\n" * (tests.WINDOW_BYTES - 7), cut=True)
+    assert blank.endswith("\n done") and "\u201c" not in blank and "\ufffd" not in blank
     # Found by the code review of phase 36: a cut drops what is left of a UTF-8 character alone, never a code page's
     # own, and one stray byte on a UTF-8 line leaves the rest of it UTF-8.
     monkeypatch.setattr("locale.getencoding", lambda: "cp1250")

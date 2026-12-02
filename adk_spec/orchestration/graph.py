@@ -296,11 +296,10 @@ def _tasks_check(owed: frozenset[str], nameable: frozenset[str]) -> Callable[[Ma
             return wrong
         text = render_tasks(groups)
         try:
-            same = parse_tasks(text) == groups
+            if parse_tasks(text) == groups:
+                return []
         except GrammarError as exc:
             return [coded("tasks.unwritable", f"the tasks cannot be written as their file: {exc.message}.")]
-        if same:
-            return []
         sentence = "the tasks do not read back as written: keep each description and check on one line."
         return [coded("tasks.round-trip", sentence)]
 

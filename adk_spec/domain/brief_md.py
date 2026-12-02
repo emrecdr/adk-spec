@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from .model import Brief, GrammarError
-from .spec_md import fenced_lines, paragraphs, sections_of, title_of
+from .spec_md import fenced_lines, fenced_or_none, paragraphs, sections_of, title_of
 from .text import flat, lines_of, normalise, plain
 
 SECTIONS = ("Why", "What changes", "Non-goals", "Capabilities", "Impact", "Assumptions")
@@ -39,6 +39,8 @@ def markers(text: str) -> list[str]:
     return [found[0] for found in MARKER.finditer(text)]
 
 
+#: A list item's marker and the spaces after it, where its text starts (CommonMark).
+_ITEM_START = re.compile(r" {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}|$)")
 #: A code span: a run of backticks, and what stands before the next run of as many on the line.
 _CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)")
 
@@ -47,23 +49,35 @@ def asks(text: str) -> bool:
     """Whether `text` begins a marker outside code, well formed or not: one written with no colon asks as much (an
     outside audit of 636b166), and one in a code span, a fence or a block indented four spaces after a blank line
     quotes the syntax, and asks nothing (the code review of phase 36: a requirement that names it was sent back on
-    every try; and of phase 37). A line indented as much that goes on with a paragraph is the paragraph's. A fence
-    never closed, mid-edit or in a removal's reason read alone, is read as text with no fence, as `changed_ids` does."""
+    every try; and of phase 37). A line indented as much that goes on with a paragraph is the paragraph's, and under
+    a list item four spaces past its text make a block, as less go on with the item (a code review, 2026-12-02). A
+    fence never closed, mid-edit or in a removal's reason read alone, is read as text with no fence, as
+    `changed_ids` does."""
     lines = lines_of(text)
-    try:
-        fenced = fenced_lines(lines)
-    except GrammarError:
-        fenced = [False] * len(lines)
-    prose, code, blank = [], False, True
+    fenced = fenced_or_none(lines)
+    prose, code, blank, item = [], False, True, 0
     for line, held in zip(lines, fenced, strict=True):
         if not line.strip():
             blank = True
             continue
-        code = not held and line.startswith(("    ", "\t")) and (code or blank)
+        spaced = line.expandtabs(4)
+        indent = len(spaced) - len(spaced.lstrip(" "))
+        if blank and indent < item:  # a line after a blank, left of the item's text, ends the item
+            item = 0
+        code = not held and indent >= item + 4 and (code or blank)
         blank = False
         if not (held or code):
             prose.append(line)
+            item = _item_text(spaced, indent, item)
     return _OPENER.search(_CODE_SPAN.sub("", "\n".join(prose))) is not None
+
+
+def _item_text(spaced: str, indent: int, item: int) -> int:
+    """Where the text of the list item `spaced` begins, one inside the item whose text begins at `item` or one beside
+    it; `item` where the line begins none."""
+    within = item if indent >= item else 0
+    found = _ITEM_START.match(spaced, within)
+    return found.end() if found else item
 
 
 def malformed(text: str) -> int:
