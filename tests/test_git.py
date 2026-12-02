@@ -492,3 +492,35 @@ def test_a_call_past_its_time_names_a_filter_that_may_be_hashing(tmp_path, monke
     monkeypatch.setattr(layer, "run", late)
     with pytest.raises(GitError, match="filter"):
         git(tmp_path, "status")
+
+
+def test_the_persons_lfs_store_is_passed_and_a_repositorys_own_is_not(tmp_path, monkeypatch) -> None:
+    """Phase 39, the owner's on adk-review's view (amb #860): `lfs.storage` says where Git LFS keeps what its clean
+    filter stores, and left unread, a file rehashed under adk-spec was stored a second time in the repository's own
+    store. Passed by the drivers' rule: the person's alone, never a repository's own, which git reads itself."""
+    import subprocess
+
+    repo = _as_the_person(monkeypatch, tmp_path, "[lfs]\n\tstorage = /elsewhere/lfs\n")
+    located = [os.environ.get(name, "") for name in layer._PERSON]
+    assert layer._persons(layer.top(repo), *located).get("lfs.storage") == "/elsewhere/lfs"
+    subprocess.run(["git", "config", "lfs.storage", "own"], cwd=repo, check=True)
+    layer._persons.cache_clear()
+    assert "lfs.storage" not in layer._persons(layer.top(repo), *located)
+
+
+@pytest.mark.skipif(os.name == "nt" or on_path("git-lfs") is None, reason="needs git-lfs, and its install as tested")
+def test_a_rehashed_lfs_file_is_stored_once_in_the_persons_store(tmp_path, monkeypatch) -> None:
+    """Phase 39, measured: with the person's `lfs.storage` unread, `git status` under adk-spec stored a second copy
+    of a touched file in the repository's own `.git/lfs/objects`, where the person's own git stored none."""
+    import subprocess
+
+    store = tmp_path / "store"
+    repo = _as_the_person(monkeypatch, tmp_path, f"[lfs]\n\tstorage = {store}\n")
+    for argv in (["lfs", "install"], ["lfs", "track", "*.bin"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True, capture_output=True)
+    (repo / "big.bin").write_bytes(os.urandom(1 << 20))
+    for argv in (["add", "-A"], ["commit", "-qm", "two"]):
+        subprocess.run(["git", *argv], cwd=repo, check=True)
+    os.utime(repo / "big.bin", (0, 0))
+    assert git(repo, "status", "--porcelain") == ""
+    assert not list((repo / ".git" / "lfs" / "objects").rglob("*")), "no second copy in the repository's own store"

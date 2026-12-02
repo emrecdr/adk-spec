@@ -6,16 +6,16 @@ of what it gathers. What that project measured, each before it was fixed, is why
 - Git is started by its full path, found among PATH's absolute entries. Windows looks in the current folder first,
   and the current folder can be the checkout being read, whose own `git.exe` must never run.
 - Its environment is the caller's with every `GIT_*` variable left out, and no config but the repository's own, what
-  is fixed here, and two parts of the person's own: the file of what they ignore everywhere, and their filter
-  drivers (phase 39), passed only where the repository sets neither itself. `GIT_DIR` read another repository under
-  the requested folder's name; `GIT_DIFF_OPTS=-u0` took every context line out of a diff; a person's
-  `core.fsmonitor` started a program beside a diff.
+  is fixed here, and three parts of the person's own: the file of what they ignore everywhere, their filter drivers
+  and Git LFS's store (phase 39), each passed only where the repository does not set it itself. `GIT_DIR` read
+  another repository under the requested folder's name; `GIT_DIFF_OPTS=-u0` took every context line out of a diff;
+  a person's `core.fsmonitor` started a program beside a diff.
 - Every call has a timeout. On Windows `git.exe` runs the real git as its child, which holds the output open, so
   the whole process tree is stopped before the output is read to its end.
 
 Only verbs that read are used here, and `GIT_OPTIONAL_LOCKS=0` keeps even those from refreshing the index. A filter
-of the person's runs as their own git would run it, and Git LFS's stores what it cleans in the repository's own
-store, as their `lfs.*` settings are not read.
+of the person's runs as their own git would run it: Git LFS's stores what it cleans in their LFS store, as their own
+`git status` does.
 """
 
 from __future__ import annotations
@@ -78,9 +78,9 @@ def _environment(root: Path, trust: bool = True) -> dict[str, str]:
     settled = dict(_SETTLED)
     if trust:
         settled["safe.directory"] = Path(os.path.realpath(top(root))).as_posix()
-    # And so are two parts of it, which are read and passed on: the file of what they ignore in every repository,
-    # without which a `.env` or an editor's folder they never see in `git status` would be read as new work; and
-    # their filter drivers, without which an unchanged Git LFS file would read as changed (phase 39).
+    # And so are three parts of it, which are read and passed on: the file of what they ignore in every repository,
+    # without which a `.env` or an editor's folder they never see in `git status` would be read as new work; their
+    # filter drivers, without which an unchanged Git LFS file would read as changed; and Git LFS's store (phase 39).
     settled |= _persons(top(root), *(os.environ.get(name, "") for name in _PERSON))
     env["GIT_CONFIG_COUNT"] = str(len(settled))
     for at, (key, value) in enumerate(settled.items()):
@@ -96,10 +96,12 @@ def top(root: Path) -> Path:
 
 #: What locates a person's own git config: their homes, and the variables that name its files.
 _PERSON = ("HOME", "USERPROFILE", "XDG_CONFIG_HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM")
-#: What of a person's own config is read: the file of what they ignore in every repository, and a filter driver's
-#: settings, what git runs to store a file and to check it out, and whether it must succeed. A plain group, as git
-#: reads the pattern too, and POSIX's has no `(?:`.
-_THEIRS = re.compile(r"core\.excludesfile|filter\..+\.(clean|smudge|process|required)")
+#: What of a person's own config is read: the file of what they ignore in every repository; a filter driver's
+#: settings, what git runs to store a file and to check it out, and whether it must succeed; and where Git LFS keeps
+#: what its clean filter stores, which without it stored a rehashed file a second time in the repository's own store
+#: (measured; the owner's, on adk-review's view, amb #860). A plain group, as git reads the pattern too, and POSIX's
+#: has no `(?:`.
+_THEIRS = re.compile(r"core\.excludesfile|lfs\.storage|filter\..+\.(clean|smudge|process|required)")
 #: The scopes a setting is the person's in. One the repository sets itself, local or a worktree's, outranks theirs
 #: in their own git, and adk-spec's git reads it as it is.
 _OWN = frozenset({"system", "global"})
@@ -108,12 +110,12 @@ _OWN = frozenset({"system", "global"})
 @functools.cache
 def _persons(top: Path, *_located: str) -> dict[str, str]:
     """What of a person's own git config this layer reads for the repository at `top`, asked of their git there once
-    for each place the process has found that config: the file of patterns they ignore in every repository; and each
-    filter driver, which a repository's attributes name to store a file, Git LFS's among them. Left undefined, git
-    read a file's content against what the filter stored, and an unchanged file as changed. Never a repository's own
-    setting, so a repository adds no program, and none it sets itself, which outranks the person's as in their own
-    git; `required` kept, a bare one git's true, so a filter that fails is git's refusal, never a change; a bare
-    program none (phase 39, agreed with adk-review, amb #842 to #848, and its code review)."""
+    for each place the process has found that config: the file of patterns they ignore in every repository; each
+    filter driver, which a repository's attributes name to store a file, Git LFS's among them; and Git LFS's store.
+    Left undefined, git read a file's content against what the filter stored, and an unchanged file as changed.
+    Never a repository's own setting, so a repository adds no program, and none it sets itself, which outranks the
+    person's as in their own git; `required` kept, a bare one git's true, so a filter that fails is git's refusal,
+    never a change; a bare program none (phase 39, agreed with adk-review, amb #842 to #848, and its code review)."""
     found: dict[str, tuple[str, str]] = {}
     said = _asked(top).split("\0")
     for scope, entry in zip(said[0::2], said[1::2], strict=False):
