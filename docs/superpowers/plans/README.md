@@ -569,6 +569,9 @@ and a step moves to code only where its output is a function of its input with n
   write a strict change its own approval refuses; it adds model retries, so a live measurement first), and with it a
   strict change that drops a scenario on purpose, which no approval can pass as a warning blocks there with no
   override. (Its Git LFS item was decided with adk-review's session and built in phase 39.)
+- Phase 39's: a filter the person assigns in their own global or system attributes file is not applied, as the
+  settled environment reads no attributes file of theirs (a re-run notebook reads as changed). Left until a person
+  meets it, agreed with adk-review (amb #876); its narrow form is in the phase's design.
 
 - A smoke run on the Gemini arm. It needs a `GOOGLE_API_KEY`.
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.
