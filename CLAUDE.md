@@ -105,7 +105,28 @@ of the evidence, changelog or report files enters an approval's fingerprints.
   together with this file.
 - Docs: designs in `docs/superpowers/specs/`, plans in `docs/superpowers/plans/`, the roadmap and every phase's state
   in `docs/superpowers/plans/README.md`, live measurements in `docs/measurements/`. A phase is designed with the
-  owner's decisions recorded, built test first, cleaned up and code-reviewed, then merged locally.
+  owner's decisions recorded, built test first, then finished as **Finishing a branch** says.
 - `docs/reports/` and `docs/research_notes/` hold the research the project rests on. The owner's numbered files
   (`docs/reports/01-…` to `03-…`, `docs/research_notes/Spec driven framework on Google ADK/01-…` to `06-…`) are
   theirs: do not edit them.
+
+## Finishing a branch
+
+The owner's rule. Before a finished branch merges into `main`, and before calling the task finished:
+
+1. **Simplify, once.** Run `/simplify --fix` on the branch's diff. Apply what holds up. One pass only.
+2. **Review round 1.** Run `/code-review xhigh` on the branch.
+3. **Validate every finding before fixing it.** Reproduce it with a probe or a test that fails first. A finding that
+   does not reproduce is reported, never fixed.
+4. **Fix every valid finding.** Use the smallest sound fix. Where a fix would be large and the case is rare, a
+   sentence in the guide that names the limit may be the fix. Name each declined finding with its reason.
+5. **More rounds only for majors** (a major is a real defect at major severity or above):
+   - **Round 2** runs only if round 1 found at least one major.
+   - **Round 3** runs only if round 2 found **two or more** majors.
+   - Otherwise, fix every valid finding of the last round and finish there.
+   - **Never run a fourth round.**
+6. **Gate and merge.** Run lint, the type check and the full test suite, then commit, push and wait for CI on all
+   platforms. Merge only when CI is green, then delete the branch and its worktree.
+
+**Skip steps 1–5** for a version-number bump, a very small change or a docs-only change. Step 6 still applies. The
+agent decides which case applies and says why.
