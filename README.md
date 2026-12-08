@@ -627,7 +627,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}  # the merge with the target would read as drifted work
           fetch-depth: 0  # the history, to compare the work with what was verified
           persist-credentials: false  # no token is left for the steps after
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: uv tool install <where your team keeps adk-spec>  # it is not on PyPI
       - run: adk-spec validate --strict
 ```
