@@ -592,6 +592,10 @@ and a step moves to code only where its output is a function of its input with n
   decided ("proceed as recommended"): rules per stage in `config.toml` declined, as `constitution.md` already gives
   the design and check stages the project's rules; a run that reads the code without starting a change, and starter
   templates on `init`, deferred, as each adds a way to run adk-spec, and `propose` already reads before it drafts.
+- google-adk 2.15.1, taken on 8 December on offline evidence, the owner's choice over a live run first: none of its
+  four fixes reaches a feature adk-spec uses (its instruction fix serves two tools adk-spec does not load), the suite
+  passes unchanged, and adk-review found every request either arm sends the same as under 2.15.0 but the version
+  headers. A live run on both arms follows with the next go-ahead for live calls; Gemini's needs a `GOOGLE_API_KEY`.
 - Plan 4's live proof: one `propose` and a 25-call measurement, on a go-ahead.
 - Plan 5's live proof: one standard change through the four commands, on a go-ahead. `approve` calls a model
   now, on a standard change whose check is not current.
