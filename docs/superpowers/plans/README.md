@@ -596,6 +596,9 @@ and a step moves to code only where its output is a function of its input with n
   four fixes reaches a feature adk-spec uses (its instruction fix serves two tools adk-spec does not load), the suite
   passes unchanged, and adk-review found every request either arm sends the same as under 2.15.0 but the version
   headers. A live run on both arms follows with the next go-ahead for live calls; Gemini's needs a `GOOGLE_API_KEY`.
+- google-adk 2.16.0 (published 3 December, past the cooldown, the same LiteLLM ceiling), held by the owner's choice:
+  a minor release with new features. Next, read what it changes and compare offline as for 2.15.1, decide it with
+  adk-review so the three move together, and measure it in the same live run as 2.15.1's check.
 - Plan 4's live proof: one `propose` and a 25-call measurement, on a go-ahead.
 - Plan 5's live proof: one standard change through the four commands, on a go-ahead. `approve` calls a model
   now, on a standard change whose check is not current.
