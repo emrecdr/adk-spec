@@ -586,6 +586,12 @@ and a step moves to code only where its output is a function of its input with n
   before it would read as drifted unless the text matched git's byte for byte; a Windows run should first show the
   cost. LiteLLM's private names in `login.py` and `catalog.py` replaced: ADK 2.15.0 holds LiteLLM below 1.106.3
   itself, so no upgrade follows, and a new login flow needs a live login to prove.
+- The outside audit of 7 December 2026, read against `f0ac5b3` on 8 December: no new defect. Its filter finding is a
+  config git itself refuses ("bad config variable"); its strict-tier and Windows items are the two above; its other
+  items are recorded here or in phase 37's design, or wait on a live run. Its three new features, as the owner
+  decided ("proceed as recommended"): rules per stage in `config.toml` declined, as `constitution.md` already gives
+  the design and check stages the project's rules; a run that reads the code without starting a change, and starter
+  templates on `init`, deferred, as each adds a way to run adk-spec, and `propose` already reads before it drafts.
 - Plan 4's live proof: one `propose` and a 25-call measurement, on a go-ahead.
 - Plan 5's live proof: one standard change through the four commands, on a go-ahead. `approve` calls a model
   now, on a standard change whose check is not current.

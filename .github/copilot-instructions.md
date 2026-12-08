@@ -118,10 +118,11 @@ of the evidence, changelog or report files enters an approval's fingerprints.
 
 The owner's rule. `main` is production; `develop` gathers the work. Each approved task is built on its own feature
 branch cut from `develop`, in its own worktree where several run at once, and joins `develop` with no gate, CI run,
-simplify pass or review of its own: they run once, over `develop`. A task approved while `develop` is open joins it; one
-that cannot go with the rest (it conflicts, waits on another repository, or is not approved yet) waits, and the agent
-says why; a task not done stays on its branch and holds back no other. When the work in `develop` is done, before
-`develop` merges into `main` and before calling the work finished:
+simplify pass or review of its own: they run once, over `develop`. Every approved task, done or in progress, releases
+together. A task approved while `develop` is open joins it, and a release in flight waits for it. The release waits for
+each approved task still in progress or unable to join yet (it conflicts, or waits on another repository), unless the
+owner explicitly approves releasing the rest apart: the agent asks, and says why. A task not approved yet stays on its
+branch. When the work in `develop` is done, before `develop` merges into `main` and before calling the work finished:
 
 1. **Simplify, once.** Run a cleanup pass (Claude Code's `/simplify --fix`) on the branch's diff. Apply what holds
    up. One pass only.
@@ -151,7 +152,8 @@ agent decides which case applies and says why.
 **Simplest design first.** Build the simplest design that does what was asked. Name a harder one as an option for the
 owner; never build it unasked.
 
-A fix that cannot wait branches from `main` and merges under the same steps; `develop` then takes it in.
+A fix that cannot wait branches from `main`, with the owner's word, and merges under the same steps; `develop` then
+takes it in.
 
 Copilot runs steps 1 to 5 with `.github/skills/simplify` and `.github/skills/code-review`. Each file's part above
 `<!-- end shared -->` is the same in codegraph and adk-review, and changes only with them.
