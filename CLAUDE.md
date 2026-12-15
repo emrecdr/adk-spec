@@ -30,7 +30,7 @@ standard or strict change whose check is missing or stale, `init` (without `--no
 command run from a shell has no offline model.
 
 Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at 1.106.2
-because `google-adk` 2.15.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code graph,
+because `google-adk` 2.16.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code graph,
 shared with adk-review) is pinned by commit in the dependency itself (PyPI's `codegraph` is another author's): a
 bump is a reviewed change of the commit, decided with adk-review's session. adk-review, adk-spec and codegraph share one
 setup: Python, uv's settings and cooldown, and one version of each library and tool they share (phase 35).
