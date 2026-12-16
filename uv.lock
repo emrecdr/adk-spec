@@ -11,7 +11,7 @@ name = "adk-spec"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "codegraph" },
+    { name = "codegraph-ast" },
     { name = "google-adk" },
     { name = "litellm" },
     { name = "mcp" },
@@ -30,7 +30,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "codegraph", git = "https://github.com/emrecdr/codegraph?rev=5210f12ccb5c47e1a2975dd969a64960e0abc04a" },
+    { name = "codegraph-ast", git = "https://github.com/emrecdr/codegraph?rev=2847af6d3adee749ffbfa3b4ec34e2d591a06fc3" },
     { name = "google-adk", specifier = "==2.16.1" },
     { name = "litellm", specifier = "==1.106.2" },
     { name = "mcp", specifier = "==2.3.0" },
@@ -333,9 +333,9 @@ wheels = [
 ]
 
 [[package]]
-name = "codegraph"
-version = "0.2.14"
-source = { git = "https://github.com/emrecdr/codegraph?rev=5210f12ccb5c47e1a2975dd969a64960e0abc04a#5210f12ccb5c47e1a2975dd969a64960e0abc04a" }
+name = "codegraph-ast"
+version = "0.5.0"
+source = { git = "https://github.com/emrecdr/codegraph?rev=2847af6d3adee749ffbfa3b4ec34e2d591a06fc3#2847af6d3adee749ffbfa3b4ec34e2d591a06fc3" }
 
 [[package]]
 name = "colorama"

@@ -187,20 +187,22 @@ def test_a_file_the_reading_withholds_is_never_ranked_to_be_read() -> None:
 def test_codegraph_is_pinned_by_commit_where_every_installer_reads_it() -> None:
     """An outside audit of 1805963: a bare `codegraph` in the project's dependencies, with the commit in uv's sources
     alone, which a wheel's metadata drops: `pip install` took PyPI's `codegraph`, another author's. The commit is in
-    the dependency itself, the lock holds the same one, and Dependabot leaves it: a bump is a reviewed change."""
+    the dependency itself, the lock holds the same one, and Dependabot leaves it: a bump is a reviewed change. The
+    distribution is `codegraph-ast` since 0.4.1, the import name still `codegraph`: uv refuses a requirement that names
+    a package otherwise."""
     import re
     import tomllib
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     (named,) = [one for one in project["project"]["dependencies"] if one.startswith("codegraph")]
-    pinned = re.fullmatch(r"codegraph @ git\+https://github\.com/emrecdr/codegraph@([0-9a-f]{40})", named)
+    pinned = re.fullmatch(r"codegraph-ast @ git\+https://github\.com/emrecdr/codegraph@([0-9a-f]{40})", named)
     assert pinned, named
     assert project["tool"]["hatch"]["metadata"]["allow-direct-references"] is True
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    (locked,) = [one for one in lock["package"] if one["name"] == "codegraph"]
+    (locked,) = [one for one in lock["package"] if one["name"] == "codegraph-ast"]
     assert locked["source"]["git"].endswith(f"#{pinned[1]}")
     bot = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
-    assert '- dependency-name: "codegraph"' in bot
+    assert '- dependency-name: "codegraph-ast"' in bot
 
 
 def test_a_definition_is_read_by_its_file_and_name_and_an_unknown_one_whole(tmp_path) -> None:
@@ -291,6 +293,38 @@ def test_a_graph_exactly_a_commits_is_kept_where_every_tool_looks(tmp_path) -> N
     (tmp_path / "app/new.py").write_text("NEW = 1\n", encoding="utf-8")
     assert "app/new.py" in {file.path for file in Source.of(tmp_path, exclude=()).graph().files}
     assert store.load(tmp_path) == graph, "a graph of unsaved work is not kept, and the commit's stands"
+
+
+SRC_LAYOUT = {
+    "pyproject.toml": '[project]\nname = "shop"\nversion = "1"\n\n[build-system]\nrequires = ["hatchling"]\n'
+    'build-backend = "hatchling.build"\n',
+    "src/shop/__init__.py": "",
+    "src/shop/cart.py": "def total(items):\n    return sum(items)\n",
+    "tests/test_cart.py": "from shop.cart import total\n\ndef test_a_cart_totals_its_items():\n    assert total([1])\n",
+}
+
+
+def test_a_src_layouts_tests_reach_its_package_through_the_projects_configuration(tmp_path) -> None:
+    """codegraph 0.4.0: an absolute import resolves only from the folders a run of its file puts on its path, the
+    configuration's among them. Given no configuration, a `src` layout's tests read their own package as outside, and
+    the reach named no test of it (codegraph's own repository: 183 test links fell to 15, measured)."""
+    repository(tmp_path, SRC_LAYOUT)
+    graph = Source.of(tmp_path, exclude=()).graph()
+    assert "tests/test_cart.py" in graph.users("src/shop/cart.py", tests=True)
+
+
+def test_a_graph_whose_configuration_changed_since_the_commit_is_not_kept(tmp_path) -> None:
+    """The configuration says how the code runs, so it shapes the graph: a graph built with it edited and unsaved is
+    not the commit's, and the one kept stands."""
+    from adk_spec.workspace import graph as graphs
+
+    commit = repository(tmp_path, SRC_LAYOUT)
+    kept = Source.of(tmp_path, exclude=()).graph()
+    assert kept.commit == commit and store.load(tmp_path) == kept
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "shop"\n', encoding="utf-8")
+    graphs._BUILT.clear()  # one command builds one graph; this test is two
+    assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
+    assert store.load(tmp_path) == kept
 
 
 def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path) -> None:
