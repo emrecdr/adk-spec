@@ -72,12 +72,12 @@ How it is applied in every phase below:
 
 ## The plan being followed now
 
-Phases 19 to 41 are done, each in the table above; phase 42 is in its finishing steps (review, CI, the merge into `main`). What comes next waits on the owner: the
-live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code and Claude Code), each on a go-ahead in so many
-words; and, each measured first, ranking by a re-export's users and a definition's signature where the whole is past a
-read's cap (phase 33's design), and a job of each Windows test run's own (phase 32's). Phase 18's second step, which
-changes what models are told, waits for a live measurement too. codegraph moves on in its own session; a new pin is a
-reviewed adk-spec change, decided with adk-review's session.
+Phases 19 to 41 are done, each in the table above; phase 42 is in its finishing steps (review, CI, the merge into
+`main`). What comes next waits on the owner: the live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code
+and Claude Code), each on a go-ahead in so many words; and, each measured first, ranking by a re-export's users and a
+definition's signature where the whole is past a read's cap (phase 33's design), and a job of each Windows test run's
+own (phase 32's). Phase 18's second step, which changes what models are told, waits for a live measurement too.
+codegraph moves on in its own session; a new pin is a reviewed adk-spec change, decided with adk-review's session.
 
 Phase 17 is done: the profile checked against the code and `[P]` held to its rule; its `verify` note on the proofs a
 work removed was taken out after three reviews.
@@ -601,7 +601,7 @@ and a step moves to code only where its output is a function of its input with n
   adk_review"), as adk-review runs it: its one breaking change, a `Workflow.retry_config` set after construction, is
   none adk-spec makes; its live-only callback change reaches no live run here; the suite passes unchanged; the same
   LiteLLM ceiling. adk-review measured it offline and live on Copilot. Its live run here joins 2.15.1's, on both arms.
-  It holds opentelemetry-api at 1.45.2, below codegraph's 1.46.1.
+  It holds opentelemetry-api below codegraph's (`uv.lock` names each).
 - codegraph's reach by definition (`used_by` of each definition the reading read, in place of a file's importers):
   narrower leads for the plan (`docs/measurements/2026-12-16-codegraph-050.md`), but it changes what the plan is
   told, so a live run first (phase 42).

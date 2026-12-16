@@ -452,9 +452,10 @@ class Source:
     def _built(self, python: list[str]) -> Graph:
         """The graph of `python`, kept where it is exactly the commit's, as its label says to every reader (agreed with
         adk-review, amb #736): every Python and configuration file the commit holds here, none changed or excluded; a
-        Python file the reading withholds for a key is in it, listed unread (codegraph 0.2.6, amb #759). A narrower one,
-        one with a file unread for another reason, or one of unsaved work, is not kept, and leaves the one kept alone;
-        a write that fails says nothing."""
+        Python file the reading withholds for a key is in it, listed unread (codegraph 0.2.6, amb #759), but not a
+        configuration file, `setup.py` among them, which another tool would read. A narrower one, one with a file unread
+        for another reason, or one of unsaved work, is not kept, and leaves the one kept alone; a write that fails says
+        nothing."""
         here = self._here
         settings = configured(here.paths)
         config = {path: "\n".join(text) for path in settings if isinstance(text := here.lines(path), list)}
