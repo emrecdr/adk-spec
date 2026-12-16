@@ -72,7 +72,7 @@ How it is applied in every phase below:
 
 ## The plan being followed now
 
-Phases 19 to 42 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
+Phases 19 to 41 are done, each in the table above; phase 42 is in its finishing steps (review, CI, the merge into `main`). What comes next waits on the owner: the
 live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code and Claude Code), each on a go-ahead in so many
 words; and, each measured first, ranking by a re-export's users and a definition's signature where the whole is past a
 read's cap (phase 33's design), and a job of each Windows test run's own (phase 32's). Phase 18's second step, which
