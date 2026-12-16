@@ -49,7 +49,7 @@ from .context import tree_text
 from .files import NotTextError, read_text
 from .git import GitError, committed, diffs, grep, head, is_repository, top
 from .git import files as listed_by_git
-from .graph import CONFIG_NAMES, GRAPH_MAX_BYTES, built, configured, empty, shared, undefined
+from .graph import CONFIG_NAMES, GRAPH_MAX_BYTES, built, configured, empty, local, shared, undefined
 from .installed import Environment, environments
 from .layout import CONFIG, ROOT_NAME
 from .paths import linked
@@ -451,15 +451,15 @@ class Source:
 
     def _built(self, python: list[str]) -> Graph:
         """The graph of `python`, kept where it is exactly the commit's, as its label says to every reader (agreed with
-        adk-review, amb #736): every Python file the commit holds here, none changed or excluded; one the reading
-        withholds for a key is in it, listed unread (codegraph 0.2.6, amb #759). A narrower one, one with a file unread
-        for another reason, or one of unsaved work, is not kept, and leaves the one kept alone; a write that fails
-        says nothing."""
+        adk-review, amb #736): every Python and configuration file the commit holds here, none changed or excluded; a
+        Python file the reading withholds for a key is in it, listed unread (codegraph 0.2.6, amb #759). A narrower one,
+        one with a file unread for another reason, or one of unsaved work, is not kept, and leaves the one kept alone;
+        a write that fails says nothing."""
         here = self._here
         settings = configured(here.paths)
         config = {path: "\n".join(text) for path in settings if isinstance(text := here.lines(path), list)}
         try:
-            commit, files = committed(here.root, suffixes=(*PYTHON, *CONFIG_NAMES)) or (None, [])
+            commit, files = committed(here.root, suffixes=PYTHON, names=CONFIG_NAMES) or (None, [])
         except GitError:  # git cannot say: nothing is kept
             commit, files = None, []
         # Unread only for a key (phase 33's reviews): a file past the cap, a link, one not UTF-8 or a failed read is
@@ -467,7 +467,7 @@ class Source:
         # is one narrower, which is labelled as none (an outside audit of 636b166: it was labelled the commit's), or
         # one whose configuration, which shapes it since codegraph 0.4.0, is unread or not the commit's.
         withheld = [path for path in python if isinstance(why := here.lines(path), str) and why != HOLDS_A_KEY]
-        if withheld or len(config) < len(settings) or _graphed(files) != _graphed(here.paths):
+        if withheld or len(config) < len(settings) or set(files) != _graphed(here.paths):
             commit = None
         graph = built(python, here.lines, commit=commit or "working tree", config=config)
         if commit:
@@ -626,7 +626,8 @@ class Source:
             return asked, None, None
         # `path::start` for `Engine.start`: the one definition of that name in that file is read, as the exact one is
         named = [one for one in self.graph().definition(name) if one.path == path]
-        found = next((one for one in named if one.qualname == name), named[0] if len(named) == 1 else None)
+        own = [one for one in named if not local(one.qualname)] or named  # not a class's made inside a function
+        found = next((one for one in named if one.qualname == name), own[0] if len(own) == 1 else None)
         return (path, found.first, found.last) if found else (path, None, None)
 
     def _file(self, asked: str, got: _Round) -> None:

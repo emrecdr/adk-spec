@@ -34,8 +34,8 @@ REACH_NAMED = 5
 #: How many names a ranked file's reason gives, and how many undefined members the review is told of.
 NAMES_SAID = 3
 UNDEFINED_SAID = 8
-#: Past this much Python a repository gets no graph, and its reading runs as before: measured, reading, scrubbing and
-#: parsing cost about 0.4 s a megabyte, all before the first model call.
+#: Past this much Python a repository gets no graph, and its reading runs as before: reading, scrubbing and building
+#: it come before the first model call, and grow with the code (`docs/measurements/2026-12-16-codegraph-050.md`).
 GRAPH_MAX_BYTES = 10_000_000
 #: Words a request is full of and a name seldom holds, adk-spec's own template words among them: as the rarest, they
 #: would weigh the most (the code review of phase 29: "change" and "request" ranked `Change` first for every request).
@@ -229,7 +229,7 @@ def undefined(
     named = {path.rsplit("/", 1)[-1].casefold() for path in files}
     classes: dict[str, list[Symbol]] = {}
     for symbol in graph.symbols:
-        if symbol.kind == "class":
+        if symbol.kind == "class" and not local(symbol.qualname):
             classes.setdefault(symbol.qualname.rsplit(".", 1)[-1], []).append(symbol)
     found: list[tuple[int, str]] = []
     for number, one in enumerate(statements, 1):
@@ -269,7 +269,7 @@ def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[f
     held = [
         (symbol, set(words_of(symbol.qualname)) | set(words_of(_module(symbol.path))))
         for symbol in graph.symbols
-        if symbol.path not in tests and not _dunder(symbol.qualname.rsplit(".", 1)[-1])
+        if symbol.path not in tests and not _dunder(symbol.qualname.rsplit(".", 1)[-1]) and not local(symbol.qualname)
     ]
     spread = Counter(word for _symbol, words in held for word in words)
     said = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("##"))  # a title counts
@@ -344,6 +344,12 @@ def _module(path: str) -> str:
     `__main__`, by its package's (phase 35's code review)."""
     named = [part for part in module_parts(path) if not _dunder(part)]
     return named[-1] if named else ""
+
+
+def local(qualname: str) -> bool:
+    """Whether a definition is made inside a function, `outer.<locals>.Cls`, as codegraph 0.5.0 lists it: no name of
+    the code's own that a request, a statement or a bare read means, and `<locals>` is codegraph's mark, no word."""
+    return "<locals>" in qualname
 
 
 def _dunder(name: str) -> bool:
