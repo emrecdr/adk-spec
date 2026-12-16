@@ -326,8 +326,9 @@ names that the code may not define (its class neither holds nor sets it, and no 
 imports the files the reading found, through a package's re-export too, and which tests import them. Each is a lead
 a stage confirms by reading. Where the graph is exactly a commit's (no Python or configuration file changed, untracked
 or excluded, the configuration being the files that say how the code runs, as `pyproject.toml`; a Python file holding
-a key is listed unread, never read), it is kept in `.codegraph/` at your project's root, a folder that ignores itself,
-so adk-review and other tools use the same one.
+a key is listed unread, never read, but a `setup.py` holding one keeps the graph from being kept, as it is
+configuration too), it is kept in `.codegraph/` at your project's root, a folder that ignores itself, so adk-review
+and other tools use the same one.
 
 `tasks.md` is the work, test first, each task naming the requirements it serves, its files and how to check it:
 

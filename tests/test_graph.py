@@ -367,10 +367,17 @@ def test_a_file_whose_name_only_ends_as_a_configurations_does_not_stop_a_kept_gr
 def test_a_graph_whose_configuration_could_not_be_read_is_not_kept(tmp_path) -> None:
     """A configuration file the reading will not give (a link here) shapes another tool's graph and not this one, so
     this one is not the commit's (round 1 of phase 42's review: nothing tested it)."""
-    (tmp_path / "real.toml").parent.mkdir(parents=True, exist_ok=True)
     (tmp_path / "real.toml").write_text(SRC_LAYOUT["pyproject.toml"], encoding="utf-8")
     (tmp_path / "pyproject.toml").symlink_to("real.toml")
     repository(tmp_path, {path: text for path, text in SRC_LAYOUT.items() if path != "pyproject.toml"})
+    assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
+    assert not (tmp_path / ".codegraph").exists()
+
+
+def test_a_setup_py_holding_a_key_keeps_the_graph_from_being_the_commits(tmp_path) -> None:
+    """A `setup.py` is configuration too: withheld for a key, another tool still reads it so, and this graph is not the
+    commit's (round 2 of phase 42's review: the docs said any Python file holding a key left it kept)."""
+    repository(tmp_path, {**SRC_LAYOUT, "setup.py": f'KEY = """\n{KEY}"""\n'})
     assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
     assert not (tmp_path / ".codegraph").exists()
 
