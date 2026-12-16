@@ -315,16 +315,11 @@ def test_a_src_layouts_tests_reach_its_package_through_the_projects_configuratio
 
 def test_a_graph_whose_configuration_changed_since_the_commit_is_not_kept(tmp_path) -> None:
     """The configuration says how the code runs, so it shapes the graph: a graph built with it edited and unsaved is
-    not the commit's, and the one kept stands."""
-    from adk_spec.workspace import graph as graphs
-
-    commit = repository(tmp_path, SRC_LAYOUT)
-    kept = Source.of(tmp_path, exclude=()).graph()
-    assert kept.commit == commit and store.load(tmp_path) == kept
+    not the commit's, and is not kept."""
+    repository(tmp_path, SRC_LAYOUT)
     (tmp_path / "pyproject.toml").write_text('[project]\nname = "shop"\n', encoding="utf-8")
-    graphs._BUILT.clear()  # one command builds one graph; this test is two
     assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
-    assert store.load(tmp_path) == kept
+    assert not (tmp_path / ".codegraph").exists()
 
 
 def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path) -> None:

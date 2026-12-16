@@ -159,6 +159,11 @@ def _named(asked: str, missing: str) -> str:
     return plain(asked)[:LINE_MAX_CHARS] or missing
 
 
+def _graphed(paths: Sequence[str]) -> set[str]:
+    """The files among `paths` a graph is built from: the Python files, and the configuration codegraph reads."""
+    return {*configured(paths), *(path for path in paths if path.endswith(PYTHON))}
+
+
 def _bytes(root: Path, paths: Sequence[str]) -> int:
     """How much the files at `paths` under `root` hold, by the file system's word: a file it cannot size counts none."""
     total = 0
@@ -454,17 +459,16 @@ class Source:
         settings = configured(here.paths)
         config = {path: "\n".join(text) for path in settings if isinstance(text := here.lines(path), list)}
         try:
-            held = committed(here.root, suffixes=(*PYTHON, *CONFIG_NAMES))
+            commit, files = committed(here.root, suffixes=(*PYTHON, *CONFIG_NAMES)) or (None, [])
         except GitError:  # git cannot say: nothing is kept
-            held = None
+            commit, files = None, []
         # Unread only for a key (phase 33's reviews): a file past the cap, a link, one not UTF-8 or a failed read is
         # this machine's or adk-spec's policy, and another tool would read it, so the graph is not the commit's. Nor
         # is one narrower, which is labelled as none (an outside audit of 636b166: it was labelled the commit's), or
         # one whose configuration, which shapes it since codegraph 0.4.0, is unread or not the commit's.
         withheld = [path for path in python if isinstance(why := here.lines(path), str) and why != HOLDS_A_KEY]
-        listed = {*python, *settings}
-        exact = held is not None and {*configured(held[1]), *(one for one in held[1] if one.endswith(PYTHON))} == listed
-        commit = held[0] if held and exact and not withheld and len(config) == len(settings) else None
+        if withheld or len(config) < len(settings) or _graphed(files) != _graphed(here.paths):
+            commit = None
         graph = built(python, here.lines, commit=commit or "working tree", config=config)
         if commit:
             with contextlib.suppress(store.StoreError):
