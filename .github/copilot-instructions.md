@@ -105,6 +105,11 @@ of the evidence, changelog or report files enters an approval's fingerprints.
 
 ## Working conventions
 
+- **Hard rule, the owner's: no number that goes stale.** Do not write a number that a later change makes wrong (a
+  count of tests, files, lines or findings; a measured size or time) in a code comment, a docstring or a living doc,
+  unless the text needs it. Name the command or the file that gives the current number instead. A dated record keeps
+  its numbers, as it describes one point in time: a measurement in `docs/measurements/`, a design, a finished phase's
+  roadmap row, a commit message.
 - Build test first: write the test, watch it fail, then make it pass, and run the whole gate before a commit.
 - Before building, read the code, the plan and the sources it rests on, and confirm each assumption. Leave out a big
   or risky change that buys little, and say so.
