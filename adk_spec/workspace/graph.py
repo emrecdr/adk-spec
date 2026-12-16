@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from codegraph import Graph, Symbol, build
+from codegraph.config import NAMES as CONFIG_NAMES
 from codegraph.model import module_parts, stem_of
 from codegraph.words import words_of
 
@@ -125,11 +126,18 @@ class _Given:
 _BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
 
 
-def built(paths: Iterable[str], lines: Callable[[str], list[str] | str], *, commit: str) -> Graph:
+def built(
+    paths: Iterable[str],
+    lines: Callable[[str], list[str] | str],
+    *,
+    commit: str,
+    config: Mapping[str, str] | None = None,
+) -> Graph:
     """The graph of the Python files among `paths`, each as `lines` gives it, which is how a reading may show it: a file
     `lines` will not give (a key's, a link, past what a reading reads) is listed unread with `lines`' why, and never
     read: imports of it still reach it, and the graph's "at least" counts it (codegraph 0.2.6). `commit` labels what it
-    was built from."""
+    was built from. `config` is the text of the files that say how the code runs (`configured`): without it, since
+    codegraph 0.4.0, a `src` layout's tests read their own package as outside."""
     sources: dict[str, str] = {}
     unread: dict[str, str] = {}
     for path in paths:
@@ -137,7 +145,13 @@ def built(paths: Iterable[str], lines: Callable[[str], list[str] | str], *, comm
             sources[path] = "\n".join(held)
         else:
             unread[path] = held
-    return build(sources, commit=commit, unread=unread)
+    return build(sources, commit=commit, unread=unread, config=config)
+
+
+def configured(paths: Iterable[str]) -> list[str]:
+    """The files among `paths` that say how the code runs, which codegraph reads for where an import resolves from:
+    each `pyproject.toml`, `setup.cfg`, `setup.py`, `tox.ini` and pytest's own files (`codegraph.config.NAMES`)."""
+    return [path for path in paths if path.rsplit("/", 1)[-1] in CONFIG_NAMES]
 
 
 def shared(root: str, paths: Sequence[str], make: Callable[[], Graph]) -> Graph:
