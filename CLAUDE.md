@@ -95,6 +95,11 @@ of the evidence, changelog or report files enters an approval's fingerprints.
 
 ## Working conventions
 
+- **Hard rule, the owner's: no number that goes stale.** Do not write a number that a later change makes wrong (a
+  count of tests, files, lines or findings; a measured size or time) in a code comment, a docstring or a living doc,
+  unless the text needs it. Name the command or the file that gives the current number instead. A dated record keeps
+  its numbers, as it describes one point in time: a measurement in `docs/measurements/`, a design, a finished phase's
+  roadmap row, a commit message.
 - **Golden rule, the owner's:** few commands and simple one-pass flows, little detail on screen. Do not add a
   subcommand; make an existing command do more.
 - Tests: the `fake_provider` fixture (`tests/conftest.py`) answers each stage by the opening of its instruction

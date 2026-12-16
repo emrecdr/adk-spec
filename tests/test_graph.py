@@ -307,7 +307,7 @@ SRC_LAYOUT = {
 def test_a_src_layouts_tests_reach_its_package_through_the_projects_configuration(tmp_path) -> None:
     """codegraph 0.4.0: an absolute import resolves only from the folders a run of its file puts on its path, the
     configuration's among them. Given no configuration, a `src` layout's tests read their own package as outside, and
-    the reach named no test of it (codegraph's own repository: 183 test links fell to 15, measured)."""
+    the reach named no test of it (measured in docs/measurements/2026-12-16-codegraph-050.md)."""
     repository(tmp_path, SRC_LAYOUT)
     graph = Source.of(tmp_path, exclude=()).graph()
     assert "tests/test_cart.py" in graph.users("src/shop/cart.py", tests=True)
