@@ -14,7 +14,7 @@ from conftest import ROOT, _git, repository
 
 from adk_spec.domain.model import Statement
 from adk_spec.domain.text import lines_of
-from adk_spec.workspace.graph import built, ranked, ranked_text, reach_text, undefined
+from adk_spec.workspace.graph import _asked, built, ranked, ranked_text, reach_text, undefined
 from adk_spec.workspace.source import Source
 
 KEY = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEowIBAAKCAQEA7x1yQ9\n"
@@ -72,6 +72,57 @@ def test_a_file_that_takes_a_definition_through_a_re_export_is_ranked_with_why()
         "app/run.py": "from pkg import Engine\n\ndef main():\n    Engine().start()\n",
     }
     assert dict(ranked(indexed(files, commit="c"), "Start the Engine"))["app/run.py"] == "mentions engine, start"
+
+
+def test_template_words_in_capitals_are_left_out_of_what_the_search_is_asked() -> None:
+    """Round 1 of phase 43's review: SHALL, MUST and a title's "Add" reached the search, which lowered-case removal
+    missed; adk-spec's old ranking read every word in lower case first."""
+    files = {
+        "app/git.py": "def grep_search(term, timeout):\n    pass\n",
+        "app/rules.py": '"""A requirement must follow; it shall say why."""\n\ndef check():\n    pass\n',
+        "app/adder.py": "def add_item():\n    pass\n",
+    }
+    asked = "# Add a timeout to grep\n\nThe search SHALL time out. It MUST log it."
+    found = ranked(indexed(files, commit="c"), asked)
+    assert [path for path, _why in found] == ["app/git.py"]
+
+
+def test_code_a_request_spells_keeps_its_template_words() -> None:
+    """Round 1 of phase 43's review: `request.state` and `new.py` lost their first part, and their exact-name match."""
+    assert _asked("Fix `request.state` in `new.py`, request.state, and the make-target") == (
+        "Fix `request.state` in `new.py`, request.state, and the make-target"
+    )
+    assert "delta" not in _asked("# Delta: auth\n\nAdd sign-in").lower(), "adk-spec's own delta heading"
+
+
+def test_a_match_by_a_dunder_or_a_class_made_inside_a_function_alone_ranks_nothing() -> None:
+    """Round 1 of phase 43's review: "init" ranked every class with an `__init__` above the code it meant, and a
+    reason named `other.<locals>.Local`; adk-spec's old ranking left both out."""
+    files = {
+        "app/cmd_init.py": "def write_profile():\n    pass\n",
+        "app/a.py": "class Reader:\n    def __init__(self):\n        pass\n",
+        "app/engine.py": "def other():\n    class Local:\n        def launch(self):\n            pass\n\n"
+        "    return Local\n",
+    }
+    held = indexed(files, commit="c")
+    assert [path for path, _why in ranked(held, "The init command should list the folders it skipped")] == [
+        "app/cmd_init.py"
+    ]
+    assert ranked(held, "launch the local thing") == []
+
+
+def test_a_file_reached_only_through_a_test_or_defining_nothing_is_not_ranked() -> None:
+    """Round 1 of phase 43's review: a test the answer leaves out still lifted its neighbours, and an empty package's
+    `__init__.py` ranked "next to a file the question names"."""
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/sub/__init__.py": "",
+        "pkg/sub/auth.py": "def sign_in(user):\n    return user\n",
+        "pkg/db.py": "def connect():\n    pass\n",
+        "tests/test_auth.py": "from pkg.sub.auth import sign_in\nfrom pkg.db import connect\n\n"
+        "def test_a_user_can_sign_in(): pass\n",
+    }
+    assert ranked(indexed(files, commit="c"), "Let a user sign in.") == [("pkg/sub/auth.py", "defines `sign_in`")]
 
 
 def test_a_request_no_name_shares_a_word_with_ranks_nothing() -> None:
