@@ -19,8 +19,8 @@ tests beside that code, and the configuration or documentation that says how thi
 Name a file by its path exactly as the list below spells it. For part of a long file add a range of lines:
 src/app.py:120-260, or one definition of this repository's Python by its file and name: src/app.py::Reader.read.
 Where the list shows a folder and not its files, name the folder to have it listed, or a word to search for.
-The files the code graph ranks first, where given, come from the names the code defines and from its imports, not from
-reading it: a hint beside the list, never in its place.
+The files the code graph ranks first, where given, come from the words of the code's names, comments and docstrings
+and from its imports, not from reading it: a hint beside the list, never in its place.
 An installed library, listed after the files, is worth a file only where the change depends on how it behaves at the
 version installed: an option it takes, a default, what it raises.
 A change that sets or relies on a library's option or default depends on it: a timeout, a retry, a limit. Name the
