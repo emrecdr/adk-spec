@@ -109,7 +109,7 @@ def test_a_match_by_a_dunder_or_a_class_made_inside_a_function_alone_ranks_last_
         "app/cmd_init.py",
         "app/a.py",
     ]
-    assert ranked(held, "launch the local thing") == [("app/engine.py", "defines `Local.launch`, `Local`")]
+    assert ranked(held, "launch the local thing") == [("app/engine.py", "mentions launch, local")]
 
 
 def test_a_file_reached_only_through_a_test_or_defining_nothing_is_not_ranked() -> None:
@@ -148,7 +148,7 @@ def test_a_file_whose_words_match_ranks_after_the_rest_where_its_only_named_defi
     }
     assert ranked(indexed(files, commit="c"), "the init of the header layout") == [
         ("app/header.py", "defines `header_layout`"),
-        ("app/cfg.py", "defines `Cfg.__init__`"),
+        ("app/cfg.py", "mentions header, init, layout"),  # round 3: the words it shares, not a constructor's name
     ]
 
 
@@ -169,6 +169,38 @@ def test_a_requirements_title_in_a_delta_reaches_the_search_without_its_id() -> 
     counted."""
     said = _asked("# Delta: auth\n\n## ADDED Requirements\n\n### REQ-auth-3: Sign in with a passkey\n")
     assert "passkey" in said and "REQ" not in said and "ADDED" not in said
+
+
+def test_a_file_next_to_no_match_but_a_left_out_test_is_not_ranked() -> None:
+    """Round 3 of phase 43's review: lifted only by a test, a file with another neighbour got that neighbour as its why
+    ("imports `pkg/util.py`"), though the request named nothing of either."""
+    files = {
+        "pkg/__init__.py": "",
+        "pkg/util.py": "def pool():\n    pass\n",
+        "pkg/sub/__init__.py": "",
+        "pkg/sub/auth.py": "def sign_in(user):\n    return user\n",
+        "pkg/db.py": "from pkg.util import pool\n\ndef connect():\n    return pool()\n",
+        "tests/test_auth.py": "from pkg.sub.auth import sign_in\nfrom pkg.db import connect\n\n"
+        "def test_a_user_can_sign_in(): pass\n",
+    }
+    assert ranked(indexed(files, commit="c"), "Let a user sign in.") == [("pkg/sub/auth.py", "defines `sign_in`")]
+
+
+def test_a_package_init_that_defines_only_dunders_is_not_ranked_by_its_import_lines() -> None:
+    """Round 3 of phase 43's review: an `__all__` made a re-exporting `__init__.py` count as defining."""
+    files = {
+        "pkg/__init__.py": "from .auth import sign_in\nfrom .session import Session\n\n"
+        '__all__ = ["sign_in", "Session"]\n',
+        "pkg/auth.py": "def sign_in(user):\n    return user\n",
+        "pkg/session.py": "class Session:\n    pass\n",
+    }
+    assert "pkg/__init__.py" not in dict(ranked(indexed(files, commit="c"), "Let a user sign in with a session"))
+
+
+def test_a_stray_backtick_does_not_make_the_sentences_after_it_code() -> None:
+    """Round 3 of phase 43's review: with three backticks, the sentence between the first two was kept as code."""
+    said = _asked("Keep the `config file. Every change must add a request id. Fix `request.state`.")
+    assert "change" not in said.lower() and "request.state" in said
 
 
 def test_a_request_no_name_shares_a_word_with_ranks_nothing() -> None:
