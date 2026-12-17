@@ -350,11 +350,11 @@ def test_a_repository_past_the_cap_gets_no_graph_and_one_graph_serves_a_command(
     assert Source.of(tmp_path / "big", exclude=()).graph().symbols == ()
 
 
-def test_a_packages_definitions_rank_by_the_packages_name_never_init() -> None:
+def test_a_packages_definitions_rank_by_the_packages_name_never_a_dunder_stem() -> None:
     """codegraph 0.2.9 reads a package's definitions by the module's own name, `widgets` for widgets/__init__.py:
     `init`, from the file's stem, matched every `__init__.py` definition to a request saying "init". Phase 35's code
-    review: `main` did the same for every `__main__.py`, so a dunder stem was read by its package's name too;
-    codegraph's search reads a `__main__.py` by its own name, put to codegraph's session (phase 43)."""
+    review: `main` did the same for every `__main__.py`, so a dunder stem is read by its package's name too, as
+    codegraph's search reads it since 0.5.3 (round 1 of phase 43's review found it lost on 0.5.2)."""
     files = {
         "widgets/__init__.py": "class Gadget:\n    pass\n",
         "tools/__main__.py": "def run():\n    pass\n",
@@ -362,6 +362,7 @@ def test_a_packages_definitions_rank_by_the_packages_name_never_init() -> None:
     }
     graph = indexed(files, commit="c")
     assert "widgets/__init__.py" not in dict(ranked(graph, "init the database connection"))
+    assert "tools/__main__.py" not in dict(ranked(graph, "the main database connection"))
     assert list(dict(ranked(graph, "widgets"))) == ["widgets/__init__.py"], "by the package's name alone"
     assert list(dict(ranked(graph, "tools"))) == ["tools/__main__.py"]
 
