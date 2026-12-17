@@ -95,7 +95,7 @@ def test_code_a_request_spells_keeps_its_template_words() -> None:
     assert "delta" not in _asked("# Delta: auth\n\nAdd sign-in").lower(), "adk-spec's own delta heading"
 
 
-def test_a_match_by_a_dunder_or_a_class_made_inside_a_function_alone_ranks_nothing() -> None:
+def test_a_match_by_a_dunder_or_a_class_made_inside_a_function_alone_ranks_last_and_names_no_mark() -> None:
     """Round 1 of phase 43's review: "init" ranked every class with an `__init__` above the code it meant, and a
     reason named `other.<locals>.Local`; adk-spec's old ranking left both out."""
     files = {
@@ -106,9 +106,10 @@ def test_a_match_by_a_dunder_or_a_class_made_inside_a_function_alone_ranks_nothi
     }
     held = indexed(files, commit="c")
     assert [path for path, _why in ranked(held, "The init command should list the folders it skipped")] == [
-        "app/cmd_init.py"
+        "app/cmd_init.py",
+        "app/a.py",
     ]
-    assert ranked(held, "launch the local thing") == []
+    assert ranked(held, "launch the local thing") == [("app/engine.py", "defines `Local.launch`, `Local`")]
 
 
 def test_a_file_reached_only_through_a_test_or_defining_nothing_is_not_ranked() -> None:
@@ -123,6 +124,51 @@ def test_a_file_reached_only_through_a_test_or_defining_nothing_is_not_ranked() 
         "def test_a_user_can_sign_in(): pass\n",
     }
     assert ranked(indexed(files, commit="c"), "Let a user sign in.") == [("pkg/sub/auth.py", "defines `sign_in`")]
+
+
+def test_template_words_at_a_sentences_end_or_after_a_lone_backtick_are_left_out() -> None:
+    """Round 2 of phase 43's review: "change." and "request." kept their words, as a dot after a word read as a name's,
+    and one unpaired backtick made the rest of the request code."""
+    files = {
+        "app/git.py": "def grep_search(term, timeout):\n    pass\n",
+        "app/change.py": "class Change:\n    request = 1\n",
+    }
+    held = indexed(files, commit="c")
+    asked = "# A grep timeout\n\nLog the grep timeout on every change. Retry the request."
+    assert [path for path, _why in ranked(held, asked)] == ["app/git.py"]
+    assert "change" not in _asked("Keep the `config file. Every change must add a request id").lower()
+    assert _asked("Fix new() and use(x), self.change and path/new") == "Fix new() and use(x), self.change and path/new"
+
+
+def test_a_file_whose_words_match_ranks_after_the_rest_where_its_only_named_definition_is_a_dunder() -> None:
+    """Round 2 of phase 43's review: round 1 dropped such a file, though its docstring matched the request."""
+    files = {
+        "app/cfg.py": '"""Config holds the header layout."""\n\nclass Cfg:\n    def __init__(self):\n        pass\n',
+        "app/header.py": "def header_layout():\n    pass\n",
+    }
+    assert ranked(indexed(files, commit="c"), "the init of the header layout") == [
+        ("app/header.py", "defines `header_layout`"),
+        ("app/cfg.py", "defines `Cfg.__init__`"),
+    ]
+
+
+def test_a_file_that_defines_nothing_is_not_ranked_though_its_import_lines_match() -> None:
+    """Round 2 of phase 43's review: a re-exporting `__init__.py` ranked "mentions session, sign" by its import
+    lines."""
+    files = {
+        "pkg/__init__.py": "from .auth import sign_in\nfrom .session import Session\n",
+        "pkg/auth.py": "def sign_in(user):\n    return user\n",
+        "pkg/session.py": "class Session:\n    pass\n",
+    }
+    found = ranked(indexed(files, commit="c"), "Let a user sign in with a session")
+    assert "pkg/__init__.py" not in dict(found) and {"pkg/auth.py", "pkg/session.py"} <= set(dict(found))
+
+
+def test_a_requirements_title_in_a_delta_reaches_the_search_without_its_id() -> None:
+    """Round 2 of phase 43's review: every line from `##` on was left out, so a requirement's own title never
+    counted."""
+    said = _asked("# Delta: auth\n\n## ADDED Requirements\n\n### REQ-auth-3: Sign in with a passkey\n")
+    assert "passkey" in said and "REQ" not in said and "ADDED" not in said
 
 
 def test_a_request_no_name_shares_a_word_with_ranks_nothing() -> None:
