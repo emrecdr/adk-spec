@@ -39,6 +39,7 @@ from typing import NamedTuple
 
 from codegraph import Graph, store
 from codegraph.extract import PYTHON
+from codegraph_rag.repository import Indexed
 
 from ..domain.model import Statement
 from ..domain.secrets import KEY_WORDS, holds_a_key, scrub_lines
@@ -405,7 +406,7 @@ class Source:
         #: The other repositories that were read, and a line for each one that was not.
         self.names = tuple(self._others)
         self.missing = tuple(missing)
-        self._graph: Graph | None = None
+        self._indexed: Indexed | None = None
 
     @classmethod
     def of(
@@ -443,13 +444,17 @@ class Source:
         listed unread and never read: built once a command for the repository, whichever source asks, and empty past
         `GRAPH_MAX_BYTES` of Python, where the reading runs as before. A graph that is exactly a commit's is kept in
         `.codegraph/` too, for every tool (the owner's request)."""
-        if self._graph is None:
+        return self.indexed().graph
+
+    def indexed(self) -> Indexed:
+        """The graph with the search's words of the same files, from one parse (`graph`), for ranking a request."""
+        if self._indexed is None:
             here, python = self._here, [path for path in self._here.paths if path.endswith(PYTHON)]
             small = _bytes(here.root, python) <= GRAPH_MAX_BYTES
-            self._graph = shared(str(here.root), python, lambda: self._built(python) if small else empty())
-        return self._graph
+            self._indexed = shared(str(here.root), python, lambda: self._built(python) if small else empty())
+        return self._indexed
 
-    def _built(self, python: list[str]) -> Graph:
+    def _built(self, python: list[str]) -> Indexed:
         """The graph of `python`, kept where it is exactly the commit's, as its label says to every reader (agreed with
         adk-review, amb #736): every Python and configuration file the commit holds here, none changed or excluded; a
         Python file the reading withholds for a key is in it, listed unread (codegraph 0.2.6, amb #759), but not a
@@ -470,11 +475,11 @@ class Source:
         withheld = [path for path in python if isinstance(why := here.lines(path), str) and why != HOLDS_A_KEY]
         if withheld or len(config) < len(settings) or set(files) != _graphed(here.paths):
             commit = None
-        graph = built(python, here.lines, commit=commit or "working tree", config=config)
+        held = built(python, here.lines, commit=commit or "working tree", config=config)
         if commit:
             with contextlib.suppress(store.StoreError):
-                store.save(graph, here.root)
-        return graph
+                store.save(held.graph, here.root)
+        return held
 
     def undefined(self, statements: Sequence[Statement]) -> list[tuple[int, str]]:
         """Each `Class.member` a statement names that the code may not define, with the statement's number: leads for

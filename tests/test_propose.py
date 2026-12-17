@@ -748,4 +748,8 @@ def test_propose_shows_the_scout_the_files_ranked_for_the_request(tmp_path, fake
     )
     assert proposed(tmp_path, "--tier", "lean", "--id", "ranked") == 0
     scout = sent_to(fake_provider, SCOUT)
-    assert between(scout, "ranked") == "- src/passkey.py: defines `sign_in`\n- src/app.py: imports src/passkey.py"
+    # Both files, each with why; their order is the search's, judged by the ranking benchmark, not here.
+    assert sorted(between(scout, "ranked").split("\n")) == [
+        "- src/app.py: mentions passkey, sign",
+        "- src/passkey.py: defines `sign_in`",
+    ]
