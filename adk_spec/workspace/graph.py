@@ -4,24 +4,24 @@ Python files as a reading may be shown them, scrubbed, a key's file listed unrea
 The owner, 27 November 2026: use it to cross-check, to validate and to improve the output, never as the only source of
 truth about the code. So what it ranks is a hint beside the tree of paths, and what it finds is a lead a stage confirms
 by reading: files ranked for a request that no round read, the tests that import the files a reading found, and a
-member a statement names that its class defines nowhere. Ranking is adk-spec's own policy, kept here on top of the
-graph's facts: adk-review ranks nothing."""
+member a statement names that its class defines nowhere. The ranking is codegraph's search for one repository
+(`codegraph_rag.repository`), which reads names, comments and docstrings and ranked better on adk-spec's history
+(docs/measurements/2026-12-16-codegraph-050.md); adk-spec chooses what it asks, the request without its template."""
 
 from __future__ import annotations
 
 import abc
 import builtins
-import math
 import re
 import typing
-from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from codegraph import Graph, Symbol, build
+from codegraph import Graph, Symbol
 from codegraph.config import NAMES as CONFIG_NAMES
-from codegraph.model import module_parts, stem_of
-from codegraph.words import words_of
+from codegraph.model import stem_of
+from codegraph_rag.repository import Indexed, indexed
+from codegraph_rag.repository import ranked as searched
 
 from ..domain.model import Statement
 from ..domain.text import counted, first_of
@@ -31,14 +31,14 @@ RANKED_SHOWN = 12
 #: The files a plan is told the reach of, and how many importers and tests of each are named.
 REACH_FILES = 8
 REACH_NAMED = 5
-#: How many names a ranked file's reason gives, and how many undefined members the review is told of.
-NAMES_SAID = 3
+#: How many undefined members the review is told of.
 UNDEFINED_SAID = 8
 #: Past this much Python a repository gets no graph, and its reading runs as before: reading, scrubbing and building
 #: it come before the first model call, and grow with the code (`docs/measurements/2026-12-16-codegraph-050.md`).
 GRAPH_MAX_BYTES = 10_000_000
-#: Words a request is full of and a name seldom holds, adk-spec's own template words among them: as the rarest, they
-#: would weigh the most (the code review of phase 29: "change" and "request" ranked `Change` first for every request).
+#: Words a request is full of and a name seldom holds, adk-spec's own template words among them: asked, they ranked
+#: the code that names them first (the code review of phase 29: "change" and "request" ranked `Change` first for every
+#: request). Left out of what the search is asked, as written in prose, lower case; a name in code keeps its case.
 _COMMON = frozenset(
     [
         "a",
@@ -98,6 +98,7 @@ _COMMON = frozenset(
         "with",
     ]
 )
+_SAID_COMMONLY = re.compile(r"\b(?:" + "|".join(sorted(_COMMON)) + r")\b")
 _MEMBER = re.compile(r"`([A-Z]\w*)\.([A-Za-z_]\w*)`")
 #: The bases outside the repository whose members Python can list: a member none of them has is no member of a class
 #: built on them. Any other outside base is open.
@@ -123,7 +124,7 @@ class _Given:
 
 
 #: Each repository's graph, built once a command however many sources ask: by its root and its Python files.
-_BUILT: dict[tuple[str, tuple[str, ...]], Graph] = {}
+_BUILT: dict[tuple[str, tuple[str, ...]], Indexed] = {}
 
 
 def built(
@@ -132,12 +133,12 @@ def built(
     *,
     commit: str,
     config: Mapping[str, str] | None = None,
-) -> Graph:
-    """The graph of the Python files among `paths`, each as `lines` gives it, which is how a reading may show it: a file
-    `lines` will not give (a key's, a link, past what a reading reads) is listed unread with `lines`' why, and never
-    read: imports of it still reach it, and the graph's "at least" counts it (codegraph 0.2.6). `commit` labels what it
-    was built from. `config` is the text of the files that say how the code runs (`configured`): without it, since
-    codegraph 0.4.0, a `src` layout's tests read their own package as outside."""
+) -> Indexed:
+    """The graph of the Python files among `paths`, with its search's words from the same parse, each as `lines` gives
+    it, which is how a reading may show it: a file `lines` will not give (a key's, a link, past what a reading reads) is
+    listed unread with `lines`' why, and never read: imports of it still reach it, and the graph's "at least" counts it
+    (codegraph 0.2.6). `commit` labels what it was built from. `config` is the text of the files that say how the code
+    runs (`configured`): without it, since codegraph 0.4.0, a `src` layout's tests read their own package as outside."""
     sources: dict[str, str] = {}
     unread: dict[str, str] = {}
     for path in paths:
@@ -145,7 +146,7 @@ def built(
             sources[path] = "\n".join(held)
         else:
             unread[path] = held
-    return build(sources, commit=commit, unread=unread, config=config)
+    return indexed(sources, commit=commit, unread=unread, config=config)
 
 
 def configured(paths: Iterable[str]) -> list[str]:
@@ -154,7 +155,7 @@ def configured(paths: Iterable[str]) -> list[str]:
     return [path for path in paths if path.rsplit("/", 1)[-1] in CONFIG_NAMES]
 
 
-def shared(root: str, paths: Sequence[str], make: Callable[[], Graph]) -> Graph:
+def shared(root: str, paths: Sequence[str], make: Callable[[], Indexed]) -> Indexed:
     """The graph of the repository at `root`, made once a command: a plan that read the code asks for the one its
     reading built (the code review of phase 29: it was built twice). The last two are kept."""
     key = (root, tuple(paths))
@@ -165,29 +166,28 @@ def shared(root: str, paths: Sequence[str], make: Callable[[], Graph]) -> Graph:
     return _BUILT[key]
 
 
-def empty() -> Graph:
-    return build({}, commit="none")
+def empty() -> Indexed:
+    return indexed({}, commit="none")
 
 
-def ranked(graph: Graph, text: str, limit: int = RANKED_SHOWN) -> list[tuple[str, str]]:
-    """The files to read first for `text`, each with why: by the rare words of the request that the names they define
-    share, then on through their imports, by a personalised PageRank kept near those files. With no `text`, the most
-    imported files, which `init`'s reading is shown. Tests are left out: their names are sentences, and measured on
-    adk-spec they outweighed the code in every request's matches."""
-    tests = {file.path for file in graph.files if file.test}
+def ranked(held: Indexed, text: str, limit: int = RANKED_SHOWN) -> list[tuple[str, str]]:
+    """The files to read first for `text`, each with why, as codegraph's search ranks them: by the words of their names,
+    comments and docstrings, with one step along the imports, the files defining a name the request spells first. With
+    no `text`, the most imported files, which `init`'s reading is shown. Tests are left out: their names are sentences,
+    and measured on adk-spec they outweighed the code in every request's matches."""
+    graph = held.graph
     if not text.strip():
-        return _hubs(graph, tests, limit)
-    names = _matched(graph, text, tests)
+        return _hubs(graph, {file.path for file in graph.files if file.test}, limit)
     shown = {file.path for file in graph.files if file.parsed}  # a file the reading withholds is never ranked
-    if not names:
-        return []
-    seeds = {path: held[0][0] for path, held in names.items()}
-    scores = _pagerank(graph, seeds)
-    order = sorted(
-        (path for path, score in scores.items() if score > 0 and path not in tests and path in shown),
-        key=lambda one: (-round(scores[one], 9), one),
-    )
-    return [(path, _reason(graph, path, names, seeds)) for path in order[:limit]]
+    found = searched(graph, held.words, _asked(text), limit=limit, tests="left out")
+    return [(one.path, one.why) for one in found if one.path in shown]
+
+
+def _asked(text: str) -> str:
+    """What the search is asked: `text` without the section headings adk-spec writes around a request, and without the
+    template words a request is full of (`_COMMON`), as prose writes them."""
+    said = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("##"))  # a title counts
+    return _SAID_COMMONLY.sub(" ", said)
 
 
 def ranked_text(found: Sequence[tuple[str, str]]) -> str:
@@ -260,44 +260,6 @@ def _member_of(graph: Graph, cls: Symbol, member: str, lines: Callable[[str], li
     return not isinstance(text, list) or bool(said.search("\n".join(text[cls.first - 1 : cls.last])))
 
 
-def _matched(graph: Graph, text: str, tests: set[str]) -> dict[str, list[tuple[float, str]]]:
-    """Each file's names that share words with `text`, best first, each scored by how rare its shared words are among
-    the code's names: a smoothed inverse document frequency, so a word every name holds still counts a little. A
-    section's heading is left out, as adk-spec writes its own around a request, and the words of its own title are
-    common ones; so is a dunder, `__init__`, which is Python's name, not the code's, and matched "init" in every
-    request saying it."""
-    held = [
-        (symbol, set(words_of(symbol.qualname)) | set(words_of(_module(symbol.path))))
-        for symbol in graph.symbols
-        if symbol.path not in tests and not _dunder(symbol.qualname.rsplit(".", 1)[-1]) and not local(symbol.qualname)
-    ]
-    spread = Counter(word for _symbol, words in held for word in words)
-    said = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("##"))  # a title counts
-    wanted = set(words_of(said)) - _COMMON
-    names: dict[str, list[tuple[float, str]]] = {}
-    for symbol, words in held:
-        if shared_words := wanted & words:
-            score = math.fsum(math.log(1 + len(held) / spread[word]) for word in sorted(shared_words))
-            names.setdefault(symbol.path, []).append((round(score, 9), symbol.qualname))
-    return {path: sorted(found, key=lambda one: (-one[0], one[1])) for path, found in names.items()}
-
-
-def _reason(graph: Graph, path: str, names: Mapping[str, list[tuple[float, str]]], seeds: Mapping[str, float]) -> str:
-    if path in names:
-        return "defines " + ", ".join(f"`{name}`" for _score, name in names[path][:NAMES_SAID])
-    near = [
-        seed
-        for one in graph.imports
-        if one.local and one.path == path
-        # Through a re-export the package's `__init__.py` is the target, the file defining it its symbol's (amb #893).
-        for seed in (one.target, one.symbol.rpartition("::")[0])
-        if seed in seeds
-    ]
-    if near:
-        return f"imports {min(near)}"
-    return f"imported by {counted(len(graph.users(path)), 'file')}"
-
-
 def _hubs(graph: Graph, tests: set[str], limit: int) -> list[tuple[str, str]]:
     """The files most files import, each with how many: a package's `__init__.py`, run on the way to what it holds, is
     no hub of its own."""
@@ -310,47 +272,7 @@ def _hubs(graph: Graph, tests: set[str], limit: int) -> list[tuple[str, str]]:
     return [(path, f"imported by {counted(counts[path], 'file')}") for path in order[:limit]]
 
 
-def _pagerank(
-    graph: Graph, seeds: Mapping[str, float], *, damping: float = 0.5, iterations: int = 30
-) -> dict[str, float]:
-    """A walk that follows imports, both ways, and restarts at `seeds` by weight. It restarts often (0.5), so the rank
-    stays near the files the request named: measured on adk-spec, the file asked about stood a place or more higher
-    than at the usual 0.85. Fixed iterations and sorted orders, so the same answer every time, on every system."""
-    links: dict[str, dict[str, float]] = {}
-    for one in graph.imports:
-        if one.local:
-            for source, target, weight in ((one.path, one.target, 1.0), (one.target, one.path, 0.5)):
-                held = links.setdefault(source, {})
-                held[target] = held.get(target, 0.0) + weight
-    nodes = sorted(file.path for file in graph.files)
-    total = math.fsum(seeds[one] for one in sorted(seeds))
-    restart = {node: seeds.get(node, 0.0) / total for node in nodes}
-    out = {node: math.fsum(links.get(node, {}).values()) for node in nodes}
-    adjacent = {node: sorted(links.get(node, {}).items()) for node in nodes}
-    rank = dict(restart)
-    for _ in range(iterations):
-        dangling = math.fsum(rank[node] for node in nodes if not out[node])
-        step = {node: (1 - damping + damping * dangling) * restart[node] for node in nodes}
-        for node in nodes:
-            for target, weight in adjacent[node]:
-                step[target] += damping * rank[node] * weight / out[node]
-        rank = step
-    return rank
-
-
-def _module(path: str) -> str:
-    """The name a file's definitions are read by, as codegraph 0.2.9 reads them: the module's own, `widgets` for
-    widgets/__init__.py, where its stem, `__init__`, matched "init" in every request saying it; a dunder stem, as
-    `__main__`, by its package's (phase 35's code review)."""
-    named = [part for part in module_parts(path) if not _dunder(part)]
-    return named[-1] if named else ""
-
-
 def local(qualname: str) -> bool:
     """Whether a definition is made inside a function, `outer.<locals>.Cls`, as codegraph 0.5.0 lists it: no name of
     the code's own that a request, a statement or a bare read means, and `<locals>` is codegraph's mark, no word."""
     return "<locals>" in qualname
-
-
-def _dunder(name: str) -> bool:
-    return name.startswith("__") and name.endswith("__")

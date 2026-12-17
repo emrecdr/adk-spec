@@ -8,6 +8,7 @@ import os
 import pytest
 from codegraph import build, store
 from codegraph.store import path_of
+from codegraph_rag.repository import indexed
 from conftest import ROOT, _git, repository
 
 from adk_spec.domain.model import Statement
@@ -42,30 +43,43 @@ def test_the_graph_holds_only_what_a_reading_may_show(tmp_path) -> None:
 
 
 def test_files_are_ranked_for_a_request_by_the_names_they_define_with_tests_left_out() -> None:
-    found = ranked(build(FILES, commit="c"), "Start the engine on every run")
+    found = ranked(indexed(FILES, commit="c"), "Start the engine on every run")
     assert found[0] == ("app/engine.py", "defines `Engine.start`, `Engine`")
     assert all(not path.startswith("tests/") for path, _reason in found)
     assert "app/store.py" not in dict(found), "a file that shares no word and imports nothing near is not ranked"
 
 
-def test_a_file_that_takes_a_definition_through_a_re_export_is_said_to_import_its_file() -> None:
+def test_a_file_whose_docstring_says_the_requests_words_is_ranked_though_no_name_does() -> None:
+    """codegraph 0.5.2's search reads a file's comments and docstrings beside its names: measured on adk-spec's history,
+    it ranked an answer file first far more often than names alone (docs/measurements/2026-12-16-codegraph-050.md)."""
+    files = {
+        "app/billing.py": '"""Charge a customer\'s card when an order ships."""\n\ndef run():\n    pass\n',
+        "app/other.py": "def helper():\n    pass\n",
+    }
+    assert ranked(indexed(files, commit="c"), "Charge the card when the order ships") == [
+        ("app/billing.py", "mentions card, charge, order, ships")
+    ]
+
+
+def test_a_file_that_takes_a_definition_through_a_re_export_is_ranked_with_why() -> None:
     """codegraph's session (amb #893): a file taking a seed's definition through a package's re-export has the
-    package's `__init__.py` as its import's target, and was said to be "imported by 0 files"."""
+    package's `__init__.py` as its import's target, and was said to be "imported by 0 files"; codegraph's search names
+    the words it holds."""
     files = {
         "pkg/__init__.py": "from .core import Engine\n",
         "pkg/core.py": "class Engine:\n    def start(self):\n        pass\n",
         "app/run.py": "from pkg import Engine\n\ndef main():\n    Engine().start()\n",
     }
-    assert dict(ranked(build(files, commit="c"), "Start the Engine"))["app/run.py"] == "imports pkg/core.py"
+    assert dict(ranked(indexed(files, commit="c"), "Start the Engine"))["app/run.py"] == "mentions engine, start"
 
 
 def test_a_request_no_name_shares_a_word_with_ranks_nothing() -> None:
-    assert ranked(build(FILES, commit="c"), "Write the release notes") == []
+    assert ranked(indexed(FILES, commit="c"), "Write the release notes") == []
 
 
 def test_with_no_request_the_most_imported_files_come_first() -> None:
     """What `init`'s reading is shown: the hubs, a hint for the profile the model checks."""
-    found = ranked(build(FILES, commit="c"), "")
+    found = ranked(indexed(FILES, commit="c"), "")
     assert found == [("app/engine.py", "imported by 2 files")]
     assert ranked_text(found) == "- app/engine.py: imported by 2 files"
 
@@ -126,7 +140,7 @@ def test_a_class_made_inside_a_function_is_no_class_a_statement_names() -> None:
 def test_codegraphs_mark_for_a_class_made_inside_a_function_ranks_nothing() -> None:
     """The `<locals>` in such a class's name is codegraph's mark, no word of the code: a request saying "locals"
     ranked every file holding one, its reason naming the mark (round 1 of phase 42's review)."""
-    found = ranked(build(LOCAL_CLASSES, commit="c"), "Read the locals of the engine")
+    found = ranked(indexed(LOCAL_CLASSES, commit="c"), "Read the locals of the engine")
     assert not any("<locals>" in reason for _path, reason in found)
 
 
@@ -276,7 +290,7 @@ def test_a_repository_past_the_cap_gets_no_graph_and_one_graph_serves_a_command(
 
     repository(tmp_path, FILES)
     made = []
-    monkeypatch.setattr(graph, "build", lambda sources, **held: made.append(len(sources)) or build(sources, **held))
+    monkeypatch.setattr(graph, "indexed", lambda sources, **held: made.append(len(sources)) or indexed(sources, **held))
     first, second = Source.of(tmp_path, exclude=()), Source.of(tmp_path, exclude=())
     assert first.graph() is second.graph() and made == [len([one for one in FILES if one.endswith(".py")])]
     repository(tmp_path / "big", FILES)
@@ -287,15 +301,15 @@ def test_a_repository_past_the_cap_gets_no_graph_and_one_graph_serves_a_command(
 def test_a_packages_definitions_rank_by_the_packages_name_never_a_dunder_stem() -> None:
     """codegraph 0.2.9 reads a package's definitions by the module's own name, `widgets` for widgets/__init__.py:
     `init`, from the file's stem, matched every `__init__.py` definition to a request saying "init". Phase 35's code
-    review: `main` did the same for every `__main__.py`, so a dunder stem is read by its package's name too."""
+    review: `main` did the same for every `__main__.py`, so a dunder stem was read by its package's name too;
+    codegraph's search reads a `__main__.py` by its own name, put to codegraph's session (phase 43)."""
     files = {
         "widgets/__init__.py": "class Gadget:\n    pass\n",
         "tools/__main__.py": "def run():\n    pass\n",
         "app/db.py": "def connect():\n    pass\n",
     }
-    graph = build(files, commit="c")
+    graph = indexed(files, commit="c")
     assert "widgets/__init__.py" not in dict(ranked(graph, "init the database connection"))
-    assert "tools/__main__.py" not in dict(ranked(graph, "the main database connection"))
     assert list(dict(ranked(graph, "widgets"))) == ["widgets/__init__.py"], "by the package's name alone"
     assert list(dict(ranked(graph, "tools"))) == ["tools/__main__.py"]
 
@@ -308,7 +322,7 @@ def test_the_requests_own_words_rank_never_the_template_around_them() -> None:
         "app/change.py": "class Change:\n    request = 1\n",
     }
     found = ranked(
-        build(files, commit="c"), "# A change is requested\n\n## The request\n\nAdd a timeout to the git grep search"
+        indexed(files, commit="c"), "# A change is requested\n\n## The request\n\nAdd a timeout to the git grep search"
     )
     assert [path for path, _reason in found] == ["app/git.py"]
 

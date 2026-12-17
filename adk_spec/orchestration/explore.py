@@ -271,7 +271,7 @@ def _ranking(source: Source) -> Callable[[Context], Event]:
         state = ctx.state.to_dict()
         brief = state.get(BRIEF_TEXT) or ""
         hubs = brief == DESCRIBE
-        found = ranked(source.graph(), "" if hubs else f"{brief}\n{state.get(DELTAS_TEXT) or ''}")
+        found = ranked(source.indexed(), "" if hubs else f"{brief}\n{state.get(DELTAS_TEXT) or ''}")
         listed = [path for path, _reason in found]
         return Event(state={RANKED: graph_text(ranked_text(found), "the ranked files"), _RANKED: listed, _HUBS: hubs})
 
