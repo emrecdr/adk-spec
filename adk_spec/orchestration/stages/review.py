@@ -28,9 +28,9 @@ Then name what the change needs to know that no statement establishes: where it 
 how this repository does such a thing. Ask each as a question, and say where it might be answered.
 Where reading more would answer one, ask for it: a file by its path, one definition by its file and name
 (src/app.py::Reader.read), a folder to list, or a word to search for.
-What the code graph suggests checking comes from names and imports, not from reading: ask to read a file it names only
-where the change needs it, and dispute a statement it doubts only where that statement's own quote and block do not
-show its note.
+What the code graph suggests checking comes from the words of the code's names, comments and docstrings and from its
+imports, not from reading: ask to read a file it names only where the change needs it, and dispute a statement it doubts
+only where that statement's own quote and block do not show its note.
 Where the answer is in an installed library, ask for its file, python:<path> or node:<path>, its path inside the
 environment as the list of libraries shows, or for the library to list its files. Empty lists are a good answer."""
 

@@ -748,4 +748,5 @@ def test_propose_shows_the_scout_the_files_ranked_for_the_request(tmp_path, fake
     )
     assert proposed(tmp_path, "--tier", "lean", "--id", "ranked") == 0
     scout = sent_to(fake_provider, SCOUT)
-    assert between(scout, "ranked") == "- src/passkey.py: defines `sign_in`\n- src/app.py: imports src/passkey.py"
+    # src/app.py, an import line alone, defines nothing, so it is no place to start (round 2 of phase 43's review).
+    assert between(scout, "ranked") == "- src/passkey.py: defines `sign_in`"
