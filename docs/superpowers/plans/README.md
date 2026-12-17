@@ -68,15 +68,16 @@ How it is applied in every phase below:
 | 39 | A person's own filter drivers | `2026-12-02-git-filters-design.md` | Phase 36's owner item, decided with adk-review's session and approved by the owner: git's settled environment left the person's global filter drivers undefined, Git LFS's among them, so an unchanged filtered file read as changed in `verify`'s diff and the drift check. Each driver's four settings, and Git LFS's store (`lfs.storage`, which left unread stored a rehashed file a second time), are now read from the person's own system and global config, never a repository's, and only where the repository does not set them itself; a required filter that fails is an error. No model call, command, flag or `change.json` field. | Built test first; merged after its cleanup and code review |
 | 40 | codegraph 0.2.13 | `2026-12-01-one-setup-design.md` | The owner's, with adk-review for the one setup (amb #880 to #883): the pin moves from `08948ed` (0.2.12) to `3a80c56`, codegraph's review pass over 0.2.11 to 0.2.12: a submodule a package's star passes on stays the submodule, star chains read whole, a base an import binds or a star rebinds read as Python reads it, and an old executable `.codegraph/.gitignore` made plain; a whole-graph step about 12 times faster on a large repository. The names adk-spec imports and the API it calls are unchanged; the ranking probe gives the same files, and a graph 0.2.12 stored is built again. | Merged after its gate and the owner's reviews |
 | 41 | codegraph 0.2.14 | `2026-12-01-one-setup-design.md` | The owner's, with adk-review for the one setup (amb #973 to #977): the pin moves from `3a80c56` (0.2.13) to `5210f12`: wrong base answers fixed (1.4n), and an import Python refuses no longer given a target (a dotted import through a plain `a.py`, a lone copy in another folder). The names adk-spec imports and the API it calls are unchanged; the ranking probe on adk-spec's own tree gives the same files, symbols, imports and ranks, and a graph 0.2.13 stored is built again. It joins `develop` beside the owner's two-branch rule, and merges into `main` with it. | Merged after its gate |
+| 42 | codegraph 0.5.1 | `docs/measurements/2026-12-16-codegraph-050.md` | The owner's: "aim 0.5.0", not 0.4.1, then 0.5.1, and its new features measured first. The pin moves from `5210f12` (0.2.14) to `b4fe376` (0.5.1), renamed `codegraph-ast` as the distribution now is. The graph is given the configuration's text, scrubbed, so a `src` layout's tests reach its package (codegraph's own: 15 test links without it, 183 with it), and is kept as its commit's only where that configuration is the commit's. The ranking by uses, tests through helpers, what a change breaks and the off-path warning were measured and left out; a reach by definition waits for a live run. With google-adk 2.16.1 and the shared libraries aligned with codegraph and adk-review. | Built test first |
 
 ## The plan being followed now
 
-Phases 19 to 41 are done, each in the table above; nothing is in progress. What comes next waits on the owner: the
-live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code and Claude Code), each on a go-ahead in so many
-words; and, each measured first, ranking by a re-export's users and a definition's signature where the whole is past a
-read's cap (phase 33's design), and a job of each Windows test run's own (phase 32's). Phase 18's second step, which
-changes what models are told, waits for a live measurement too. codegraph moves on in its own session; a new pin is a
-reviewed adk-spec change, decided with adk-review's session.
+Phases 19 to 41 are done, each in the table above; phase 42 is in its finishing steps (review, CI, the merge into
+`main`). What comes next waits on the owner: the live proofs (plans 4 and 5, the Gemini arm, the MCP server in VS Code
+and Claude Code), each on a go-ahead in so many words; and, each measured first, ranking by a re-export's users and a
+definition's signature where the whole is past a read's cap (phase 33's design), and a job of each Windows test run's
+own (phase 32's). Phase 18's second step, which changes what models are told, waits for a live measurement too.
+codegraph moves on in its own session; a new pin is a reviewed adk-spec change, decided with adk-review's session.
 
 Phase 17 is done: the profile checked against the code and `[P]` held to its rule; its `verify` note on the proofs a
 work removed was taken out after three reviews.
@@ -596,9 +597,17 @@ and a step moves to code only where its output is a function of its input with n
   four fixes reaches a feature adk-spec uses (its instruction fix serves two tools adk-spec does not load), the suite
   passes unchanged, and adk-review found every request either arm sends the same as under 2.15.0 but the version
   headers. A live run on both arms follows with the next go-ahead for live calls; Gemini's needs a `GOOGLE_API_KEY`.
-- google-adk 2.16.0 (published 3 December, past the cooldown, the same LiteLLM ceiling), held by the owner's choice:
-  a minor release with new features. Next, read what it changes and compare offline as for 2.15.1, decide it with
-  adk-review so the three move together, and measure it in the same live run as 2.15.1's check.
+- google-adk 2.16.1, taken on 15 December by the owner's word ("allign yourself with current versions in codegraph &
+  adk_review"), as adk-review runs it: its one breaking change, a `Workflow.retry_config` set after construction, is
+  none adk-spec makes; its live-only callback change reaches no live run here; the suite passes unchanged; the same
+  LiteLLM ceiling. adk-review measured it offline and live on Copilot. Its live run here joins 2.15.1's, on both arms.
+  It holds opentelemetry-api below codegraph's (`uv.lock` names each).
+- codegraph's reach by definition (`used_by` of each definition the reading read, in place of a file's importers):
+  narrower leads for the plan (`docs/measurements/2026-12-16-codegraph-050.md`), but it changes what the plan is
+  told, so a live run first (phase 42).
+- codegraph's search in adk-spec's reading: it ranks better on both repositories measured
+  (`docs/measurements/2026-12-16-codegraph-050.md`). It waits for codegraph to offer it as a stable entry for one
+  repository (scrubbed text, no second parse), proposed to codegraph's session, then the owner's approval.
 - Plan 4's live proof: one `propose` and a 25-call measurement, on a go-ahead.
 - Plan 5's live proof: one standard change through the four commands, on a go-ahead. `approve` calls a model
   now, on a standard change whose check is not current.

@@ -23,7 +23,7 @@ from __future__ import annotations
 import functools
 import os
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 
 from ..domain.verify import parts_of_diff
@@ -264,15 +264,17 @@ def head(root: Path, *, trust: bool = True) -> str | None:
     return resolves(root, "HEAD", trust=trust)
 
 
-def committed(root: Path, *, suffixes: Sequence[str], trust: bool = True) -> tuple[str, list[str]] | None:
-    """The commit checked out in `root` and its files under `root` ending in one of `suffixes`, where those are exactly
-    the commit's: none changed or untracked, and none git is told to look past, assume-unchanged or outside a sparse
-    checkout, which `status` does not show (as `committed_text` found). Nothing otherwise. What a kept code graph is
-    labelled by (the code review of phase 30)."""
+def committed(
+    root: Path, *, suffixes: Sequence[str], names: Iterable[str] = (), trust: bool = True
+) -> tuple[str, list[str]] | None:
+    """The commit checked out in `root` and its files under `root` ending in one of `suffixes` or named one of `names`
+    (a whole file name, at any depth), where those are exactly the commit's: none changed or untracked, and none git is
+    told to look past, assume-unchanged or outside a sparse checkout, which `status` does not show (as
+    `committed_text` found). Nothing otherwise. What a kept code graph is labelled by (the code review of phase 30)."""
     commit = head(root, trust=trust)
     if commit is None:
         return None
-    spec = _here((), within=[f":(glob)**/*{one}" for one in suffixes])
+    spec = _here((), within=[*(f":(glob)**/*{one}" for one in suffixes), *(f":(glob)**/{one}" for one in names)])
     if git(root, "status", "--porcelain", "--untracked-files=normal", *spec, trust=trust).strip():
         return None
     tagged = [one for one in git(root, "ls-files", "-v", "-z", *spec, trust=trust).split("\0") if one]

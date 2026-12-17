@@ -39,6 +39,7 @@ counts.
 | `2026-11-22-live-reading.md` | gpt-4.1 on Copilot | Phases 6 to 13, one section each: the `integration`, `across` and `profile` cases, and live runs of `propose`, `plan`, `init`, `approve` and `verify`, with what each run found and what was fixed. |
 | `2026-11-23-phase-15-live.md` | gpt-4.1 on Copilot | Phase 15: one `propose` with the reading before the brief, in a throwaway repository with httpx in its `.venv`. The first run failed at the deltas, the brief splitting the change into three capabilities; fixed, the second wrote the change. |
 | `2026-12-02-ranking-plurals.md` | none: offline | The code graph's ranking, with plurals folded, against 178 commits of adk-spec and 18 of codegraph: no gain, so the words stay as codegraph gives them. |
+| `2026-12-16-codegraph-050.md` | none: offline | What codegraph 0.5.0 offers adk-spec, each feature measured on three repositories: the configuration's text taken up; a ranking by uses, tests through helpers and what a change breaks left out, with numbers |
 
 Not yet measured: the set as corrected after the second measurement, and the check's instruction with "Report every
 fault you find. One finding does not excuse the next." (plan 4, Task 4).

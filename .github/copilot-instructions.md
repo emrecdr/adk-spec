@@ -40,11 +40,11 @@ uv run python scripts/dump_instructions.py                   # every stage's ins
 
 CI runs the four gate commands on Windows, Ubuntu and macOS with `PYTHONUTF8=1`. Ruff keeps complexity at 10 and lines
 at 120. Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at
-1.106.2 because `google-adk` 2.15.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
-graph, shared with adk-review) is pinned by commit in the dependency itself (PyPI's `codegraph` is another author's): a
-bump is a reviewed change of the commit, decided with adk-review's session. adk-review, adk-spec and codegraph share one
-setup: Python, uv's settings and cooldown, and one version of each library and tool they share (phase 35). Do not
-raise either pin.
+1.106.2 because `google-adk` 2.16.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
+graph, shared with adk-review) is pinned by commit in the dependency itself (its distribution is `codegraph-ast`, its
+import `codegraph`; PyPI's `codegraph` is another author's): a bump is a reviewed change of the commit, decided with
+adk-review's session. adk-review, adk-spec and codegraph share one setup: Python, uv's settings and cooldown, and one
+version of each library and tool they share (phase 35). Do not raise either pin.
 
 ## Architecture
 
@@ -105,6 +105,11 @@ of the evidence, changelog or report files enters an approval's fingerprints.
 
 ## Working conventions
 
+- **Hard rule, the owner's: no number that goes stale.** Do not write a number that a later change makes wrong (a
+  count of tests, files, lines or findings; a measured size or time) in a code comment, a docstring or a living doc,
+  unless the text needs it. Name the command or the file that gives the current number instead. A dated record keeps
+  its numbers, as it describes one point in time: a measurement in `docs/measurements/`, a design, a finished phase's
+  roadmap row, a commit message.
 - Build test first: write the test, watch it fail, then make it pass, and run the whole gate before a commit.
 - Before building, read the code, the plan and the sources it rests on, and confirm each assumption. Leave out a big
   or risky change that buys little, and say so.
@@ -124,8 +129,11 @@ each approved task still in progress or unable to join yet (it conflicts, or wai
 owner explicitly approves releasing the rest apart: the agent asks, and says why. A task not approved yet stays on its
 branch. Steps 1–5 never start while any feature or request the owner asked for is still in progress: the owner sees no
 simplify pass and no code review until every one is implemented, in `develop` and ready to deploy, unless the owner
-clearly approves or asks to deploy what `develop` holds now. Then, before `develop` merges into `main` and before
-calling the work finished:
+clearly approves or asks to deploy what `develop` holds now. A simplify pass or a code review already running is
+valuable and costly: where a change request means stopping it under this rule, the agent first checks how far it has
+got. One just started stops, and the owner is told; one that has run a while or is near its end keeps running while the
+agent asks the owner whether to stop it, saying how long it has run, how far it has got, what stopping would lose, and
+what it recommends. Then, before `develop` merges into `main` and before calling the work finished:
 
 1. **Simplify, once.** Run a cleanup pass (Claude Code's `/simplify --fix`) on the branch's diff. Apply what holds
    up. One pass only.
@@ -140,7 +148,9 @@ calling the work finished:
      `/code-review high`).
    - **Round 3** runs only if round 2 found **two or more** majors, with a code review at high effort too.
    - Otherwise, fix every valid finding of the last round and finish there.
-   - **Never run a fourth round.**
+   - **Round 4, then round 5,** run only where the round before found a major that the previous round's own fixes
+     caused: a code review alone, at high effort too, over those fixes alone.
+   - **Never run a sixth round.**
 6. **Gate and merge.** Run lint, the type check and the full test suite, then commit, push and wait for CI on all
    platforms. Merge `develop` into `main` only when CI is green.
 7. **Clean up** once `main` holds the work: delete each merged feature branch, here and on `origin`, with its worktree,

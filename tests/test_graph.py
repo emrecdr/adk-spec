@@ -105,6 +105,38 @@ def test_a_member_its_class_defines_nowhere_is_a_lead_and_no_other_name_is() -> 
     assert undefined(build(files, commit="c"), statements, _lines_of(files)) == [(1, "Engine.stop")]
 
 
+LOCAL_CLASSES = {
+    "app/client.py": "def status(response):\n    return response.status_code\n",
+    "app/engine.py": "class Engine:\n    def start(self):\n        return 1\n\n\ndef other():\n    class Local:\n"
+    "        def start(self):\n            return 2\n\n    return Local\n",
+    "tests/test_client.py": "def test_a_response_is_read():\n    class Response:\n        ok = True\n\n"
+    "    assert Response.ok\n",
+}
+
+
+def test_a_class_made_inside_a_function_is_no_class_a_statement_names() -> None:
+    """codegraph 0.5.0 lists a class made inside a function, `test_x.<locals>.Response`: filed by its bare name, a
+    test's fake `Response` made a library's `Response.status_code` a member defined nowhere (round 1 of phase 42's
+    review)."""
+    note = "`Response.status_code` is read"
+    statements = [Statement(kind="exists", path="app/client.py", line=2, quote="x", note=note)]
+    assert undefined(build(LOCAL_CLASSES, commit="c"), statements, _lines_of(LOCAL_CLASSES)) == []
+
+
+def test_codegraphs_mark_for_a_class_made_inside_a_function_ranks_nothing() -> None:
+    """The `<locals>` in such a class's name is codegraph's mark, no word of the code: a request saying "locals"
+    ranked every file holding one, its reason naming the mark (round 1 of phase 42's review)."""
+    found = ranked(build(LOCAL_CLASSES, commit="c"), "Read the locals of the engine")
+    assert not any("<locals>" in reason for _path, reason in found)
+
+
+def test_a_definition_named_by_its_bare_name_is_the_files_own_not_a_local_classs(tmp_path) -> None:
+    """`app/engine.py::start` reads `Engine.start`, as before codegraph 0.5.0 listed a local class's `start` beside it
+    and the whole file was read (round 1 of phase 42's review)."""
+    repository(tmp_path, LOCAL_CLASSES)
+    assert Source.of(tmp_path, exclude=())._defined("app/engine.py::start") == ("app/engine.py", 2, 3)
+
+
 def test_a_member_set_in_a_method_or_taken_from_a_base_outside_is_no_lead() -> None:
     """An outside audit of 1805963: on adk-spec itself 8 of 11 real members were named as defined nowhere. The graph
     holds no attribute set in a method (`self.root = root`), and a base outside the repository (pydantic's
@@ -187,20 +219,22 @@ def test_a_file_the_reading_withholds_is_never_ranked_to_be_read() -> None:
 def test_codegraph_is_pinned_by_commit_where_every_installer_reads_it() -> None:
     """An outside audit of 1805963: a bare `codegraph` in the project's dependencies, with the commit in uv's sources
     alone, which a wheel's metadata drops: `pip install` took PyPI's `codegraph`, another author's. The commit is in
-    the dependency itself, the lock holds the same one, and Dependabot leaves it: a bump is a reviewed change."""
+    the dependency itself, the lock holds the same one, and Dependabot leaves it: a bump is a reviewed change. The
+    distribution is `codegraph-ast` since 0.4.1, the import name still `codegraph`: uv refuses a requirement that names
+    a package otherwise."""
     import re
     import tomllib
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
     (named,) = [one for one in project["project"]["dependencies"] if one.startswith("codegraph")]
-    pinned = re.fullmatch(r"codegraph @ git\+https://github\.com/emrecdr/codegraph@([0-9a-f]{40})", named)
+    pinned = re.fullmatch(r"codegraph-ast @ git\+https://github\.com/emrecdr/codegraph@([0-9a-f]{40})", named)
     assert pinned, named
     assert project["tool"]["hatch"]["metadata"]["allow-direct-references"] is True
     lock = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
-    (locked,) = [one for one in lock["package"] if one["name"] == "codegraph"]
+    (locked,) = [one for one in lock["package"] if one["name"] == "codegraph-ast"]
     assert locked["source"]["git"].endswith(f"#{pinned[1]}")
     bot = (ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
-    assert '- dependency-name: "codegraph"' in bot
+    assert '- dependency-name: "codegraph-ast"' in bot
 
 
 def test_a_definition_is_read_by_its_file_and_name_and_an_unknown_one_whole(tmp_path) -> None:
@@ -291,6 +325,61 @@ def test_a_graph_exactly_a_commits_is_kept_where_every_tool_looks(tmp_path) -> N
     (tmp_path / "app/new.py").write_text("NEW = 1\n", encoding="utf-8")
     assert "app/new.py" in {file.path for file in Source.of(tmp_path, exclude=()).graph().files}
     assert store.load(tmp_path) == graph, "a graph of unsaved work is not kept, and the commit's stands"
+
+
+SRC_LAYOUT = {
+    "pyproject.toml": '[project]\nname = "shop"\nversion = "1"\n\n[build-system]\nrequires = ["hatchling"]\n'
+    'build-backend = "hatchling.build"\n',
+    "src/shop/__init__.py": "",
+    "src/shop/cart.py": "def total(items):\n    return sum(items)\n",
+    "tests/test_cart.py": "from shop.cart import total\n\ndef test_a_cart_totals_its_items():\n    assert total([1])\n",
+}
+
+
+def test_a_src_layouts_tests_reach_its_package_through_the_projects_configuration(tmp_path) -> None:
+    """codegraph 0.4.0: an absolute import resolves only from the folders a run of its file puts on its path, the
+    configuration's among them. Given no configuration, a `src` layout's tests read their own package as outside, and
+    the reach named no test of it (measured in docs/measurements/2026-12-16-codegraph-050.md)."""
+    repository(tmp_path, SRC_LAYOUT)
+    graph = Source.of(tmp_path, exclude=()).graph()
+    assert "tests/test_cart.py" in graph.users("src/shop/cart.py", tests=True)
+
+
+def test_a_graph_whose_configuration_changed_since_the_commit_is_not_kept(tmp_path) -> None:
+    """The configuration says how the code runs, so it shapes the graph: a graph built with it edited and unsaved is
+    not the commit's, and is not kept."""
+    repository(tmp_path, SRC_LAYOUT)
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "shop"\n', encoding="utf-8")
+    assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
+    assert not (tmp_path / ".codegraph").exists()
+
+
+def test_a_file_whose_name_only_ends_as_a_configurations_does_not_stop_a_kept_graph(tmp_path) -> None:
+    """codegraph reads `setup.cfg` and the like by their whole name: an untracked `notes_setup.cfg` is none of them,
+    and the graph stays the commit's (round 1 of phase 42's review: the names were matched as suffixes)."""
+    commit = repository(tmp_path, SRC_LAYOUT)
+    (tmp_path / "notes_setup.cfg").write_text("[x]\n", encoding="utf-8")
+    graph = Source.of(tmp_path, exclude=()).graph()
+    assert graph.commit == commit and store.load(tmp_path) == graph
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege on Windows")
+def test_a_graph_whose_configuration_could_not_be_read_is_not_kept(tmp_path) -> None:
+    """A configuration file the reading will not give (a link here) shapes another tool's graph and not this one, so
+    this one is not the commit's (round 1 of phase 42's review: nothing tested it)."""
+    (tmp_path / "real.toml").write_text(SRC_LAYOUT["pyproject.toml"], encoding="utf-8")
+    (tmp_path / "pyproject.toml").symlink_to("real.toml")
+    repository(tmp_path, {path: text for path, text in SRC_LAYOUT.items() if path != "pyproject.toml"})
+    assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
+    assert not (tmp_path / ".codegraph").exists()
+
+
+def test_a_setup_py_holding_a_key_keeps_the_graph_from_being_the_commits(tmp_path) -> None:
+    """A `setup.py` is configuration too: withheld for a key, another tool still reads it so, and this graph is not the
+    commit's (round 2 of phase 42's review: the docs said any Python file holding a key left it kept)."""
+    repository(tmp_path, {**SRC_LAYOUT, "setup.py": f'KEY = """\n{KEY}"""\n'})
+    assert Source.of(tmp_path, exclude=()).graph().commit == "working tree"
+    assert not (tmp_path / ".codegraph").exists()
 
 
 def test_a_graph_narrower_than_its_commits_is_not_kept(tmp_path) -> None:
