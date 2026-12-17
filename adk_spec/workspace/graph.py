@@ -37,14 +37,16 @@ UNDEFINED_SAID = 8
 #: it come before the first model call, and grow with the code (`docs/measurements/2026-12-16-codegraph-050.md`).
 GRAPH_MAX_BYTES = 10_000_000
 #: adk-spec's own template words, which a request is full of: asked, they ranked the code that names them first (the
-#: code review of phase 29: "change" and "request" ranked `Change` first for every request). Left out of what the search
-#: is asked, as written in prose, lower case; a name in code keeps its case. codegraph's search drops the plain English
+#: code review of phase 29: "change" and "request" ranked `Change` first for every request), "delta" of each delta's
+#: heading among them. Left out of what the search is asked in any case, but never out of code: a span in backticks, or
+#: a name that a dot, a hyphen or a slash joins (`request.state`, `new.py`). codegraph's search drops the plain English
 #: words itself (`codegraph_rag.search.STOP`).
 _COMMON = frozenset(
     [
         "add",
         "change",
         "changes",
+        "delta",
         "every",
         "given",
         "make",
@@ -58,7 +60,8 @@ _COMMON = frozenset(
         "will",
     ]
 )
-_SAID_COMMONLY = re.compile(r"\b(?:" + "|".join(sorted(_COMMON)) + r")\b")
+_SAID_COMMONLY = re.compile(r"(?<![\w./-])(?:" + "|".join(sorted(_COMMON)) + r")(?![\w./-])", re.IGNORECASE)
+_NAMED = re.compile(r"`([^`]+)`")
 _MEMBER = re.compile(r"`([A-Z]\w*)\.([A-Za-z_]\w*)`")
 #: The bases outside the repository whose members Python can list: a member none of them has is no member of a class
 #: built on them. Any other outside base is open.
@@ -139,15 +142,32 @@ def ranked(held: Indexed, text: str, limit: int = RANKED_SHOWN) -> list[tuple[st
     if not text.strip():
         return _hubs(graph, limit)
     shown = {file.path for file in graph.files if file.parsed}  # a file the reading withholds is never ranked
+    defining = {symbol.path for symbol in graph.symbols}
     found = searched(graph, held.words, _asked(text), limit=max(1, len(graph.files)), tests="left out")
-    return [(one.path, one.why) for one in found if one.path in shown][:limit]
+    kept = [(one.path, why) for one in found if one.path in shown and (why := _why(one.why, one.path in defining))]
+    return kept[:limit]
+
+
+def _why(why: str, defines: bool) -> str:
+    """codegraph's why for a ranked file, or nothing where the file is no place to start reading (round 1 of phase 43's
+    review): one lifted only by a test the answer leaves out ("next to a file the question names"); one that defines
+    nothing and is only next to one that does, as an empty package's `__init__.py`; and one whose only definitions the
+    request named are Python's own dunders (`__init__`) or made inside a function (`local`), which a request means by
+    none of their words, as adk-spec's own ranking had it."""
+    if why.startswith("next to ") or (why.startswith(("imports ", "imported by ")) and not defines):
+        return ""
+    if not why.startswith("defines "):
+        return why
+    named = [name for name in _NAMED.findall(why) if not local(name) and not _dunder(name.rsplit(".", 1)[-1])]
+    return "defines " + ", ".join(f"`{name}`" for name in named) if named else ""
 
 
 def _asked(text: str) -> str:
     """What the search is asked: `text` without the section headings adk-spec writes around a request, and without the
     template words a request is full of (`_COMMON`), as prose writes them."""
     said = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("##"))  # a title counts
-    return _SAID_COMMONLY.sub(" ", said)
+    parts = said.split("`")  # each odd part is code, between backticks, and stays as written
+    return "`".join(part if index % 2 else _SAID_COMMONLY.sub(" ", part) for index, part in enumerate(parts))
 
 
 def ranked_text(found: Sequence[tuple[str, str]]) -> str:
@@ -236,3 +256,7 @@ def local(qualname: str) -> bool:
     """Whether a definition is made inside a function, `outer.<locals>.Cls`, as codegraph 0.5.0 lists it: no class a
     statement names, nor the definition a bare `path::name` read means."""
     return LOCALS in qualname
+
+
+def _dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
