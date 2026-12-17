@@ -440,14 +440,15 @@ class Source:
         return "\n".join(blocks)
 
     def graph(self) -> Graph:
-        """The code graph of this repository's Python files as a reading may show them, scrubbed, a key's file
-        listed unread and never read: built once a command for the repository, whichever source asks, and empty past
-        `GRAPH_MAX_BYTES` of Python, where the reading runs as before. A graph that is exactly a commit's is kept in
-        `.codegraph/` too, for every tool (the owner's request)."""
+        """The code graph of this repository's Python files (`indexed`)."""
         return self.indexed().graph
 
     def indexed(self) -> Indexed:
-        """The graph with the search's words of the same files, from one parse (`graph`), for ranking a request."""
+        """The code graph of this repository's Python files as a reading may show them, scrubbed, a key's file
+        listed unread and never read, with the search's words of the same files from the same parse: built once a
+        command for the repository, whichever source asks, and empty past `GRAPH_MAX_BYTES` of Python, where the
+        reading runs as before. A graph that is exactly a commit's is kept in `.codegraph/` too, for every tool (the
+        owner's request)."""
         if self._indexed is None:
             here, python = self._here, [path for path in self._here.paths if path.endswith(PYTHON)]
             small = _bytes(here.root, python) <= GRAPH_MAX_BYTES

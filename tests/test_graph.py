@@ -1,5 +1,6 @@
-"""The code graph beside the reading: built from what a reading may show, ranked by adk-spec's own policy, and only
-ever a hint or a lead a stage confirms by reading (the owner, 27 November 2026: never the only source of truth)."""
+"""The code graph beside the reading: built from what a reading may show, ranked by codegraph's search for what
+adk-spec asks, and only ever a hint or a lead a stage confirms by reading (the owner, 27 November 2026: never the
+only source of truth)."""
 
 from __future__ import annotations
 
@@ -298,7 +299,7 @@ def test_a_repository_past_the_cap_gets_no_graph_and_one_graph_serves_a_command(
     assert Source.of(tmp_path / "big", exclude=()).graph().symbols == ()
 
 
-def test_a_packages_definitions_rank_by_the_packages_name_never_a_dunder_stem() -> None:
+def test_a_packages_definitions_rank_by_the_packages_name_never_init() -> None:
     """codegraph 0.2.9 reads a package's definitions by the module's own name, `widgets` for widgets/__init__.py:
     `init`, from the file's stem, matched every `__init__.py` definition to a request saying "init". Phase 35's code
     review: `main` did the same for every `__main__.py`, so a dunder stem was read by its package's name too;
