@@ -19,7 +19,7 @@ from dataclasses import dataclass
 
 from codegraph import Graph, Symbol
 from codegraph.config import NAMES as CONFIG_NAMES
-from codegraph.model import stem_of
+from codegraph.model import LOCALS, stem_of
 from codegraph_rag.repository import Indexed, indexed
 from codegraph_rag.repository import ranked as searched
 
@@ -36,66 +36,26 @@ UNDEFINED_SAID = 8
 #: Past this much Python a repository gets no graph, and its reading runs as before: reading, scrubbing and building
 #: it come before the first model call, and grow with the code (`docs/measurements/2026-12-16-codegraph-050.md`).
 GRAPH_MAX_BYTES = 10_000_000
-#: Words a request is full of and a name seldom holds, adk-spec's own template words among them: asked, they ranked
-#: the code that names them first (the code review of phase 29: "change" and "request" ranked `Change` first for every
-#: request). Left out of what the search is asked, as written in prose, lower case; a name in code keeps its case.
+#: adk-spec's own template words, which a request is full of: asked, they ranked the code that names them first (the
+#: code review of phase 29: "change" and "request" ranked `Change` first for every request). Left out of what the search
+#: is asked, as written in prose, lower case; a name in code keeps its case. codegraph's search drops the plain English
+#: words itself (`codegraph_rag.search.STOP`).
 _COMMON = frozenset(
     [
-        "a",
         "add",
-        "all",
-        "also",
-        "an",
-        "and",
-        "any",
-        "are",
-        "as",
-        "at",
-        "be",
-        "by",
-        "can",
         "change",
         "changes",
-        "each",
         "every",
-        "for",
-        "from",
         "given",
-        "has",
-        "in",
-        "into",
-        "is",
-        "it",
-        "its",
         "make",
         "must",
         "new",
-        "no",
-        "not",
-        "of",
-        "on",
-        "one",
-        "only",
-        "or",
         "request",
         "requested",
         "shall",
         "should",
-        "so",
-        "that",
-        "the",
-        "then",
-        "there",
-        "this",
-        "to",
         "use",
-        "was",
-        "what",
-        "when",
-        "which",
-        "who",
         "will",
-        "with",
     ]
 )
 _SAID_COMMONLY = re.compile(r"\b(?:" + "|".join(sorted(_COMMON)) + r")\b")
@@ -177,10 +137,10 @@ def ranked(held: Indexed, text: str, limit: int = RANKED_SHOWN) -> list[tuple[st
     and measured on adk-spec they outweighed the code in every request's matches."""
     graph = held.graph
     if not text.strip():
-        return _hubs(graph, {file.path for file in graph.files if file.test}, limit)
+        return _hubs(graph, limit)
     shown = {file.path for file in graph.files if file.parsed}  # a file the reading withholds is never ranked
-    found = searched(graph, held.words, _asked(text), limit=limit, tests="left out")
-    return [(one.path, one.why) for one in found if one.path in shown]
+    found = searched(graph, held.words, _asked(text), limit=max(1, len(graph.files)), tests="left out")
+    return [(one.path, one.why) for one in found if one.path in shown][:limit]
 
 
 def _asked(text: str) -> str:
@@ -260,19 +220,19 @@ def _member_of(graph: Graph, cls: Symbol, member: str, lines: Callable[[str], li
     return not isinstance(text, list) or bool(said.search("\n".join(text[cls.first - 1 : cls.last])))
 
 
-def _hubs(graph: Graph, tests: set[str], limit: int) -> list[tuple[str, str]]:
+def _hubs(graph: Graph, limit: int) -> list[tuple[str, str]]:
     """The files most files import, each with how many: a package's `__init__.py`, run on the way to what it holds, is
     no hub of its own."""
     counts = {
         file.path: len(graph.importers(file.path))
         for file in graph.files
-        if file.parsed and file.path not in tests and stem_of(file.path) != "__init__"
+        if file.parsed and not file.test and stem_of(file.path) != "__init__"
     }
     order = sorted((path for path, count in counts.items() if count), key=lambda one: (-counts[one], one))
     return [(path, f"imported by {counted(counts[path], 'file')}") for path in order[:limit]]
 
 
 def local(qualname: str) -> bool:
-    """Whether a definition is made inside a function, `outer.<locals>.Cls`, as codegraph 0.5.0 lists it: no name of
-    the code's own that a request, a statement or a bare read means, and `<locals>` is codegraph's mark, no word."""
-    return "<locals>" in qualname
+    """Whether a definition is made inside a function, `outer.<locals>.Cls`, as codegraph 0.5.0 lists it: no class a
+    statement names, nor the definition a bare `path::name` read means."""
+    return LOCALS in qualname
