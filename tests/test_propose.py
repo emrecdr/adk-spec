@@ -748,6 +748,5 @@ def test_propose_shows_the_scout_the_files_ranked_for_the_request(tmp_path, fake
     )
     assert proposed(tmp_path, "--tier", "lean", "--id", "ranked") == 0
     scout = sent_to(fake_provider, SCOUT)
-    # codegraph's search ranks the importer first: its `from src.passkey import sign_in` holds both words the request
-    # says, the defining file's own words hold one (round 1 of phase 43's review; the benchmark judges the order).
-    assert between(scout, "ranked") == "- src/app.py: mentions passkey, sign\n- src/passkey.py: defines `sign_in`"
+    # src/app.py, an import line alone, defines nothing, so it is no place to start (round 2 of phase 43's review).
+    assert between(scout, "ranked") == "- src/passkey.py: defines `sign_in`"

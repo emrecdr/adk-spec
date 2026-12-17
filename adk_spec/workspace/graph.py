@@ -60,7 +60,9 @@ _COMMON = frozenset(
         "will",
     ]
 )
-_SAID_COMMONLY = re.compile(r"(?<![\w./-])(?:" + "|".join(sorted(_COMMON)) + r")(?![\w./-])", re.IGNORECASE)
+_SAID_COMMONLY = re.compile(
+    r"(?<![\w-])(?<!\w[./])(?:" + "|".join(sorted(_COMMON)) + r")(?![\w(-])(?![./]\w)", re.IGNORECASE
+)
 _NAMED = re.compile(r"`([^`]+)`")
 _MEMBER = re.compile(r"`([A-Z]\w*)\.([A-Za-z_]\w*)`")
 #: The bases outside the repository whose members Python can list: a member none of them has is no member of a class
@@ -144,30 +146,48 @@ def ranked(held: Indexed, text: str, limit: int = RANKED_SHOWN) -> list[tuple[st
     shown = {file.path for file in graph.files if file.parsed}  # a file the reading withholds is never ranked
     defining = {symbol.path for symbol in graph.symbols}
     found = searched(graph, held.words, _asked(text), limit=max(1, len(graph.files)), tests="left out")
-    kept = [(one.path, why) for one in found if one.path in shown and (why := _why(one.why, one.path in defining))]
-    return kept[:limit]
+    first: list[tuple[str, str]] = []
+    last: list[tuple[str, str]] = []
+    for one in found:
+        # No place to start reading (rounds 1 and 2 of phase 43's review): a file that defines nothing, as a package's
+        # re-exports or a lone import line, and one lifted only by a test the answer leaves out.
+        if one.path not in shown or one.path not in defining or one.why.startswith("next to "):
+            continue
+        why, named = _why(one.why)
+        (first if named else last).append((one.path, why))
+    return [*first, *last][:limit]
 
 
-def _why(why: str, defines: bool) -> str:
-    """codegraph's why for a ranked file, or nothing where the file is no place to start reading (round 1 of phase 43's
-    review): one lifted only by a test the answer leaves out ("next to a file the question names"); one that defines
-    nothing and is only next to one that does, as an empty package's `__init__.py`; and one whose only definitions the
-    request named are Python's own dunders (`__init__`) or made inside a function (`local`), which a request means by
-    none of their words, as adk-spec's own ranking had it."""
-    if why.startswith("next to ") or (why.startswith(("imports ", "imported by ")) and not defines):
-        return ""
+def _why(why: str) -> tuple[str, bool]:
+    """codegraph's why for a ranked file, and whether the request named one of the file's own definitions: one only
+    Python's (a dunder, `__init__`) or made inside a function (`local`) names none a request means, and such a file
+    ranks after the rest, its why naming each without codegraph's `<locals>` mark (rounds 1 and 2 of phase 43's
+    review: ranked first, `__init__` beat the code meant; dropped, a docstring's match was lost)."""
     if not why.startswith("defines "):
-        return why
-    named = [name for name in _NAMED.findall(why) if not local(name) and not _dunder(name.rsplit(".", 1)[-1])]
-    return "defines " + ", ".join(f"`{name}`" for name in named) if named else ""
+        return why, True
+    names = _NAMED.findall(why)
+    plain = [name for name in names if not local(name) and not _dunder(name.rsplit(".", 1)[-1])]
+    said = plain or [name.rsplit("<locals>.", 1)[-1] for name in names]
+    return "defines " + ", ".join(f"`{name}`" for name in said), bool(plain)
 
 
 def _asked(text: str) -> str:
-    """What the search is asked: `text` without the section headings adk-spec writes around a request, and without the
-    template words a request is full of (`_COMMON`), as prose writes them."""
-    said = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith("##"))  # a title counts
-    parts = said.split("`")  # each odd part is code, between backticks, and stays as written
-    return "`".join(part if index % 2 else _SAID_COMMONLY.sub(" ", part) for index, part in enumerate(parts))
+    """What the search is asked: `text` without the section headings adk-spec writes around a request, a requirement's
+    or a scenario's title without its id, and without the template words a request is full of (`_COMMON`) where prose
+    writes them."""
+    lines = []
+    for line in text.split("\n"):
+        head = line.lstrip()
+        if head.startswith("###"):  # a requirement's or a scenario's own title counts, never its id or its label
+            lines.append(head.lstrip("#").split(":", 1)[-1])
+        elif not head.startswith("##"):  # a title counts; a section's heading is adk-spec's own
+            lines.append(line)
+    parts = "\n".join(lines).split("`")  # each odd part is code, between backticks, and stays as written
+    paired = len(parts) % 2  # one backtick too many opens no code: the part after it is prose
+    return "`".join(
+        part if index % 2 and (paired or index < len(parts) - 1) else _SAID_COMMONLY.sub(" ", part)
+        for index, part in enumerate(parts)
+    )
 
 
 def ranked_text(found: Sequence[tuple[str, str]]) -> str:
