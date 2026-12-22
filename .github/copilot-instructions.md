@@ -181,3 +181,10 @@ Check, beyond correctness:
 - A new gate sentence written as `coded(code, sentence)`.
 - A test for each behaviour, named as a sentence of it, and no test that would call a real model.
 - No new subcommand, and no more detail printed than the person needs.
+
+## Project records
+
+`AGENTS.md` says when to read and write the records in `docs/project-records/`. When you review a pull request, report these two problems:
+
+- A change that breaks a hard rule, or goes against an accepted decision, in `docs/project-records/`.
+- A choice between real alternatives that has no decision record and no `Decision:` line.
