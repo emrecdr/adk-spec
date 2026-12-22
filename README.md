@@ -174,6 +174,10 @@ SPEC_MODEL=                 # blank: gemini-3.8-flash
 GOOGLE_API_KEY=<your key>
 ```
 
+Google's free tier allows few requests a day for each model, and one command can make several. When the limit is
+spent, Google answers 429: name a lighter model in `SPEC_MODEL`, or in `SPEC_FALLBACK_MODEL` (below) to move on to it
+by itself.
+
 Then check it:
 
 ```shell
