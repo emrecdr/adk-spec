@@ -40,7 +40,7 @@ uv run python scripts/dump_instructions.py                   # every stage's ins
 
 CI runs the four gate commands on Windows, Ubuntu and macOS with `PYTHONUTF8=1`. Ruff keeps complexity at 10 and lines
 at 120. Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at
-1.106.2 because `google-adk` 2.16.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
+1.106.2 because `google-adk` 2.17.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
 graph, shared with adk-review) is pinned by commit in the dependency itself (its distribution is `codegraph-ast`, its
 import `codegraph`; PyPI's `codegraph` is another author's): a bump is a reviewed change of the commit, decided with
 adk-review's session. adk-review, adk-spec and codegraph share one setup: Python, uv's settings and cooldown, and one
