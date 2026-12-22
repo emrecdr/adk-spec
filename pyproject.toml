@@ -60,6 +60,7 @@ required-version = ">=0.12"
 [tool.ruff]
 line-length = 120
 target-version = "py314"
+# docs/project-records: its tools are the records guide's, the same file in each repository; changes go there.
 extend-exclude = ["docs/research_notes", "docs/reports", "docs/project-records"]
 
 [tool.ruff.lint]

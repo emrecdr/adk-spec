@@ -577,6 +577,8 @@ and a step moves to code only where its output is a function of its input with n
   settled environment reads no attributes file of theirs (a re-run notebook reads as changed). Left until a person
   meets it, agreed with adk-review (amb #876); its narrow form is in the phase's design.
 
+- A live run on the Gemini arm's default model, `gemini-3.8-flash`: google-adk 2.17.1 ran on its lighter model, as
+  the free tier's daily limit for the default was spent.
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.
 - On Windows, what a passing test run leaves running ends when the command ends (phase 32's job object), not when the
   run does: in a change that spans several repositories, one repository's leftover runs through the next one's tests.

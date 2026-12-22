@@ -30,3 +30,8 @@ A check of the code done by a model alone, as OpenSpec's `verify` and Spec Kit's
 ## Consequences
 
 A gate holds whatever a model writes, and a person approves files, not a model's summary. The cost is code to keep: a grammar for each file, a gate for each stage, and a refused answer sent back to the model, at most three times. If models start to write files that the gates refuse often, the retries and their cost will show it.
+
+## Updates
+
+- 2026-12-22: "at most three times" above counts the tries, not the send-backs. Each stage is asked at most three
+  times (`MAX_TRIES` in `adk_spec/orchestration/gate.py`), so a refused answer goes back to the model at most twice.
