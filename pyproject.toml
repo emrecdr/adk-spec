@@ -10,7 +10,7 @@ dependencies = [
     "google-adk==2.17.1",
     # Held: ADK declares litellm below 1.106.3, and 1.110.0 removed the names the login imports.
     "litellm==1.106.2",
-    "mcp==2.3.0",
+    "mcp==2.4.0",
     # The code graph, shared with adk-review: its own repository, pinned by commit here, where every installer reads
     # it (PyPI's `codegraph` is another author's). A bump is a reviewed change of the commit, decided with adk-review.
     "codegraph-ast @ git+https://github.com/emrecdr/codegraph@06e95526a4af8d90d417d612aabbf3fd5b9703ea",
@@ -36,7 +36,7 @@ packages = ["adk_spec"]
 allow-direct-references = true
 
 [dependency-groups]
-dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff==0.17.7", "pyrefly==1.5.3"]
+dev = ["pytest>=8.0", "pytest-asyncio>=0.24", "ruff==0.17.8", "pyrefly==1.5.3"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
