@@ -66,6 +66,7 @@ def _absolute_imports(path: Path) -> list[str]:
     return names
 
 
+# Guards RULE-001 in docs/project-records/HARD_RULES.md.
 def test_no_layer_imports_a_layer_after_it() -> None:
     upward = []
     for path in sorted(PACKAGE.rglob("*.py")):

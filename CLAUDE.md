@@ -2,6 +2,8 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
+@AGENTS.md
+
 ## What this is
 
 `adk-spec`: spec-driven development on Google ADK, a hybrid of OpenSpec and GitHub Spec Kit. Models draft specs and

@@ -105,6 +105,7 @@ def state(ws: Workspace):
     return ws.load_change("passkeys").change.state
 
 
+# Guards RULE-005 in docs/project-records/HARD_RULES.md.
 def test_a_finding_is_kept_only_where_its_quote_is_in_the_file() -> None:
     texts = {"brief.md": BRIEF, "specs/auth/spec.md": DELTA}
     invented = {**REAL, "quote": "Passwords are never used here"}

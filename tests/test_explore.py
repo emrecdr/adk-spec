@@ -61,6 +61,7 @@ async def test_the_scout_names_and_the_survey_states_and_code_keeps_what_is_quot
     assert between(surveyed, "material") == "=== src/app.py (whole)\ndef login():\n    return password()"
 
 
+# Guards RULE-005 in docs/project-records/HARD_RULES.md.
 @pytest.mark.asyncio
 async def test_a_statement_that_quotes_nothing_real_is_counted_and_not_kept(tmp_path, fake_provider) -> None:
     invented = {**APP, "quote": "return passkey_or_password()"}

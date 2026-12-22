@@ -337,6 +337,7 @@ def test_a_ceiling_holds_the_reading_to_half_and_keeps_what_it_read(tmp_path, ca
     assert "the reading's share of the run's token ceiling of 480" in capsys.readouterr().out
 
 
+# Guards RULE-002 in docs/project-records/HARD_RULES.md.
 def test_a_secret_in_a_tracked_file_reaches_no_request_no_recording_and_no_context(tmp_path, fake_provider) -> None:
     from adk_spec.workspace.layout import Workspace
     from adk_spec.workspace.runs import listed

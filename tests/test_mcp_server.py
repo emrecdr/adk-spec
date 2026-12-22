@@ -54,6 +54,7 @@ def _run_python(monkeypatch, code: str) -> None:
     monkeypatch.setattr(mcp_server, "command", lambda _root, *_args: [sys.executable, "-c", code])
 
 
+# Guards RULE-003 in docs/project-records/HARD_RULES.md.
 @pytest.mark.asyncio
 async def test_the_server_offers_six_tools_and_leaves_approving_and_archiving_to_the_person(tmp_path) -> None:
     """The owner's choice: approving and archiving record a person's decision, and stay a command the person runs."""
@@ -205,6 +206,7 @@ def test_importing_the_packages_main_runs_no_command(monkeypatch) -> None:
     importlib.import_module("adk_spec.__main__")
 
 
+# Guards RULE-003 in docs/project-records/HARD_RULES.md.
 @pytest.mark.asyncio
 async def test_no_tool_lets_the_assistant_name_another_repository(tmp_path) -> None:
     """The owner's choice, after an outside audit: an assistant misled by text it read could have pointed adk-spec at

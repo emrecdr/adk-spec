@@ -123,6 +123,7 @@ async def test_an_answer_in_a_json_fence_is_taken_as_adk_takes_it(fake_provider)
     assert STAGE_ERROR not in run.state or not run.state[STAGE_ERROR]
 
 
+# Guards RULE-002 in docs/project-records/HARD_RULES.md.
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["function_response", "executable_code", "part_metadata"])
 async def test_a_part_the_scrub_cannot_read_is_never_sent(kind: str) -> None:
