@@ -116,8 +116,11 @@ of the evidence, changelog or report files enters an approval's fingerprints.
 - Code, docstrings and messages are plain sentences of what a thing is or does. Error messages say what is wrong and
   what to do next.
 - Docs: designs in `docs/superpowers/specs/`, plans in `docs/superpowers/plans/`, the roadmap and every phase's state
-  in `docs/superpowers/plans/README.md`, live measurements in `docs/measurements/`. A phase is designed with the
-  owner's decisions recorded, built test first, then finished as **Finishing a branch** says.
+  in `docs/superpowers/plans/README.md`, live measurements in `docs/measurements/`, and why the project is the way it
+  is (vision, hard rules, decisions) in `docs/project-records/`, as `AGENTS.md` says. Its `tools/` and the records
+  skills in `.github/skills/` (`record-decision`, `record-problem`, `audit-records`) are the records guide's, the same
+  in each repository: a change to them goes to the guide. A phase is designed with the owner's decisions recorded,
+  built test first, then finished as **Finishing a branch** says.
 
 ## Finishing a branch
 

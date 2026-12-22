@@ -14,7 +14,8 @@ the code (`docs/reports/Spec driven framework on Google ADK.md`). See decision `
 
 ## What success looks like
 
-Not recorded yet.
+- Each requirement that counts as met points at the lines of code that show it.
+- A change is little work for the person: few commands, and questions only about what the code cannot answer.
 
 ## What we will not build
 
