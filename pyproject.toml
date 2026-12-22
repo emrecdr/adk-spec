@@ -2,6 +2,7 @@
 name = "adk-spec"
 version = "0.1.0"
 description = "Spec-driven development on Google ADK: models draft the specs, code decides."
+authors = [{ name = "Emre Camdere" }]
 # Below 3.15: the held LiteLLM names Python below 3.15, and uv 0.13 downloads 3.15 by default.
 requires-python = ">=3.14,<3.15"
 dependencies = [
@@ -64,7 +65,29 @@ target-version = "py314"
 extend-exclude = ["docs/research_notes", "docs/reports", "docs/project-records"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "N", "ARG", "ASYNC", "RUF", "BLE001", "S607", "SIM", "RET", "C4", "PIE", "PT", "C90", "PERF", "FURB", "PLW1514"]
+select = [
+    "E",
+    "F",
+    "W",
+    "I",
+    "B",
+    "UP",
+    "N",
+    "ARG",
+    "ASYNC",
+    "RUF",
+    "BLE001",
+    "S607",
+    "SIM",
+    "RET",
+    "C4",
+    "PIE",
+    "PT",
+    "C90",
+    "PERF",
+    "FURB",
+    "PLW1514",
+]
 ignore = ["SIM112", "PT018"]
 # PLW1514 alone of the preview rules: every text opened names its encoding, as Windows' default is the code page and
 # CI's Windows job sets PYTHONUTF8, which would hide a slip (phase 36, from Spec Kit's cp1252 fixes). Preview also
