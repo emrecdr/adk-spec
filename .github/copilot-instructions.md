@@ -40,9 +40,9 @@ uv run python scripts/dump_instructions.py                   # every stage's ins
 
 CI runs the four gate commands on Windows, Ubuntu and macOS with `PYTHONUTF8=1`. Ruff keeps complexity at 10 and lines
 at 120. Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at
-1.106.2 because `google-adk` 2.16.1 caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
-graph, shared with adk-review) is pinned by commit in the dependency itself (its distribution is `codegraph-ast`, its
-import `codegraph`; PyPI's `codegraph` is another author's): a bump is a reviewed change of the commit, decided with
+1.106.2 because the pinned `google-adk` caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the
+code graph, shared with adk-review) is pinned by commit in the dependency itself (its distribution is `codegraph-ast`,
+its import `codegraph`; PyPI's `codegraph` is another author's): a bump is a reviewed change of the commit, decided with
 adk-review's session. adk-review, adk-spec and codegraph share one setup: Python, uv's settings and cooldown, and one
 version of each library and tool they share (phase 35). Do not raise either pin.
 
@@ -181,3 +181,6 @@ Check, beyond correctness:
 - A new gate sentence written as `coded(code, sentence)`.
 - A test for each behaviour, named as a sentence of it, and no test that would call a real model.
 - No new subcommand, and no more detail printed than the person needs.
+- No change that breaks a hard rule or goes against an accepted decision in `docs/project-records/` (`AGENTS.md`
+  says when to read and write the records).
+- No choice between real alternatives without a decision record or a `Decision:` line.

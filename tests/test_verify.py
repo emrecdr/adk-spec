@@ -128,6 +128,7 @@ def test_met_stands_only_on_a_line_the_diff_holds_on_the_right_side() -> None:
     )
 
 
+# Guards RULE-005 in docs/project-records/HARD_RULES.md.
 def test_a_quote_stitched_from_lines_apart_is_no_evidence() -> None:
     """Found by the fourth audit: the lines a diff adds were joined across hunks and the lines between, so a `met`
     stood on code that is nowhere in the file as quoted: here the check between the two lines is left out."""

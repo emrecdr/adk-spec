@@ -55,6 +55,7 @@ def test_an_approval_records_who_when_each_file_and_the_bases() -> None:
     assert set(state.approval.files) == set(TEXTS) and state.approval.bases == DRAFT.bases
 
 
+# Guards RULE-003 in docs/project-records/HARD_RULES.md.
 def test_ticking_a_task_keeps_the_approval_and_any_other_edit_voids_it() -> None:
     ticked = {**TEXTS, "tasks.md": TASKS.replace("- [ ] T001", "- [x] T001").replace("\n", "\r\n")}
     assert approval_stale(approved(), approval_files(ticked)) == []

@@ -1,0 +1,8 @@
+# Extra Markdown files of this project. One glob on each line.
+docs/confirmation/**
+docs/measurements/**
+docs/notes/**
+docs/reports/**
+docs/research_notes/**
+docs/sources/**
+docs/superpowers/**

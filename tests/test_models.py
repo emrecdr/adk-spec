@@ -112,7 +112,8 @@ def test_a_fallback_moves_on_from_a_timeout_too(monkeypatch) -> None:
     monkeypatch.setenv("SPEC_MODEL", "fake")
     monkeypatch.setenv("SPEC_FALLBACK_MODEL", "fake-2")
     model = _fresh("models").build_model()
-    assert isinstance(model, FallbackModel) and sorted(model.retriable_status_codes) == [408, 429, 500, 502, 503, 504]
+    assert isinstance(model, FallbackModel)
+    assert sorted(model.retriable_status_codes) == [408, 429, 500, 502, 503, 504, 529]
 
 
 def test_the_copilot_arm_tells_litellm_what_the_factory_decided(monkeypatch, tmp_path) -> None:

@@ -577,7 +577,8 @@ and a step moves to code only where its output is a function of its input with n
   settled environment reads no attributes file of theirs (a re-run notebook reads as changed). Left until a person
   meets it, agreed with adk-review (amb #876); its narrow form is in the phase's design.
 
-- A smoke run on the Gemini arm. It needs a `GOOGLE_API_KEY`.
+- A live run on the Gemini arm's default model, `gemini-3.8-flash`: google-adk 2.17.1 ran on its lighter model, as
+  the free tier's daily limit for the default was spent.
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.
 - On Windows, what a passing test run leaves running ends when the command ends (phase 32's job object), not when the
   run does: in a change that spans several repositories, one repository's leftover runs through the next one's tests.
@@ -597,12 +598,17 @@ and a step moves to code only where its output is a function of its input with n
 - google-adk 2.15.1, taken on 8 December on offline evidence, the owner's choice over a live run first: none of its
   four fixes reaches a feature adk-spec uses (its instruction fix serves two tools adk-spec does not load), the suite
   passes unchanged, and adk-review found every request either arm sends the same as under 2.15.0 but the version
-  headers. A live run on both arms follows with the next go-ahead for live calls; Gemini's needs a `GOOGLE_API_KEY`.
+  headers. Its live run came with 2.17.1's, below.
 - google-adk 2.16.1, taken on 15 December by the owner's word ("allign yourself with current versions in codegraph &
   adk_review"), as adk-review runs it: its one breaking change, a `Workflow.retry_config` set after construction, is
   none adk-spec makes; its live-only callback change reaches no live run here; the suite passes unchanged; the same
-  LiteLLM ceiling. adk-review measured it offline and live on Copilot. Its live run here joins 2.15.1's, on both arms.
+  LiteLLM ceiling. adk-review measured it offline and live on Copilot. Its live run here came with 2.17.1's.
   It holds opentelemetry-api below codegraph's (`uv.lock` names each).
+- google-adk 2.17.1, taken on 22 December by the owner's word ("Live run now"), with adk-review, which moved first:
+  ADK adds 529 to the codes a fallback model moves on from, which the test that pins the set now says; LiteLLM's
+  new session header goes only to a LiteLLM proxy, which adk-spec never names; the same LiteLLM ceiling. Measured
+  live on both arms, the labelled set once each (`docs/measurements/2026-12-22-google-adk-2.17.1-copilot.md` and
+  `-gemini.md`), the Gemini arm on its lighter model, as the free tier's daily limit for the default was spent.
 - codegraph's reach by definition (`used_by` of each definition the reading read, in place of a file's importers):
   narrower leads for the plan (`docs/measurements/2026-12-16-codegraph-050.md`), but it changes what the plan is
   told, so a live run first (phase 42).

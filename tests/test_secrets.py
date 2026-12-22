@@ -57,6 +57,7 @@ def test_what_a_model_is_sent_and_what_is_recorded_hold_no_secret(tmp_path, monk
     assert recordings and all(AWS_KEY not in read_text(path) for path in recordings)
 
 
+# Guards RULE-002 in docs/project-records/HARD_RULES.md.
 def test_a_scrub_that_fails_sends_nothing(tmp_path, monkeypatch, capsys, fake_provider) -> None:
     from adk_spec.orchestration import plugins
 
