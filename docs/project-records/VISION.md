@@ -4,7 +4,7 @@
 
 ## Why this project exists
 
-`adk-spec` brings spec-driven development to Google ADK. It is a hybrid of OpenSpec and GitHub Spec Kit. Models draft and judge specs. Python owns the files, the gates, the approvals and the merge into one living spec for each capability.
+What `adk-spec` is and does: `CLAUDE.md`, section "What this is", and `README.md`.
 
 The problem, as `README.md` (section "What it is for") states it: a coding assistant writes code straight from a chat
 message, so what was meant gets lost, nothing records what was agreed, and nothing checks the result against it.
@@ -20,7 +20,6 @@ Not recorded yet.
 
 - Changes to application code: a person or a coding agent implements the tasks.
 - More commands: the owner's golden rule is few commands and simple flows. Extend an existing command.
-- All other non-goals: see `README.md`, section "Non-goals".
 
 ## Where it came from
 
