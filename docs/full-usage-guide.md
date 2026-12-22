@@ -385,6 +385,8 @@ What `strict` adds on top of `standard` `[Built: P13]`:
   # SPEC_MODEL=gemini-3.8-flash
   # GOOGLE_API_KEY=...
   ```
+  Google's free tier allows few requests a day for each model, and one command can make several: when it answers
+  429, name a lighter model in `SPEC_MODEL`, or in `SPEC_FALLBACK_MODEL` to move on to it by itself.
 - **Checking readiness & costs before spending `[Built]`:**
   ```bash
   adk-spec status                  # Grouped queue: Waiting on you / Ready to run / Done

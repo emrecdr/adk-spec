@@ -112,10 +112,13 @@ of the evidence, changelog or report files enters an approval's fingerprints.
   `.github/instructions/`, and `.github/workflows/copilot-setup-steps.yml` readies Copilot's cloud agent: change them
   together with this file. `.github/skills/` runs **Finishing a branch** for Copilot, whose own `simplify` and
   `code-review` passes they are; each file's part above `<!-- end shared -->` is the same in codegraph and
-  adk-review, and changes only with them.
+  adk-review, and changes only with them. It also holds the records skills (`record-decision`, `record-problem`,
+  `audit-records`), which `AGENTS.md` names for every agent.
 - Docs: designs in `docs/superpowers/specs/`, plans in `docs/superpowers/plans/`, the roadmap and every phase's state
-  in `docs/superpowers/plans/README.md`, live measurements in `docs/measurements/`. A phase is designed with the
-  owner's decisions recorded, built test first, then finished as **Finishing a branch** says.
+  in `docs/superpowers/plans/README.md`, live measurements in `docs/measurements/`, and why the project is the way it
+  is (vision, hard rules, decisions) in `docs/project-records/`, as `AGENTS.md` says. Its `tools/` and the records
+  skills are the records guide's, the same in each repository: a change to them goes to the guide. A phase is designed
+  with the owner's decisions recorded, built test first, then finished as **Finishing a branch** says.
 - `docs/reports/` and `docs/research_notes/` hold the research the project rests on. The owner's numbered files
   (`docs/reports/01-…` to `03-…`, `docs/research_notes/Spec driven framework on Google ADK/01-…` to `06-…`) are
   theirs: do not edit them.
