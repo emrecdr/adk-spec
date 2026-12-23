@@ -113,7 +113,7 @@ from ..workspace.context import (
 )
 from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
 from ..workspace.files import SAVE_AS_UTF8, NotTextError, append_text, read_text
-from ..workspace.git import DIFF_MAX_CHARS, GitError, committed_text, head, is_repository, resolves
+from ..workspace.git import DIFF_MAX_CHARS, GitError, committed_text, head, is_repository, resolves, top_of
 from ..workspace.graph import reach_text
 from ..workspace.layout import (
     BRIEF_FILE,
@@ -420,6 +420,7 @@ def _init(args: argparse.Namespace) -> int:
     else:
         workspace = Workspace.init(_unheld(Path(args.root).absolute()))
         print(f"made      {workspace.shown(workspace.home)}")
+        _where_made(workspace)
     _skill(workspace)
     _mcp(workspace)
     code = EXIT_OK
@@ -432,8 +433,24 @@ def _init(args: argparse.Namespace) -> int:
     with contextlib.suppress(ConfigError):  # a config that does not read is said by the commands that read it
         if not workspace.config().test:  # the audit of 25 November (U8): `verify` said so only after the work
             print(f"tests     none named: {NO_TEST_COMMAND}")
-    print(f'next      keep what is true in constitution.md, then run `{PROG} propose "<what you want>"`{later}')
+    # Unread, the code drafted no rule: the constitution is the template (the audit of 23 December).
+    rules = "write the project's rules in" if args.no_explore and not args.refresh else "keep what is true in"
+    print(f'next      {rules} constitution.md, then run `{PROG} propose "<what you want>"`{later}')
     return code if args.refresh else EXIT_OK
+
+
+def _where_made(workspace: Workspace) -> None:
+    """A note where `.spec` was made below a git repository's top, or in no repository. Found by the audit of 23
+    December: nothing was said, though an editor opened at the top reads neither the skill nor `.mcp.json` from
+    here, and `verify` and the code reading need git."""
+    try:
+        top = top_of(workspace.root)
+    except GitError:  # git cannot say: nothing to note
+        return
+    if top is None:
+        print("note      no git repository here: `verify` and the code reading need one (`git init`)")
+    elif top.resolve() != workspace.root.resolve():
+        print(f"note      {top} is the git repository's top: an editor opened there reads neither file written here")
 
 
 def _skill(workspace: Workspace) -> None:

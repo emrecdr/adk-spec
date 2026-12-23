@@ -241,6 +241,12 @@ def is_repository(root: Path, *, trust: bool = True) -> bool:
     return _answered(root, "rev-parse", "--is-inside-work-tree", trust=trust) == "true"
 
 
+def top_of(root: Path, *, trust: bool = True) -> Path | None:
+    """The top folder of the git work tree `root` is in, or None where it is in none."""
+    held = _answered(root, "rev-parse", "--show-toplevel", trust=trust)
+    return Path(held) if held else None
+
+
 def resolves(root: Path, ref: str, *, trust: bool = True) -> str | None:
     """The full ID of the commit `ref` names in `root`, or nothing where it names none. A name that starts with a
     hyphen is an option to git and a revision to nobody."""

@@ -441,3 +441,31 @@ def test_the_copy_for_antigravity_is_refreshed_never_made_and_no_part_of_the_cod
     write_text(tmp_path / copy, older + "Mine.\n")
     assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
     assert f"kept      {copy}: not the text adk-spec wrote" in capsys.readouterr().out
+
+
+def test_init_below_a_repository_s_top_says_where_the_top_is(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: made in a subfolder, `.spec`, the skill and `.mcp.json` were written there
+    and nothing was said, though an editor opened at the repository's top reads neither file."""
+    repository(tmp_path)
+    below = tmp_path / "pkg" / "sub"
+    below.mkdir(parents=True)
+    capsys.readouterr()
+    assert run(below, "init", "--no-explore") == 0
+    out = capsys.readouterr().out
+    assert "note      " in out and "is the git repository's top" in out and "reads neither" in out, out
+
+
+def test_init_with_no_repository_says_what_needs_one(tmp_path, capsys) -> None:
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--no-explore") == 0
+    assert "note      no git repository here: `verify` and the code reading need one" in capsys.readouterr().out
+
+
+def test_init_at_a_repository_s_top_notes_nothing_and_without_a_reading_names_the_empty_rules(tmp_path, capsys) -> None:
+    """With `--no-explore` nothing was drafted: the step names the rules to write, not "keep what is true"."""
+    repository(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--no-explore") == 0
+    out = capsys.readouterr().out
+    assert "note      " not in out
+    assert "next      write the project's rules in constitution.md" in out, out
