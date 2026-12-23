@@ -788,3 +788,26 @@ def test_validate_counts_the_warnings_that_block_an_approval(tmp_path, capsys) -
     capsys.readouterr()
     assert run(tmp_path, "validate") == 0
     assert "0 errors, 1 warning (1 blocks an approval)" in capsys.readouterr().out
+
+
+def test_a_rebase_of_a_delta_as_approved_says_it_replaces_what_moved(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: rebased with its delta untouched, approved and archived again, a change
+    replaced what another had archived into the living spec, and only the review's diff showed it."""
+    seeded(tmp_path)
+    approved(tmp_path)
+    write_text(tmp_path / ".spec/specs/auth/spec.md", SPEC.replace("after five failed", "after nine failed"))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0
+    out = capsys.readouterr().out
+    assert "note      REQ-AUTH-002 changed in the living spec, and the delta is as approved" in out, out
+
+
+def test_a_rebase_of_a_delta_updated_since_says_no_such_note(tmp_path, capsys) -> None:
+    seeded(tmp_path)
+    approved(tmp_path)
+    write_text(tmp_path / ".spec/specs/auth/spec.md", SPEC.replace("after five failed", "after nine failed"))
+    delta = tmp_path / ".spec/changes/passkeys/specs/auth/spec.md"
+    write_text(delta, read_text(delta).replace("after three failed", "after four failed"))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0
+    assert "as approved" not in capsys.readouterr().out

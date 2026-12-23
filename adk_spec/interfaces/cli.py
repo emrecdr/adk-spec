@@ -952,8 +952,30 @@ def _rebase(args: argparse.Namespace) -> int:
         workspace.save_state(reopened(state, bases=held))
         if state.approval is not None:
             print("the approval is void: the bases were recorded anew")
+            _as_approved(
+                workspace, state, [req for req in sorted(held) if state.bases.get(req) not in (None, held[req])]
+            )
     _say_next(workspace, args.id, living)  # it ends on what comes next, as every command that moves a change does
     return EXIT_OK
+
+
+def _as_approved(workspace: Workspace, state: ChangeState, moved: list[str]) -> None:
+    """A note where requirements `moved` in the living spec and no delta of the change was edited since its
+    approval: approved again as it is, the delta replaces what moved. Found by the audit of 23 December: so a change
+    replaced what another had archived, and only the review's diff showed it."""
+    approval = state.approval
+    files = approval_files(workspace.approval_texts(state.id))
+    deltas = {path: mark for path, mark in files.items() if path.startswith(f"{SPECS}/")}
+    if (
+        moved
+        and approval is not None
+        and deltas
+        and all(approval.files.get(path) == mark for path, mark in deltas.items())
+    ):
+        print(
+            f"note      {', '.join(moved)} changed in the living spec, and the delta is as approved: approved again as "
+            "it is, it replaces that change"
+        )
 
 
 def _based(workspace: Workspace, change_id: str, living: dict[str, Spec]) -> None:
