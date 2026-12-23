@@ -154,7 +154,7 @@ keep_runs = 20
 exclude = ["vendor/**", "**/*.pem", "*.key", "config/production.yaml"]
 
 # Phase 9 [Built]: only a test command you write here is ever run by verify: a list, run with no shell, and only
-# once committed (phase 45: from a terminal too; the tests never see your provider's key)
+# once committed (phase 45: from a terminal too; the tests never see GOOGLE_API_KEY or GEMINI_API_KEY)
 [verify]
 test = ["uv", "run", "pytest", "-q"]
 timeout = 900

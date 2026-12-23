@@ -14,13 +14,12 @@ from __future__ import annotations
 
 import re
 
+#: The words of a secret a person chooses, which may be any words. A token, a key or a secret a machine makes.
+_CHOSEN_WORDS = r"passw(?:or)?d|pwd|pass_?phrase"
 #: The words a secret goes by: what the name of a named value holds, and what a value holds that only names a secret,
 #: `"OPENAI_API_KEY"` or `"Show password"`. Read by adk-spec's audit, and reproduced: a passphrase, credentials and each
 #: key past the API key reached the model and were named by no rule, AWS's own `"SecretAccessKey": "..."` among them.
-#: Brought over from adk-review's `a2d64e8`, with its measurement.
-#: Brought over from adk-review's `fb3e92a`: the words of a secret a person chooses, which may be any words. A token,
-#: a key or a secret a machine makes.
-_CHOSEN_WORDS = r"passw(?:or)?d|pwd|pass_?phrase"
+#: Brought over from adk-review, with its measurement.
 SECRET_WORDS = (
     _CHOSEN_WORDS + r"|api[_-]?key|secret|token|credentials?|secret[_-]?key|private[_-]?key|signing[_-]?key"
     r"|encryption[_-]?key|master[_-]?key|client[_-]?key|access[_-]?key"

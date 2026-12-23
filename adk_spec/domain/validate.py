@@ -12,7 +12,7 @@ from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
 from .brief_md import MARKER_BUDGET, asks, malformed, marker_lines
-from .ids import REQ_ID, capability_of, requirement_id, slug_problem
+from .ids import REQ_ID, capability_of, slug_problem
 from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup, updated
 from .spec_md import fingerprint, render_requirement
 
@@ -102,10 +102,14 @@ def _of_requirement(req: Requirement, capability: str) -> list[Finding]:
     found = []
     number = req.id.removeprefix(f"REQ-{capability.upper()}-")
     if number != req.id and number.isdecimal() and capability_of(req.id) is None:
-        # Found by the audit of 23 December: the capability is right and the number short, as `REQ-AUTH-1`.
-        should = requirement_id(capability, int(number))
+        # Found by the audit of 23 December: the capability is right and the number short, as `REQ-AUTH-1`. No ID is
+        # named for it: the one padded with zeros may be another's, or retired (the code review of phase 45).
         found.append(
-            finding("spec.id-capability", f"{req.id}: a requirement's number has three digits or more, as {should}.")
+            finding(
+                "spec.id-capability",
+                f"{req.id}: a requirement's number has three digits or more, as REQ-{capability.upper()}-<NNN>, one "
+                f"no requirement of `{capability}` holds or held.",
+            )
         )
     elif capability_of(req.id) != capability:
         found.append(

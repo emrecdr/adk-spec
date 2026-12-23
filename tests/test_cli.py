@@ -912,7 +912,9 @@ def test_validate_in_a_pull_request_names_no_requirement_the_same_pull_request_p
     assert "spec.evidence-touched::REQ-AUTH-001" in out and "REQ-AUTH-002 was proved" not in out, out
 
 
-def test_validate_in_a_pull_request_with_no_evidence_kept_says_nothing_of_its_base(tmp_path, capsys, monkeypatch) -> None:
+def test_validate_in_a_pull_request_with_no_evidence_kept_says_nothing_of_its_base(
+    tmp_path, capsys, monkeypatch
+) -> None:
     """Found by the code review of phase 45: with no evidence kept, there is nothing a base would name, and every
     shallow run said the base was missing."""
     from conftest import repository
@@ -924,3 +926,47 @@ def test_validate_in_a_pull_request_with_no_evidence_kept_says_nothing_of_its_ba
     capsys.readouterr()
     assert run(tmp_path, "validate") == 0
     assert "ci.base-unread" not in capsys.readouterr().out
+
+
+def test_validate_in_a_pull_request_says_why_git_could_not_read_the_base(tmp_path, capsys, monkeypatch) -> None:
+    """Found by the code review of phase 45: git refusing the clone, its owner say, was reported as a base not
+    fetched, with the wrong fix."""
+    from conftest import repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+    from adk_spec.interfaces import cli
+    from adk_spec.workspace.git import GitError
+
+    seeded(tmp_path)
+    proof = Proof("REQ-AUTH-002", ".", "src/auth.py", "older", "2026-12-01T10:00:00+00:00", "x = 1")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [proof]))
+    repository(tmp_path, {"src/auth.py": "x = 1\n"})
+
+    def refused(*_args, **_held):
+        raise GitError("git rev-parse failed: detected dubious ownership")
+
+    monkeypatch.setattr(cli, "changed_from", refused)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    capsys.readouterr()
+    run(tmp_path, "validate")
+    out = capsys.readouterr().out
+    assert "dubious ownership" in out and "fetch-depth" not in out, out
+
+
+def test_a_rebase_note_reads_only_the_delta_of_what_moved(tmp_path, capsys) -> None:
+    """Found by the code review of phase 45: an edit of another capability's delta took the note away, though the
+    delta of what moved was as approved."""
+    ws = seeded(tmp_path)
+    ws.write_specs({"billing": parse_spec(SPEC.replace("# auth", "# billing").replace("REQ-AUTH", "REQ-BILLING"))})
+    billing = DELTA.replace("# Delta: auth", "# Delta: billing").replace("REQ-AUTH", "REQ-BILLING")
+    write_text(tmp_path / ".spec/changes/passkeys/specs/billing/spec.md", billing)
+    served = ("REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001", "REQ-BILLING-004", "REQ-BILLING-002", "REQ-BILLING-001")
+    write_text(tmp_path / ".spec/changes/passkeys/tasks.md", tasks_for(*served))
+    approved(tmp_path)
+    delta = tmp_path / ".spec/changes/passkeys/specs/billing/spec.md"
+    write_text(delta, read_text(delta).replace("after three failed", "after four failed"))
+    write_text(tmp_path / ".spec/specs/auth/spec.md", SPEC.replace("after five failed", "after nine failed"))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0
+    assert "note      REQ-AUTH-002 changed in the living spec, and the delta is as approved" in capsys.readouterr().out

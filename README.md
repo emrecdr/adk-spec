@@ -555,7 +555,8 @@ so you can ask for a change in the chat and have the assistant implement it. App
 terminal. `verify` runs only a test command committed in `.spec/config.toml`, from a terminal too, and the tool diffs
 from the approval's base: an assistant that edits the test command cannot have it run, and `--base` stays a
 terminal's. The command still runs your project's own test files, which the assistant may have written: that is what
-verifying the work means. The tests are never given your provider's key (`GOOGLE_API_KEY`, `GEMINI_API_KEY`).
+verifying the work means. The tests are never given `GOOGLE_API_KEY` or `GEMINI_API_KEY`; the Copilot arm's token
+stays a file on your disk, which they can read.
 
 `adk-spec init` adds the server to `.mcp.json` beside `.spec/`, your repository's root in most projects, which VS
 Code (GitHub Copilot's agent mode) and Claude Code read when you open that folder: commit it with `.spec/`. The entry is the same on every machine, so no path is written
@@ -826,7 +827,7 @@ with `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`). `.env.example` lists t
   your reason. Only the command you wrote and committed is run, as the list of words you wrote, with no shell to read
   it: an edit not committed yet is refused, so commit it first. Another repository of the change runs the command in
   its own `.spec/config.toml`, where it has one. The tests are not given the variables adk-spec's own `.env` set, nor
-  your provider's key (`GOOGLE_API_KEY`, `GEMINI_API_KEY`) from your shell.
+  `GOOGLE_API_KEY` or `GEMINI_API_KEY` from your shell; the Copilot arm's token stays a file on your disk.
   A run is judged by its own exit, and whatever it started, a server say, is stopped when it ends, as on Ctrl-C
   (on Windows, when `verify` ends, by a job object that also ends a killed MCP server's commands).
   A `verify` stopped from outside, by a closed terminal, a `kill` or a cancelled tool call, stops its tests too.

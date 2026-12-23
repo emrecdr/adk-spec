@@ -291,7 +291,10 @@ def test_a_requirement_number_too_short_is_named_as_such() -> None:
     when the capability is right and the number needs three digits."""
     found = validate_spec(parse_spec(SPEC.replace("REQ-AUTH-001", "REQ-AUTH-1")))
     said = [one.message for one in found if one.code == "spec.id-capability"]
-    assert said == ["REQ-AUTH-1: a requirement's number has three digits or more, as REQ-AUTH-001."], said
+    assert said == [
+        "REQ-AUTH-1: a requirement's number has three digits or more, as REQ-AUTH-<NNN>, one no requirement of `auth` "
+        "holds or held."
+    ], said
 
 
 def test_each_open_point_names_its_line() -> None:

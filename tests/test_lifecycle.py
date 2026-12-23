@@ -187,7 +187,8 @@ def test_a_draft_with_nothing_else_owed_is_sent_to_its_approval_which_checks_fir
         (DRAFT, [NO_BASE], "you"),
         (DRAFT, [], "you"),  # an approval is a person's decision
         (approved(), [], "you"),  # the work itself
-        (approved("standard").model_copy(update={"status": "verified"}), [], "run"),
+        # The archive is the person's, as the approval is (the code review of phase 45; RULE-003).
+        (approved("standard").model_copy(update={"status": "verified"}), [], "you"),
         (approved().model_copy(update={"status": "archived"}), [], "done"),
     ],
 )
@@ -463,7 +464,9 @@ def test_the_open_points_are_counted_in_the_next_step() -> None:
 def test_every_task_ticked_sends_the_change_to_its_closing_command() -> None:
     """Found by the audit of 23 December: with every box ticked, the step still said to implement tasks.md."""
     approved = approve(DRAFT, files={"a": "1"}, by="ana", at=AT)
-    assert next_step(approved, [], [], finished=True) == Step("run", "run `adk-spec archive passkeys`")
+    assert next_step(approved, [], [], finished=True) == Step("you", "run `adk-spec archive passkeys`")
+    standard = approve(DRAFT.model_copy(update={"tier": "standard"}), files={"a": "1"}, by="ana", at=AT)
+    assert next_step(standard, [], [], finished=True) == Step("run", "run `adk-spec verify passkeys`")
     assert phrase(approved, [], []).startswith("implement tasks.md")
 
 
@@ -478,3 +481,17 @@ def test_an_empty_section_of_a_brief_with_its_delta_written_is_not_sent_to_write
     brief.md and specs/<capability>/spec.md."""
     empty = Finding(severity="ERROR", code="brief.section-empty", message="m", path="brief.md")
     assert phrase(DRAFT, [empty], []) == "fix what `adk-spec validate passkeys` lists"
+
+
+@pytest.mark.parametrize(
+    ("codes", "said"),
+    [
+        (("brief.section-empty", "change.no-deltas"), "write brief.md and specs/<capability>/spec.md, then run"),
+        (("change.no-deltas",), "write specs/<capability>/spec.md, then run"),
+        (("change.missing-brief",), "write brief.md, then run"),
+    ],
+)
+def test_a_change_not_written_yet_is_told_to_write_what_it_lacks(codes, said) -> None:
+    """Found by the code review of phase 45: a draft with its brief and no delta was told to write its brief."""
+    found = [Finding(severity="ERROR", code=code, message="m") for code in codes]
+    assert phrase(DRAFT, [*found, MARKER], []).startswith(said), phrase(DRAFT, [*found, MARKER], [])

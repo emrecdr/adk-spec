@@ -469,29 +469,28 @@ def _of_the_plan(found: Finding) -> bool:
 _FIX_THE_CHECK = "fix what reports/check.md lists, then run `adk-spec approve {cid}`"
 #: What a person does about what the files themselves block.
 _FIX_THE_FILES = "fix what `adk-spec validate {cid}` lists"
-#: The step where every ERROR is of one known kind, in place of "fix what validate lists", which sent a person round
-#: (the audit of 23 December): the kinds, those of them one of which it needs, and the phrase, in which `{cid}` is the
-#: change.
-_FIX_BY_KIND: tuple[tuple[frozenset[str], frozenset[str], str], ...] = (
-    (
-        frozenset({"delta.base-stale"}),
-        frozenset({"delta.base-stale"}),
-        "a living spec changed under the delta: update the delta to it as it stands, then run `adk-spec rebase {cid}`",
-    ),
-    (  # a change made and not written yet: its brief or its delta missing, not only a section of its brief
-        frozenset({"brief.section-empty", "change.missing-brief", "change.no-deltas"}),
-        frozenset({"change.missing-brief", "change.no-deltas"}),
-        "write brief.md and specs/<capability>/spec.md, then run `adk-spec validate {cid}`",
-    ),
-)
+#: The step where a living spec moved under the delta, in place of "fix what validate lists", which sent a person
+#: round (the audit of 23 December).
+_REBASE = "a living spec changed under the delta: update the delta to it as it stands, then run `adk-spec rebase {cid}`"
+#: What a change not written yet lacks: each file a person writes, by the ERRORs that say it is missing or empty.
+_LACKS = {
+    "brief.md": frozenset({"brief.section-empty", "change.missing-brief"}),
+    "specs/<capability>/spec.md": frozenset({"change.no-deltas"}),
+}
+_UNWRITTEN = frozenset().union(*_LACKS.values())
 
 
 def _fix_the_files(cid: str, findings: Sequence[Finding]) -> str:
-    """What a person does about the ERRORs of a change's files: their own step where every one is of the kinds that
-    have one, and one of those it needs is among them; else what `validate` lists."""
+    """What a person does about the ERRORs of a change's files: their own step where they are all of a kind that has
+    one, a delta whose living spec moved or a change not written yet, its brief or its delta missing; else what
+    `validate` lists (the audit of 23 December, and its code review: a brief written, the delta alone was lacking)."""
     errors = {found.code for found in findings if found.severity == "ERROR"}
-    known = (phrase for kinds, needs, phrase in _FIX_BY_KIND if errors <= kinds and errors & needs)
-    return next(known, _FIX_THE_FILES).format(cid=cid)
+    if errors == {"delta.base-stale"}:
+        return _REBASE.format(cid=cid)
+    if errors <= _UNWRITTEN and errors & {"change.missing-brief", "change.no-deltas"}:
+        lacked = [name for name, codes in _LACKS.items() if errors & codes]
+        return f"write {' and '.join(lacked)}, then run `adk-spec validate {cid}`"
+    return _FIX_THE_FILES.format(cid=cid)
 
 
 #: What holds a draft, the first that applies first: the code of what holds it, who acts on it, and the phrase, in which
@@ -534,8 +533,8 @@ def _after_approval(
         return Step("you", _fix_the_files(cid, findings))
     if state.status == "verified" and drifted and DEMANDS[state.tier].verified:
         return Step("run", f"run `adk-spec verify {cid}` again: the work changed since it was verified")
-    if state.status == "verified":
-        return Step("run", f"run `adk-spec archive {cid}`")
+    if state.status == "verified":  # the archive is the person's, as the approval is (RULE-003)
+        return Step("you", f"run `adk-spec archive {cid}`")
     why = f'`adk-spec verify {cid} --override "<why>"`'
     if state.verification and not state.verification.tests_passed:
         return Step("you", f"the tests failed: fix them and run `adk-spec verify {cid}`, or {why}")
@@ -548,8 +547,11 @@ def _after_approval(
 def _the_work(state: ChangeState, finished: bool) -> Step:
     """The step of an approved change whose work is not judged yet: the tasks, then the command its work ends on, or
     that command alone where every task is ticked (found by the audit of 23 December: "implement tasks.md" still)."""
-    last = f"`adk-spec {DEMANDS[state.tier].closing} {state.id}`"
-    return Step("run", f"run {last}") if finished else Step("you", f"implement tasks.md, then run {last}")
+    closing = DEMANDS[state.tier].closing
+    last = f"`adk-spec {closing} {state.id}`"
+    if not finished:
+        return Step("you", f"implement tasks.md, then run {last}")
+    return Step("you" if closing == "archive" else "run", f"run {last}")  # the archive is the person's (RULE-003)
 
 
 #: How many unmet requirements the next step names; `reports/remaining.md` holds every one.

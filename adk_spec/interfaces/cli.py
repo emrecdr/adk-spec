@@ -43,6 +43,7 @@ from ..domain.context_md import (
 from ..domain.convert import by_id, kept_ids, questions_of, render_design, revision, slug_of, to_findings, to_tasks
 from ..domain.delta_md import render_delta
 from ..domain.evidence_md import kept, render_evidence
+from ..domain.ids import capability_of
 from ..domain.lifecycle import (
     DEMANDS,
     Step,
@@ -871,8 +872,8 @@ def _pull_request(workspace: Workspace) -> tuple[frozenset[str] | None, list[Fin
         changed = changed_from(workspace.root, f"origin/{base}")
         if changed is None:
             changed = changed_from(workspace.root, base)
-    except GitError:
-        changed = None
+    except GitError as exc:  # the code review of phase 45: a refusal of git's is no base left unfetched
+        return None, [finding("ci.base-unread", f"git could not read the pull request's base `{base}`: {exc}.")]
     if changed is None:
         why = f"The pull request's base `{base}` is not in this clone: check out with `fetch-depth: 0`"
         return None, [finding("ci.base-unread", f"{why} to have the verified requirements it reaches named.")]
@@ -1016,7 +1017,10 @@ def _rebase(args: argparse.Namespace) -> int:
         if state.approval is not None:
             print("the approval is void: the bases were recorded anew")
             edited = approval_stale(state, approval_files(workspace.approval_texts(args.id)))
-            if moved and not any(path.startswith(f"{SPECS}/") for path in edited):  # the audit of 23 December
+            # Each delta of what moved as approved (the audit of 23 December, and its code review: another's edit
+            # took the note away).
+            deltas = {f"{SPECS}/{capability_of(req_id)}/{SPEC_FILE}" for req_id in moved}
+            if moved and not deltas & set(edited):
                 print(
                     f"note      {', '.join(moved)} changed in the living spec, and the delta is as approved: approved "
                     "again as it is, it replaces that change"
