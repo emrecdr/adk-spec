@@ -15,8 +15,13 @@ from __future__ import annotations
 import re
 
 #: The words a secret goes by: what the name of a named value holds, and what a value holds that only names a secret,
-#: `"OPENAI_API_KEY"` or `"Show password"`.
-SECRET_WORDS = r"api[_-]?key|secret|token|passw(?:or)?d|pwd"
+#: `"OPENAI_API_KEY"` or `"Show password"`. Read by adk-spec's audit, and reproduced: a passphrase, credentials and each
+#: key past the API key reached the model and were named by no rule, AWS's own `"SecretAccessKey": "..."` among them.
+#: Brought over from adk-review's `a2d64e8`, with its measurement.
+SECRET_WORDS = (
+    r"api[_-]?key|secret|token|passw(?:or)?d|pwd|pass_?phrase|credentials?|private[_-]?key|signing[_-]?key"
+    r"|encryption[_-]?key|master[_-]?key|client[_-]?key|access[_-]?key"
+)
 #: (kind, pattern, replacement).
 #: The name a secret goes by, prefixed and suffixed as code spells it (`DB_PASSWORD`, `client_secret`, `SECRET_KEY`),
 #: never inside a longer word: `tokenizer` names none. Its suffix is possessive: what follows a name in every shape,
