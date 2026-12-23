@@ -469,13 +469,35 @@ def _of_the_plan(found: Finding) -> bool:
 _FIX_THE_CHECK = "fix what reports/check.md lists, then run `adk-spec approve {cid}`"
 #: What a person does about what the files themselves block.
 _FIX_THE_FILES = "fix what `adk-spec validate {cid}` lists"
+#: The step where every ERROR is of one known kind, in place of "fix what validate lists", which sent a person round
+#: (the audit of 23 December): the kinds, and the phrase, in which `{cid}` is the change.
+_FIX_BY_KIND: tuple[tuple[frozenset[str], str], ...] = (
+    (
+        frozenset({"delta.base-stale"}),
+        "a living spec changed under the delta: update the delta to it as it stands, then run `adk-spec rebase {cid}`",
+    ),
+    (
+        frozenset({"brief.section-empty", "change.missing-brief", "change.no-deltas"}),
+        "write brief.md and specs/<capability>/spec.md, then run `adk-spec validate {cid}`",
+    ),
+)
+
+
+def _fix_the_files(cid: str, findings: Sequence[Finding]) -> str:
+    """What a person does about the ERRORs of a change's files: their own step where every one is of a kind that has
+    one, else what `validate` lists."""
+    errors = {found.code for found in findings if found.severity == "ERROR"}
+    known = (phrase for kinds, phrase in _FIX_BY_KIND if errors and errors <= kinds)
+    return next(known, _FIX_THE_FILES).format(cid=cid)
+
+
 #: What holds a draft, the first that applies first: the code of what holds it, who acts on it, and the phrase, in
 #: which `{cid}` is the change. An ERROR comes before everything, since the files it is in will change; an open
 #: point before the plan, since its answer shapes the design and the tasks; and the plan before the check, which
 #: reads it. A check that is missing or stale holds nothing: the approval makes it.
 _HOLDS: tuple[tuple[str, Actor, str], ...] = (
     (_ERROR, "you", _FIX_THE_FILES),
-    ("brief.marker-unresolved", "you", "settle the open point in brief.md, then {after}"),
+    ("brief.marker-unresolved", "you", "settle {points} in brief.md, then {after}"),
     (_PLAN, "run", "run `adk-spec plan {cid}`"),
     ("check.blocking", "you", _FIX_THE_CHECK),
 )
@@ -488,7 +510,12 @@ _HOLDS_READ_FIRST = tuple(_READ_FIRST if hold[0] == _PLAN else hold for hold in 
 
 
 def _after_approval(
-    state: ChangeState, findings: Sequence[Finding], stale: Sequence[str], check: Sequence[Finding], drifted: bool
+    state: ChangeState,
+    findings: Sequence[Finding],
+    stale: Sequence[str],
+    check: Sequence[Finding],
+    drifted: bool,
+    finished: bool,
 ) -> Step:
     """The next step of a change that was approved: approved again where its files changed since, and then the
     work, its verification and its archive."""
@@ -501,7 +528,7 @@ def _after_approval(
     if stale:  # the edit that voided the approval made a check stale as well, which the approval makes again
         return Step("you", f"{', '.join(stale)} changed since the approval: run `adk-spec approve {cid}` again")
     if any(found.severity == "ERROR" for found in findings):  # a base that moved, a spec that no longer reads
-        return Step("you", _FIX_THE_FILES.format(cid=cid))
+        return Step("you", _fix_the_files(cid, findings))
     if state.status == "verified" and drifted and DEMANDS[state.tier].verified:
         return Step("run", f"run `adk-spec verify {cid}` again: the work changed since it was verified")
     if state.status == "verified":
@@ -512,9 +539,14 @@ def _after_approval(
     if state.verification and not state.verification.judged:  # the code review of phase 31: verify again ended alike
         test = f"set [verify] test in .spec/config.toml and run `adk-spec verify {cid}`"
         return Step("you", f"nothing was judged and no test ran: {test}, or {why}")
-    if unmet := _unmet(state):
-        return unmet
-    return Step("you", f"implement tasks.md, then run `adk-spec {DEMANDS[state.tier].closing} {cid}`")
+    return _unmet(state) or _the_work(state, finished)
+
+
+def _the_work(state: ChangeState, finished: bool) -> Step:
+    """The step of an approved change whose work is not judged yet: the tasks, then the command its work ends on, or
+    that command alone where every task is ticked (found by the audit of 23 December: "implement tasks.md" still)."""
+    last = f"`adk-spec {DEMANDS[state.tier].closing} {state.id}`"
+    return Step("run", f"run {last}") if finished else Step("you", f"implement tasks.md, then run {last}")
 
 
 #: How many unmet requirements the next step names; `reports/remaining.md` holds every one.
@@ -543,14 +575,16 @@ def next_step(
     check: Sequence[Finding] = (),
     drifted: bool = False,
     started: bool = False,
+    finished: bool = False,
 ) -> Step:
     """What happens next with a change, and who makes it happen. `check` is what `check_blockers` gives for it,
-    `drifted` whether the work changed since it was verified, and `started` whether a task of it is ticked."""
+    `drifted` whether the work changed since it was verified, `started` whether a task of it is ticked, and
+    `finished` whether every one is."""
     cid = state.id
     if state.status == "archived":
         return Step("done", "nothing: archived")
     if state.status in ("approved", "verified"):
-        return _after_approval(state, findings, stale, check, drifted)
+        return _after_approval(state, findings, stale, check, drifted, finished)
     # What `plan` settles holds a draft after an open point, whose answer the plan waits for, not before it.
     plan = [found for found in findings if settled_by_plan(found, started=started)]
     held = {found.code for found in (*findings, *check)} | ({_PLAN} if plan else set())
@@ -560,9 +594,13 @@ def next_step(
     holds = _HOLDS_READ_FIRST if DEMANDS[state.tier].read_first else _HOLDS
     rest = [phrase for code, _actor, phrase in holds[_POINT + 1 :] if code in held]
     after = rest[0].format(cid=cid) if rest else f"run `adk-spec approve {cid}`"
+    count = sum(found.code == "brief.marker-unresolved" for found in findings)
+    points = "the open point" if count == 1 else f"the {count} open points"
     for code, actor, phrase in holds:
+        if code == _ERROR and code in held:
+            return Step(actor, _fix_the_files(cid, findings))
         if code in held:
-            return Step(actor, phrase.format(cid=cid, after=after))
+            return Step(actor, phrase.format(cid=cid, after=after, points=points))
     # What blocks an approval and has no step of its own. A check the approval makes itself is no such thing.
     left = [owed for owed in check if owed.code not in _MADE_BY_APPROVAL]
     if approve_blockers(state, findings) or check_stops(left):

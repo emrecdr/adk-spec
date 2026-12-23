@@ -11,7 +11,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
-from .brief_md import MARKER_BUDGET, asks, malformed, markers
+from .brief_md import MARKER_BUDGET, asks, malformed, marker_lines, markers
 from .ids import REQ_ID, capability_of, slug_problem
 from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup
 from .spec_md import fingerprint, render_requirement
@@ -389,9 +389,11 @@ def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[
                 "request is not ready: settle some with its author first.",
             )
         )
-    found += [
-        finding("brief.marker-unresolved", f"The brief leaves a point open: {marker}. Settle it, then remove it.")
-        for marker in open_points
+    found += [  # each at its line: found by the audit of 23 December, three printed as one with no place
+        finding(
+            "brief.marker-unresolved", f"The brief leaves a point open: {marker}. Settle it, then remove it.", line=at
+        )
+        for at, marker in marker_lines(raw)
     ]
     return found
 

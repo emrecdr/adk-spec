@@ -8,6 +8,7 @@ from samples import BRIEF, DELTA, SPEC, TASKS
 
 from adk_spec.domain.delta_md import parse_delta
 from adk_spec.domain.lifecycle import (
+    Step,
     approval_files,
     approval_stale,
     approve,
@@ -442,3 +443,35 @@ def test_each_lifecycle_step_writes_a_record_that_reads_back() -> None:
 
     for state in (reopened(DRAFT, bases={"REQ-AUTH-002": "f"}), approve(DRAFT, files={"a": "1"}, by="ana", at=AT)):
         assert ChangeState.model_validate_json(state.model_dump_json()) == state
+
+
+STALE_BASE = Finding(severity="ERROR", code="delta.base-stale", message="m", path="specs/auth/spec.md")
+
+
+def test_a_delta_whose_living_spec_moved_is_sent_to_the_review_and_the_rebase() -> None:
+    """Found by the audit of 23 December: "fix what validate lists" sent a person round, when the step was known:
+    read the review, update the delta, rebase. Before the approval and after it."""
+    want = "update the delta to it as it stands, then run `adk-spec rebase passkeys`"
+    assert want in phrase(DRAFT, [STALE_BASE], [])
+    assert want in phrase(approve(DRAFT, files={"a": "1"}, by="ana", at=AT), [STALE_BASE], [])
+
+
+def test_a_change_just_made_is_told_which_files_to_write() -> None:
+    """After `new`, its brief names no capability and it has no delta: the files to write, not "fix what validate
+    lists"."""
+    empty = Finding(severity="ERROR", code="brief.section-empty", message="m", path="brief.md")
+    no_delta = Finding(severity="ERROR", code="change.no-deltas", message="m", path="specs")
+    said = phrase(DRAFT, [empty, no_delta, NO_TASKS], [])
+    assert said.startswith("write brief.md and specs/<capability>/spec.md"), said
+
+
+def test_the_open_points_are_counted_in_the_next_step() -> None:
+    assert phrase(DRAFT, [MARKER], []).startswith("settle the open point in brief.md")
+    assert phrase(DRAFT, [MARKER, MARKER, MARKER], []).startswith("settle the 3 open points in brief.md")
+
+
+def test_every_task_ticked_sends_the_change_to_its_closing_command() -> None:
+    """Found by the audit of 23 December: with every box ticked, the step still said to implement tasks.md."""
+    approved = approve(DRAFT, files={"a": "1"}, by="ana", at=AT)
+    assert next_step(approved, [], [], finished=True) == Step("run", "run `adk-spec archive passkeys`")
+    assert phrase(approved, [], []).startswith("implement tasks.md")

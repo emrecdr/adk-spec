@@ -777,3 +777,14 @@ def test_in_a_pipe_a_finding_comes_before_the_refusal_that_points_at_it(tmp_path
     done = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
     said = done.stdout.decode("utf-8")
     assert done.returncode == 1 and said.index("change.missing-brief") < said.index("is not approved"), said
+
+
+def test_validate_counts_the_warnings_that_block_an_approval(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: open points are warnings that block the approval, so `validate` passed and
+    `approve` refused, with nothing to say why."""
+    seeded(tmp_path)
+    brief = tmp_path / ".spec/changes/passkeys/brief.md"
+    write_text(brief, read_text(brief).replace("Browsers in scope support WebAuthn.", "[NEEDS CLARIFICATION: Which?]"))
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    assert "0 errors, 1 warning (1 blocks an approval)" in capsys.readouterr().out

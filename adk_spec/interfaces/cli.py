@@ -618,10 +618,15 @@ class Assessed:
     @property
     def step(self) -> Step:
         """What happens next with the change, and who makes it happen."""
-        tasks = self.loaded.change.tasks or ()
-        started = any(task.done for group in tasks for task in group.tasks)
+        ticked = [task.done for group in self.loaded.change.tasks or () for task in group.tasks]
         return next_step(
-            self.state, self.findings, self.stale, check=self.unchecked, drifted=self.drifted, started=started
+            self.state,
+            self.findings,
+            self.stale,
+            check=self.unchecked,
+            drifted=self.drifted,
+            started=any(ticked),
+            finished=bool(ticked) and all(ticked),
         )
 
 
@@ -773,6 +778,7 @@ def _validate(args: argparse.Namespace) -> int:
                 path=f"{ROOT_NAME}/{CONSTITUTION}",
             )
         )
+    blocking = 0
     for change_id in [args.id] if args.id else workspace.changes():
         try:
             state = workspace.state(change_id)
@@ -785,6 +791,8 @@ def _validate(args: argparse.Namespace) -> int:
         if state.status != "archived":  # folded in, an archived change's delta has no base now: nothing to check
             assessed = _assessed(workspace, change_id, living, drift=False)
             found += assessed.findings + _gated(workspace, assessed) + workspace.unread(change_id)
+            if owes_approval(state, assessed.stale):  # a warning that blocks it, counted: the audit of 23 December
+                blocking += sum(held.severity == "WARNING" for held in approve_blockers(state, assessed.findings))
     found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
     stops = failed(found, strict=args.strict)
     if args.json:
@@ -800,7 +808,8 @@ def _validate(args: argparse.Namespace) -> int:
     severities = Counter(held.severity for held in found)
     notes = severities["INFO"]  # counted where printed (the audit of 25 November, U10)
     said = f", {counted(notes, 'note')}" if notes else ""
-    print(f"{counted(severities['ERROR'], 'error')}, {counted(severities['WARNING'], 'warning')}{said}")
+    held = f" ({blocking} {'blocks' if blocking == 1 else 'block'} an approval)" if blocking else ""
+    print(f"{counted(severities['ERROR'], 'error')}, {counted(severities['WARNING'], 'warning')}{held}{said}")
     if github:
         print(f"::{token}::")
         _annotated(workspace, found, failed=stops)

@@ -290,3 +290,14 @@ def test_a_requirement_number_too_short_is_named_as_such() -> None:
     found = validate_spec(parse_spec(SPEC.replace("REQ-AUTH-001", "REQ-AUTH-1")))
     said = [one.message for one in found if one.code == "spec.id-capability"]
     assert said == ["REQ-AUTH-1: a requirement's number has three digits or more, as REQ-AUTH-001."], said
+
+
+def test_each_open_point_names_its_line() -> None:
+    """Found by the audit of 23 December: three open points printed as three identical lines with no place."""
+    from adk_spec.domain.brief_md import parse_brief
+    from adk_spec.domain.validate import validate_brief
+
+    raw = BRIEF.replace("Browsers in scope support WebAuthn.", "[NEEDS CLARIFICATION: Which browsers?]")
+    found = [one for one in validate_brief(parse_brief(raw), raw) if one.code == "brief.marker-unresolved"]
+    at = raw.splitlines().index("[NEEDS CLARIFICATION: Which browsers?]") + 1
+    assert [(one.line, "Which browsers?" in one.message) for one in found] == [(at, True)]
