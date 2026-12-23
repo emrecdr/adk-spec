@@ -67,9 +67,10 @@ def approval_files(texts: Mapping[str, str]) -> dict[str, str]:
     return {path: sha256_of(_as_approved(path, text)) for path, text in texts.items()}
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Demands:
-    """What a tier asks of a change: the one place each rule of a tier is written."""
+    """What a tier asks of a change: the one place each rule of a tier is written, each value by its name (the
+    audit of 23 December: by place, a field added or moved shifted the others unseen)."""
 
     #: A brief's open points are put to the person as questions; on lean, the brief states what it assumes.
     asks: bool
@@ -82,8 +83,9 @@ class Demands:
     read_first: bool
     #: How many different names approve it.
     approvers: int
-    #: A warning blocks its approval as an error does, and a blocking finding of its check may not be set aside.
+    #: A warning blocks its approval as an error does.
     warnings_block: bool
+    #: A blocking finding of its check may be set aside with a reason (`approve --override`).
     override: bool
 
     @property
@@ -93,9 +95,36 @@ class Demands:
 
 
 DEMANDS: Mapping[str, Demands] = {
-    "lean": Demands(False, False, False, False, False, 1, False, True),
-    "standard": Demands(True, True, True, False, False, 1, False, True),
-    "strict": Demands(True, True, True, True, True, 2, True, False),
+    "lean": Demands(
+        asks=False,
+        checked=False,
+        verified=False,
+        design=False,
+        read_first=False,
+        approvers=1,
+        warnings_block=False,
+        override=True,
+    ),
+    "standard": Demands(
+        asks=True,
+        checked=True,
+        verified=True,
+        design=False,
+        read_first=False,
+        approvers=1,
+        warnings_block=False,
+        override=True,
+    ),
+    "strict": Demands(
+        asks=True,
+        checked=True,
+        verified=True,
+        design=True,
+        read_first=True,
+        approvers=2,
+        warnings_block=True,
+        override=False,
+    ),
 }
 
 
