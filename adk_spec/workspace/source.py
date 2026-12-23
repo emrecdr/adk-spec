@@ -48,7 +48,7 @@ from ..domain.verify import parts_of_diff
 from .config import Config, ConfigError, load_config
 from .context import tree_text
 from .files import NotTextError, read_text
-from .git import GitError, committed, diffs, grep, head, is_repository, top
+from .git import GitError, Untracked, committed, diffs, grep, head, is_repository, top
 from .git import files as listed_by_git
 from .graph import CONFIG_NAMES, GRAPH_MAX_BYTES, built, configured, empty, local, shared, undefined
 from .installed import Environment, environments
@@ -500,14 +500,17 @@ class Source:
         """Why another repository was not read, as `missing` says it."""
         return next((line for line in self.missing if line.startswith(f"{name}: ")), f"{name}: it was not read")
 
-    def work(self, base: str, bases: Mapping[str, str]) -> Work:
-        """The work from `base` here and from each of `bases` in the repository it names, under its name.
-        `SourceError` for a repository that was not read: the work is never judged on part of it."""
-        made = [diffs(self._here.root, base, exclude=self._here.exclude)]
+    def work(self, base: str, bases: Mapping[str, str], *, untracked: Untracked | None = None) -> Work:
+        """The work from `base` here and from each of `bases` in the repository it names, under its name, the files
+        git does not track read once into `untracked` where one is given (`diffs`). `SourceError` for a repository
+        that was not read: the work is never judged on part of it."""
+        made = [diffs(self._here.root, base, exclude=self._here.exclude, untracked=untracked)]
         for name, commit in bases.items():
             if (one := self._others.get(name)) is None:
                 raise SourceError(f"{self.why_not(name)}: the work cannot be judged on part of it")
-            made.append(diffs(one.root, commit, exclude=one.exclude, prefix=one.full(""), trust=False))
+            made.append(
+                diffs(one.root, commit, exclude=one.exclude, prefix=one.full(""), trust=False, untracked=untracked)
+            )
         shown, settled = map("".join, zip(*made, strict=True))
         text, held = self.without_keys(shown)
         # Of what a model may be shown alone: found by the code review, a key file written again read as drift.

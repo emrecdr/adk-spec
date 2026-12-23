@@ -33,7 +33,7 @@ from ..domain.drafts import BriefDraft, DeltasDraft, DesignDraft, TasksDraft, Tr
 from ..domain.ids import slug_problem
 from ..domain.lessons_md import coded
 from ..domain.lifecycle import DEMANDS, capture_bases
-from ..domain.model import Brief, Delta, Finding, GrammarError, Spec, Tier
+from ..domain.model import Brief, Delta, Finding, GrammarError, Spec, Tier, updated
 from ..domain.tasks_md import parse_tasks, render_tasks
 from ..domain.validate import validate_brief, validate_delta, validate_tasks
 from ..workspace.context import ContextTooLargeError, living_text
@@ -200,7 +200,7 @@ _OVER_BUDGET = "brief.markers-over-budget"
 def _over_budget(state: Mapping[str, Any], text: str) -> str:
     draft = BriefDraft.model_validate(state[brief_stage.KEY])
     held = len(markers(text))
-    by_hand = len(markers(render_brief(to_brief(draft.model_copy(update={"open_points": []})))))
+    by_hand = len(markers(render_brief(to_brief(updated(draft, open_points=[])))))
     copied = f", {by_hand} of them written as a marker in a section. Write no marker there" if by_hand else ""
     return coded(
         _OVER_BUDGET,

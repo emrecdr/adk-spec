@@ -107,11 +107,8 @@ def suspects(proofs: Sequence[tuple[int, Proof]], holds: Callable[[Proof], bool 
     """A note for each requirement none of whose evidence is in the code: `holds` says of a proof whether its quote
     is found (True), is not (False), or could not be looked for (None, which keeps its requirement from being
     suspect). Each note points at the requirement's first line of `path`, the evidence file."""
-    held: dict[str, list[tuple[int, Proof]]] = {}
-    for line, one in proofs:
-        held.setdefault(one.req, []).append((line, one))
     found = []
-    for req, lines in sorted(held.items()):
+    for req, lines in _by_requirement(proofs):
         if all(holds(one) is False for _line, one in lines):
             first, one = lines[0]
             files = ", ".join(dict.fromkeys(proof.path for _line, proof in lines))
@@ -126,6 +123,35 @@ def suspects(proofs: Sequence[tuple[int, Proof]], holds: Callable[[Proof], bool 
                 )
             )
     return found
+
+
+def touched(proofs: Sequence[tuple[int, Proof]], changed: frozenset[str], *, path: str) -> list[Finding]:
+    """A note for each requirement whose evidence in this repository is in a file of `changed`, the files a pull
+    request changes: what was proved may have changed with them. Each note points at the requirement's first such
+    line of `path`, the evidence file. The owner's decision on the audit of 23 December, from the market research:
+    no tool names the verified requirements a pull request reaches."""
+    found = []
+    for req, lines in _by_requirement(
+        [(at, one) for at, one in proofs if one.repository == "." and one.path in changed]
+    ):
+        files = ", ".join(dict.fromkeys(proof.path for _line, proof in lines))
+        found.append(
+            finding(
+                "spec.evidence-touched",
+                f"{req} was proved by lines of {files}, which this pull request changes: check that it still holds.",
+                path=path,
+                line=lines[0][0],
+            )
+        )
+    return found
+
+
+def _by_requirement(proofs: Sequence[tuple[int, Proof]]) -> list[tuple[str, list[tuple[int, Proof]]]]:
+    """`proofs` grouped by their requirement, in the order of its ID, each group in the order of its lines."""
+    held: dict[str, list[tuple[int, Proof]]] = {}
+    for line, one in proofs:
+        held.setdefault(one.req, []).append((line, one))
+    return sorted(held.items())
 
 
 def _placed(named: str, repositories: Mapping[str, str]) -> tuple[str, str]:

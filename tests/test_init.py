@@ -441,3 +441,72 @@ def test_the_copy_for_antigravity_is_refreshed_never_made_and_no_part_of_the_cod
     write_text(tmp_path / copy, older + "Mine.\n")
     assert run(tmp_path, "init", "--refresh", "--no-explore") == 0
     assert f"kept      {copy}: not the text adk-spec wrote" in capsys.readouterr().out
+
+
+def test_init_below_a_repository_s_top_says_where_the_top_is(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: made in a subfolder, `.spec`, the skill and `.mcp.json` were written there
+    and nothing was said, though an editor opened at the repository's top reads neither file."""
+    repository(tmp_path)
+    below = tmp_path / "pkg" / "sub"
+    below.mkdir(parents=True)
+    capsys.readouterr()
+    assert run(below, "init", "--no-explore") == 0
+    out = capsys.readouterr().out
+    assert "note      " in out and "is the git repository's top" in out and "reads neither" in out, out
+
+
+def test_init_with_no_repository_says_what_needs_one(tmp_path, capsys) -> None:
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--no-explore") == 0
+    assert "note      no git repository here: `verify` and the code reading need one" in capsys.readouterr().out
+
+
+def test_init_at_a_repository_s_top_notes_nothing_and_without_a_reading_names_the_empty_rules(tmp_path, capsys) -> None:
+    """With `--no-explore` nothing was drafted: the step names the rules to write, not "keep what is true"."""
+    repository(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "init", "--no-explore") == 0
+    out = capsys.readouterr().out
+    assert "note      " not in out
+    assert "next      write the project's rules in constitution.md" in out, out
+
+
+def test_the_config_init_writes_shows_every_setting_and_sets_none_but_the_tier(tmp_path) -> None:
+    """Found by the audit of 23 December: the template showed none of the settings that keep a file from a model or
+    cap the spend, and said the tier was for "a new change", where `propose` sizes each request itself."""
+    from adk_spec.workspace.config import Config, load_config
+
+    assert run(tmp_path, "init", "--no-explore") == 0
+    path = tmp_path / ".spec/config.toml"
+    text = read_text(path)
+    for shown in ("# [repository]", "# exclude = ", "# [limits]", "# max_tokens = ", "# keep_runs = ", "# timeout = "):
+        assert shown in text, shown
+    assert "`adk-spec new` gives without --tier" in text
+    held = load_config(path)
+    assert (held.max_tokens, held.keep_runs, held.exclude, held.test) == (Config.max_tokens, Config.keep_runs, (), ())
+
+
+def test_init_through_a_link_finds_the_repository_s_top(tmp_path, capsys) -> None:
+    """Found by the code review of phase 45: the top was looked for along the link's own path, so a folder of a
+    repository reached through a link read as one with no repository."""
+    repository(tmp_path / "repo")
+    (tmp_path / "repo" / "sub").mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(tmp_path / "repo" / "sub", target_is_directory=True)
+    except OSError:  # a Windows account with no right to make a link
+        pytest.skip("no symbolic link here")
+    capsys.readouterr()
+    assert run(link, "init", "--no-explore") == 0
+    out = capsys.readouterr().out
+    assert "no git repository here" not in out and "is the git repository's top" in out, out
+
+
+def test_init_whose_reading_drafted_no_rule_names_the_rules_to_write(tmp_path, capsys, monkeypatch) -> None:
+    """Found by the code review of phase 45: a reading that could not run left the constitution the template, and
+    the step still said to keep what is true of it."""
+    repository(tmp_path)
+    monkeypatch.setenv("SPEC_PROVIDER", "none-in-a-test")  # no model can be reached: the reading says why, and stops
+    capsys.readouterr()
+    assert run(tmp_path, "init") == 0
+    assert "next      write the project's rules in constitution.md" in capsys.readouterr().out

@@ -43,6 +43,7 @@ from ..domain.context_md import (
 from ..domain.convert import by_id, kept_ids, questions_of, render_design, revision, slug_of, to_findings, to_tasks
 from ..domain.delta_md import render_delta
 from ..domain.evidence_md import kept, render_evidence
+from ..domain.ids import capability_of
 from ..domain.lifecycle import (
     DEMANDS,
     Step,
@@ -85,6 +86,7 @@ from ..domain.model import (
     Spec,
     Tier,
     Verification,
+    updated,
 )
 from ..domain.remaining import remaining, render_remaining
 from ..domain.report_md import left_out, place, render_check, render_tests, render_verify
@@ -112,7 +114,17 @@ from ..workspace.context import (
 )
 from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
 from ..workspace.files import SAVE_AS_UTF8, NotTextError, append_text, read_text
-from ..workspace.git import DIFF_MAX_CHARS, GitError, committed_text, head, is_repository, resolves
+from ..workspace.git import (
+    DIFF_MAX_CHARS,
+    GitError,
+    Untracked,
+    changed_from,
+    committed_text,
+    head,
+    is_repository,
+    resolves,
+    top,
+)
 from ..workspace.graph import reach_text
 from ..workspace.layout import (
     BRIEF_FILE,
@@ -120,6 +132,7 @@ from ..workspace.layout import (
     CHANGES,
     CONFIG,
     CONSTITUTION,
+    CONSTITUTION_TEXT,
     CONTEXT_FILE,
     DESIGN_FILE,
     EVIDENCE,
@@ -419,6 +432,7 @@ def _init(args: argparse.Namespace) -> int:
     else:
         workspace = Workspace.init(_unheld(Path(args.root).absolute()))
         print(f"made      {workspace.shown(workspace.home)}")
+        _where_made(workspace)
     _skill(workspace)
     _mcp(workspace)
     code = EXIT_OK
@@ -431,8 +445,27 @@ def _init(args: argparse.Namespace) -> int:
     with contextlib.suppress(ConfigError):  # a config that does not read is said by the commands that read it
         if not workspace.config().test:  # the audit of 25 November (U8): `verify` said so only after the work
             print(f"tests     none named: {NO_TEST_COMMAND}")
-    print(f'next      keep what is true in constitution.md, then run `{PROG} propose "<what you want>"`{later}')
+    # No rule drafted, the constitution is the template: unread, or a reading that could not run (the audit of 23
+    # December, and its code review).
+    try:
+        template = read_text(workspace.home / CONSTITUTION) == CONSTITUTION_TEXT
+    except OSError, NotTextError:
+        template = False
+    rules = "write the project's rules in" if template else "keep what is true in"
+    print(f'next      {rules} constitution.md, then run `{PROG} propose "<what you want>"`{later}')
     return code if args.refresh else EXIT_OK
+
+
+def _where_made(workspace: Workspace) -> None:
+    """A note where `.spec` was made below a git repository's top, or in no repository. Found by the audit of 23
+    December: nothing was said, though an editor opened at the top reads neither the skill nor `.mcp.json` from
+    here, and `verify` and the code reading need git."""
+    here = workspace.root.resolve()  # the code review of phase 45: along a link's own path, no top is found
+    found = top(here)
+    if not (found / ".git").exists():
+        print("note      no git repository here: `verify` and the code reading need one (`git init`)")
+    elif found != here:
+        print(f"note      {found} is the git repository's top: an editor opened there reads neither file written here")
 
 
 def _skill(workspace: Workspace) -> None:
@@ -583,13 +616,13 @@ def _prefix(change_id: str) -> str:
 
 def _from_root(change_id: str, found: list[Finding]) -> list[Finding]:
     """Findings about a change's files, each with its path from the repository's root."""
-    return [held.model_copy(update={"path": _prefix(change_id) + (held.path or "")}) for held in found]
+    return [updated(held, path=_prefix(change_id) + (held.path or "")) for held in found]
 
 
 def _inside(change_id: str, found: list[Finding]) -> list[Finding]:
     """What `_from_root` gave, each with its path in the change's folder again."""
     prefix = _prefix(change_id)
-    return [held.model_copy(update={"path": (held.path or "").removeprefix(prefix)}) for held in found]
+    return [updated(held, path=(held.path or "").removeprefix(prefix)) for held in found]
 
 
 @dataclass(frozen=True)
@@ -617,14 +650,26 @@ class Assessed:
     @property
     def step(self) -> Step:
         """What happens next with the change, and who makes it happen."""
-        tasks = self.loaded.change.tasks or ()
-        started = any(task.done for group in tasks for task in group.tasks)
+        done, total = self.loaded.change.ticked
         return next_step(
-            self.state, self.findings, self.stale, check=self.unchecked, drifted=self.drifted, started=started
+            self.state,
+            self.findings,
+            self.stale,
+            check=self.unchecked,
+            drifted=self.drifted,
+            started=done > 0,
+            finished=0 < total == done,
         )
 
 
-def _assessed(workspace: Workspace, change_id: str, living: dict[str, Spec], *, drift: bool = True) -> Assessed:
+def _assessed(
+    workspace: Workspace,
+    change_id: str,
+    living: dict[str, Spec],
+    *,
+    drift: bool = True,
+    untracked: Untracked | None = None,
+) -> Assessed:
     loaded = workspace.load_change(change_id)
     unreadable = set(workspace.capabilities()) - set(living)  # a spec that is there and does not read
     found = _from_root(change_id, findings_of(loaded, living, unreadable))
@@ -632,7 +677,7 @@ def _assessed(workspace: Workspace, change_id: str, living: dict[str, Spec], *, 
     seen = {**files, **_beside(workspace, loaded.change, living)}
     state = loaded.change.state
     unchecked = _from_root(change_id, check_blockers(state, seen))
-    stale, drifted = approval_stale(state, files), drift and _drifted(workspace, state)  # git is asked for drift
+    stale, drifted = approval_stale(state, files), drift and _drifted(workspace, state, untracked)  # git is asked
     return Assessed(loaded, found, stale, unchecked, drifted, files, seen)
 
 
@@ -647,20 +692,20 @@ def _beside(workspace: Workspace, change: Change, living: dict[str, Spec]) -> di
     return seen
 
 
-def _drifted(workspace: Workspace, state: ChangeState) -> bool:
+def _drifted(workspace: Workspace, state: ChangeState, untracked: Untracked | None = None) -> bool:
     """Whether the work changed since a change was verified, or cannot be compared with what was: either is not
     what was judged. Asked of git for a verified change alone."""
-    return _drift(workspace, state) is not False
+    return _drift(workspace, state, untracked) is not False
 
 
-def _drift(workspace: Workspace, state: ChangeState) -> bool | None:
+def _drift(workspace: Workspace, state: ChangeState, untracked: Untracked | None = None) -> bool | None:
     """Whether the work changed since a change was verified: its diff against the same commit is no longer the one
     that was judged. None where the two cannot be compared: a repository gone, or a commit a shallow clone lacks."""
     held = state.verification
     if state.status != "verified" or held is None:
         return False
     try:
-        work = _sources(workspace, state.repositories).work(held.base, held.bases)
+        work = _sources(workspace, state.repositories).work(held.base, held.bases, untracked=untracked)
     except GitError, SourceError:
         return None
     # Or the fingerprint an older adk-spec recorded, of the diff as a stage is shown it: found by the code review,
@@ -739,7 +784,7 @@ def _of_specs(workspace: Workspace) -> tuple[dict[str, Spec], list[Finding]]:
     living, found = workspace.specs()
     for capability, spec in sorted(living.items()):
         path = f"{ROOT_NAME}/{SPECS}/{capability}/{SPEC_FILE}"
-        found += [held.model_copy(update={"path": path}) for held in validate_spec(spec)]
+        found += [updated(held, path=path) for held in validate_spec(spec)]
     return living, found
 
 
@@ -772,6 +817,8 @@ def _validate(args: argparse.Namespace) -> int:
                 path=f"{ROOT_NAME}/{CONSTITUTION}",
             )
         )
+    blocking = 0
+    untracked: Untracked = {}  # read once for every verified change (`git.diffs`)
     for change_id in [args.id] if args.id else workspace.changes():
         try:
             state = workspace.state(change_id)
@@ -783,8 +830,11 @@ def _validate(args: argparse.Namespace) -> int:
             continue
         if state.status != "archived":  # folded in, an archived change's delta has no base now: nothing to check
             assessed = _assessed(workspace, change_id, living, drift=False)
-            found += assessed.findings + _gated(workspace, assessed) + workspace.unread(change_id)
-    found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
+            found += assessed.findings + _gated(workspace, assessed, untracked) + workspace.unread(change_id)
+            if owes_approval(state, assessed.stale):  # a warning that blocks it, counted: the audit of 23 December
+                blocking += sum(held.severity == "WARNING" for held in approve_blockers(state, assessed.findings))
+    changed, unread = _pull_request(workspace)
+    found += evidence_findings(workspace, living, changed) + unread  # notes: gone evidence, and a pull request's reach
     stops = failed(found, strict=args.strict)
     if args.json:
         print(json.dumps({"findings": [held.model_dump() for held in found], "failed": stops}, indent=2))
@@ -799,18 +849,42 @@ def _validate(args: argparse.Namespace) -> int:
     severities = Counter(held.severity for held in found)
     notes = severities["INFO"]  # counted where printed (the audit of 25 November, U10)
     said = f", {counted(notes, 'note')}" if notes else ""
-    print(f"{counted(severities['ERROR'], 'error')}, {counted(severities['WARNING'], 'warning')}{said}")
+    held = f" ({blocking} {'blocks' if blocking == 1 else 'block'} an approval)" if blocking else ""
+    print(f"{counted(severities['ERROR'], 'error')}, {counted(severities['WARNING'], 'warning')}{held}{said}")
     if github:
         print(f"::{token}::")
         _annotated(workspace, found, failed=stops)
     return EXIT_FINDINGS if stops else EXIT_OK
 
 
-def _gated(workspace: Workspace, assessed: Assessed) -> list[Finding]:
+def _pull_request(workspace: Workspace) -> tuple[frozenset[str] | None, list[Finding]]:
+    """In a pull request's run on GitHub, the files it changes since it parted from its base, the branch the runner
+    names, fetched as `origin/<base>` or checked out under its name; with one note where the clone holds neither, as
+    a checkout of one commit does not. None in any other run. The owner's decision on the audit of 23 December."""
+    base = os.environ.get("GITHUB_BASE_REF")
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not base:
+        return None, []
+    # With no evidence kept there is nothing to name (the code review of phase 45: each shallow run said the base
+    # was missing).
+    if not any((workspace.home / SPECS / one / EVIDENCE).is_file() for one in workspace.capabilities()):
+        return None, []
+    try:
+        changed = changed_from(workspace.root, f"origin/{base}")
+        if changed is None:
+            changed = changed_from(workspace.root, base)
+    except GitError as exc:  # the code review of phase 45: a refusal of git's is no base left unfetched
+        return None, [finding("ci.base-unread", f"git could not read the pull request's base `{base}`: {exc}.")]
+    if changed is None:
+        why = f"The pull request's base `{base}` is not in this clone: check out with `fetch-depth: 0`"
+        return None, [finding("ci.base-unread", f"{why} to have the verified requirements it reaches named.")]
+    return changed, []
+
+
+def _gated(workspace: Workspace, assessed: Assessed, untracked: Untracked | None = None) -> list[Finding]:
     """What a merge gate reads of a change beyond its own findings, `lifecycle.merge_gate`, pathed from the root."""
     state = assessed.state
     try:
-        drift = _drift(workspace, state)
+        drift = _drift(workspace, state, untracked)
     except ConfigError, NotTextError, OSError:  # a config that does not read: the gate cannot compare, goes on
         drift = None
     found = merge_gate(state, assessed.stale, drift, record=STATE_FILE)
@@ -825,7 +899,7 @@ def _from_the_top(workspace: Workspace, found: Sequence[Finding]) -> list[Findin
     if root == top or not root.is_relative_to(top):  # at the top, or not under it: the paths are left as they are
         return list(found)
     below = root.relative_to(top).as_posix()
-    return [held.model_copy(update={"path": f"{below}/{held.path}"}) if held.path else held for held in found]
+    return [updated(held, path=f"{below}/{held.path}") if held.path else held for held in found]
 
 
 def _annotated(workspace: Workspace, found: Sequence[Finding], *, failed: bool) -> None:
@@ -847,11 +921,12 @@ def _status(args: argparse.Namespace) -> int:
     workspace = _workspace(args)
     living, _found = workspace.specs()
     rows = []
+    untracked: Untracked = {}  # read once for every verified change (`git.diffs`)
     for change_id in workspace.changes():
         try:
             if not args.all and workspace.state(change_id).status == "archived":  # history, which is not read
                 continue
-            assessed = _assessed(workspace, change_id, living)
+            assessed = _assessed(workspace, change_id, living, untracked=untracked)
         except WorkspaceError as exc:  # one change that does not read stops no other: it is named, and why
             rows.append(
                 {"id": change_id, "tier": "-", "status": "unread", "actor": "you", "next": str(exc), "tasks": ""}
@@ -890,10 +965,8 @@ def _status(args: argparse.Namespace) -> int:
 def _progress(change: Change) -> str:
     """How many of a change's tasks are ticked, of how many, once it is past its draft: `3/7`. Empty for a draft, and
     for a list off its grammar, whose fault `validate` says (the audit of 25 November, U13)."""
-    tasks = [task for group in change.tasks or () for task in group.tasks]
-    if change.state.status == "draft" or not tasks:
-        return ""
-    return f"{sum(task.done for task in tasks)}/{len(tasks)}"
+    done, total = change.ticked
+    return "" if change.state.status == "draft" or not total else f"{done}/{total}"
 
 
 def _suspects_said(workspace: Workspace, living: Mapping[str, Spec]) -> None:
@@ -929,9 +1002,10 @@ def _rebase(args: argparse.Namespace) -> int:
         _printed(_from_root(args.id, unread))
         raise NotYetError(f"`{args.id}` is not rebased: a delta does not read, and its bases would be dropped")
     held = capture_bases(loaded.change.deltas, living)
+    moved = [req_id for req_id in sorted(held) if state.bases.get(req_id) not in (None, held[req_id])]
     for req_id in sorted(held):
         was = state.bases.get(req_id)
-        print(f"{req_id}  {'recorded' if was is None else 'unchanged' if was == held[req_id] else 'was stale'}")
+        print(f"{req_id}  {'recorded' if was is None else 'was stale' if req_id in moved else 'unchanged'}")
     for req_id in sorted(
         set(state.bases) - set(held)
     ):  # the delta no longer changes it, or the spec no longer holds it
@@ -942,6 +1016,15 @@ def _rebase(args: argparse.Namespace) -> int:
         workspace.save_state(reopened(state, bases=held))
         if state.approval is not None:
             print("the approval is void: the bases were recorded anew")
+            edited = approval_stale(state, approval_files(workspace.approval_texts(args.id)))
+            # Each delta of what moved as approved (the audit of 23 December, and its code review: another's edit
+            # took the note away).
+            deltas = {f"{SPECS}/{capability_of(req_id)}/{SPEC_FILE}" for req_id in moved}
+            if moved and not deltas & set(edited):
+                print(
+                    f"note      {', '.join(moved)} changed in the living spec, and the delta is as approved: approved "
+                    "again as it is, it replaces that change"
+                )
     _say_next(workspace, args.id, living)  # it ends on what comes next, as every command that moves a change does
     return EXIT_OK
 
@@ -954,7 +1037,7 @@ def _based(workspace: Workspace, change_id: str, living: dict[str, Spec]) -> Non
     loaded = workspace.load_change(change_id)
     state = loaded.change.state
     if state.status != "archived" and (missing := missing_bases(state, loaded.change.deltas, living)):
-        workspace.save_state(state.model_copy(update={"bases": {**state.bases, **missing}}))
+        workspace.save_state(updated(state, bases={**state.bases, **missing}))
         them = "it" if len(missing) == 1 else "them"
         print(f"based     {', '.join(sorted(missing))} as the living spec holds {them} now")
 
@@ -1142,7 +1225,7 @@ def _archive(args: argparse.Namespace) -> int:
         try:
             merged[capability] = apply_delta(living.get(capability), delta, bases=state.bases, change=state.id)
         except MergeError as exc:
-            refused += [held.model_copy(update={"path": path}) for held in exc.findings]
+            refused += [updated(held, path=path) for held in exc.findings]
     if refused:
         _printed(refused)
         print(f"{PROG}: `{args.id}` is not archived, and no spec was written", file=sys.stderr)
@@ -1159,8 +1242,9 @@ def _archive(args: argparse.Namespace) -> int:
     files, left = evidence_folded(workspace, state, loaded.change.deltas)
     if (logged := _logged(workspace, args.id, loaded.change.deltas)) is not None:
         files[CHANGELOG] = logged
-    workspace.write_specs(merged, state=state.model_copy(update={"status": "archived"}), files=files)
+    workspace.write_specs(merged, state=updated(state, status="archived"), files=files)
     print(f"archived  {args.id}: folded into {', '.join(sorted(merged)) or 'no spec'}")
+    _unticked(loaded.change)
     for shown in left:
         print(f"kept      {shown}: it would not read or be written, a link or not UTF-8: nothing was added")
     if logged is None:
@@ -1170,6 +1254,15 @@ def _archive(args: argparse.Namespace) -> int:
         )
     print("next      commit .spec/ with the code")
     return EXIT_OK
+
+
+def _unticked(change: Change) -> None:
+    """How many of an archived change's tasks are ticked, where some are not and no verification judged the work:
+    then they are the one sign it was done (found by the audit of 23 December: an archive with none ticked said
+    nothing)."""
+    (done, total), tier = change.ticked, change.state.tier
+    if not DEMANDS[tier].verified and change.state.status != "verified" and done < total:
+        print(f"note      {done} of {total} tasks ticked: a {tier} change is archived unverified")
 
 
 def _logged(workspace: Workspace, change_id: str, deltas: Mapping[str, Delta]) -> str | None:
@@ -1514,7 +1607,7 @@ def _ticked(workspace: Workspace, change: Change) -> int:
     text."""
     if change.tasks is None:
         return len(_TICKED.findall(workspace.approval_texts(change.state.id).get(TASKS_FILE, "")))
-    return sum(task.done for group in change.tasks for task in group.tasks)
+    return change.ticked[0]
 
 
 def _plannable(
@@ -1843,7 +1936,7 @@ def _widened(workspace: Workspace, change_id: str, named: Mapping[str, str]) -> 
     state = workspace.load_change(change_id).change.state
     moved = {name for name, path in named.items() if state.repositories.get(name, path) != path}
     began = {name: commit for name, commit in state.base_commits.items() if name not in moved}
-    workspace.save_state(state.model_copy(update={"repositories": dict(named), "base_commits": began}))
+    workspace.save_state(updated(state, repositories=dict(named), base_commits=began))
 
 
 @dataclass
@@ -2147,11 +2240,10 @@ def _tested(workspace: Workspace, source: Source) -> list[TestRun]:
     every = [*asked, *source.tests()]
     if not asked:  # found by the fourth audit: a `met` read as tested, with no test run here
         print(f"tests     none named{' here' if every else ''}: {NO_TEST_COMMAND}")
-    tool = os.environ.get(TOOL_CALL) == "1"
-    if tool:
-        _committed_tests(every)
-    keys = PROVIDER_KEYS if tool else ()  # a tool's call runs code an assistant wrote: no provider key for it
-    without = frozenset({*_FROM_ENV_FILE, TOOL_CALL, *keys})
+    # Held to the commit, and with no provider key, from a terminal too (the owner's decision on the audit of 23
+    # December): an assistant may run `verify` in a shell, as the skill says, after editing the command.
+    _committed_tests(every, tool=os.environ.get(TOOL_CALL) == "1")
+    without = frozenset({*_FROM_ENV_FILE, TOOL_CALL, *PROVIDER_KEYS})  # the work's code may be an assistant's
     runs = []
     for name, root, argv, timeout in every:
         print(f"testing   {f'{name}: ' if name else ''}{scrub(' '.join(argv))[0]}")
@@ -2162,14 +2254,15 @@ def _tested(workspace: Workspace, source: Source) -> list[TestRun]:
     return runs
 
 
-def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]]) -> None:
-    """`UsageError` where a test command a tool's call would run is not the one its repository's checked-out commit
-    holds, with its timeout, before any test runs: the command as read is held to the commit's `.spec/config.toml`,
-    read the same way, so no index flag or status setting hides an edit, and an edit that leaves the command alone is
-    no refusal. Found by the audit of 25 November: an assistant that edited the test command, which an editor may let
-    it do with no prompt, and then called the `verify` tool ran a command no person approved. A committed command still
-    runs the project's own files, which an assistant may have written: running the work's tests is what `verify` is
-    for."""
+def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]], *, tool: bool) -> None:
+    """`UsageError` where a test command `verify` would run is not the one its repository's checked-out commit holds,
+    with its timeout, before any test runs: the command as read is held to the commit's `.spec/config.toml`, read the
+    same way, so no index flag or status setting hides an edit, and an edit that leaves the command alone is no
+    refusal. Found by the audit of 25 November: an assistant that edited the test command, which an editor may let it
+    do with no prompt, and then called the `verify` tool ran a command no person approved; and by the audit of 23
+    December, through a shell as well. A committed command still runs the project's own files, which an assistant may
+    have written: running the work's tests is what `verify` is for. A `tool`'s call is told to ask the person, never
+    to commit its own edit."""
     config = f"{ROOT_NAME}/{CONFIG}"
     for name, root, argv, timeout in every:
         try:
@@ -2178,11 +2271,11 @@ def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]]) -> Non
         except GitError, ConfigError:
             committed = None
         if committed is None or (committed.test, committed.test_timeout) != (argv, timeout):
-            raise UsageError(
-                f"{f'{name}: ' if name else ''}{config}: the test command is not the committed one, and a tool's call "
-                f"runs only a committed test command. Ask the person to review it and commit it, or to run "
-                f"`{PROG} verify` in a terminal"
+            what = f"{f'{name}: ' if name else ''}{config}: the test command is not the committed one, and `verify`"
+            then = (
+                "Ask the person to review it and commit it" if tool else f"Review it, commit it and run `{PROG} verify`"
             )
+            raise UsageError(f"{what} runs only a committed test command. {then}")
 
 
 def _requirement_names(change: Change) -> dict[str, str]:
@@ -2476,7 +2569,7 @@ def _rewritten(
     same = not gone and all(texts.get(name) == text for name, text in files.items())
     same = same and fields["repositories"] == change.state.repositories
     folder = workspace.rewrite_change(
-        change.state.model_copy(update=fields) if same else reopened(change.state, **fields), files, gone
+        updated(change.state, **fields) if same else reopened(change.state, **fields), files, gone
     )
     added, changed, dropped = revision(change.deltas, deltas)
     lists = (("added", added), ("changed", changed), ("dropped", dropped))
@@ -2795,9 +2888,11 @@ def run() -> int:
     # A Windows console is not UTF-8 by default, and an answer piped in there is read in the ANSI code page. What
     # is printed has its odd characters replaced; what is read is read strictly, so bytes that are no text raise
     # and are no answer, never a line of replacement marks taken for one.
+    # Each line out as it is printed, as an error line goes: in a pipe or a CI log, the findings stood below the
+    # refusal that points "above" at them (the audit of 23 December). Of no effect on what is read.
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors=errors)
+            stream.reconfigure(encoding="utf-8", errors=errors, line_buffering=True)
     # What every line printed passes. A stream that is not there, under `pythonw` or closed, stays so: `print`
     # writes nothing to it (the code review of phase 36: wrapped, every line raised).
     sys.stdout, sys.stderr = (_Shown(stream) if stream is not None else None for stream in (sys.stdout, sys.stderr))

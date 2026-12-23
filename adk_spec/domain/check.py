@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 
 from .ids import REQ_ID
 from .lifecycle import TASKS_FILE
-from .model import Change, Delta, Finding, Spec, TaskGroup
+from .model import Change, Delta, Finding, Spec, TaskGroup, updated
 from .validate import finding
 
 
@@ -73,4 +73,4 @@ def coverage_of(change: Change, living: Mapping[str, Spec]) -> list[Finding]:
     # adk-spec approved without it was sent back to be approved and verified again. An approval given now was owed it.
     serves = tasked(change.deltas) if change.state.status == "draft" else owed(change.deltas)
     found = coverage(groups, owed=serves, nameable=nameable(change.deltas, living))
-    return [held.model_copy(update={"path": TASKS_FILE}) for held in found]
+    return [updated(held, path=TASKS_FILE) for held in found]

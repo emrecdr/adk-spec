@@ -761,3 +761,212 @@ def test_archive_says_what_it_folded_and_that_the_specs_are_committed_next(tmp_p
     out = capsys.readouterr().out
     assert "archived  passkeys: folded into auth\n" in out
     assert out.splitlines()[-1] == "next      commit .spec/ with the code"
+
+
+def test_in_a_pipe_a_finding_comes_before_the_refusal_that_points_at_it(tmp_path) -> None:
+    """Found by the audit of 23 December: in a pipe or a CI log, standard output waited in its buffer while each
+    error line went out at once, so "the finding above" stood below the refusal."""
+    import subprocess
+    import sys
+
+    seeded(tmp_path)
+    (tmp_path / ".spec/changes/passkeys/brief.md").unlink()
+    code = "import sys; from adk_spec.interfaces.cli import run; sys.argv[0] = 'adk-spec'; sys.exit(run())"
+    argv = [sys.executable, "-c", code, "--root", str(tmp_path), "approve", "passkeys", "--by", "ana"]
+    env = {**os.environ, "SPEC_PROVIDER": "none-in-a-test"}
+    done = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    said = done.stdout.decode("utf-8")
+    assert done.returncode == 1 and said.index("change.missing-brief") < said.index("is not approved"), said
+
+
+def test_validate_counts_the_warnings_that_block_an_approval(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: open points are warnings that block the approval, so `validate` passed and
+    `approve` refused, with nothing to say why."""
+    seeded(tmp_path)
+    brief = tmp_path / ".spec/changes/passkeys/brief.md"
+    write_text(brief, read_text(brief).replace("Browsers in scope support WebAuthn.", "[NEEDS CLARIFICATION: Which?]"))
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    assert "0 errors, 1 warning (1 blocks an approval)" in capsys.readouterr().out
+
+
+def test_a_rebase_of_a_delta_as_approved_says_it_replaces_what_moved(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: rebased with its delta untouched, approved and archived again, a change
+    replaced what another had archived into the living spec, and only the review's diff showed it."""
+    seeded(tmp_path)
+    approved(tmp_path)
+    write_text(tmp_path / ".spec/specs/auth/spec.md", SPEC.replace("after five failed", "after nine failed"))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0
+    out = capsys.readouterr().out
+    assert "note      REQ-AUTH-002 changed in the living spec, and the delta is as approved" in out, out
+
+
+def test_a_rebase_of_a_delta_updated_since_says_no_such_note(tmp_path, capsys) -> None:
+    seeded(tmp_path)
+    approved(tmp_path)
+    write_text(tmp_path / ".spec/specs/auth/spec.md", SPEC.replace("after five failed", "after nine failed"))
+    delta = tmp_path / ".spec/changes/passkeys/specs/auth/spec.md"
+    write_text(delta, read_text(delta).replace("after three failed", "after four failed"))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0
+    assert "as approved" not in capsys.readouterr().out
+
+
+def test_archiving_a_lean_change_with_boxes_unticked_says_how_many(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: on the lean tier the ticked boxes are the one sign the work was done, and
+    an archive with none ticked said nothing. It still archives."""
+    seeded(tmp_path)  # one task of three ticked
+    approved(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "archive", "passkeys") == 0
+    assert "note      1 of 3 tasks ticked: a lean change is archived unverified" in capsys.readouterr().out
+
+
+def test_archiving_with_every_box_ticked_notes_nothing(tmp_path, capsys) -> None:
+    seeded(tmp_path)
+    tasks = tmp_path / ".spec/changes/passkeys/tasks.md"
+    write_text(tasks, read_text(tasks).replace("- [ ]", "- [x]"))
+    approved(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "archive", "passkeys") == 0
+    assert "tasks ticked" not in capsys.readouterr().out
+
+
+def test_validate_in_a_pull_request_names_the_verified_requirements_it_reaches(tmp_path, capsys, monkeypatch) -> None:
+    """The owner's decision on the audit of 23 December: in a pull request's CI run, each living requirement whose
+    evidence is in a file the pull request changes is a notice; nothing fails for it."""
+    from conftest import _git, repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+
+    seeded(tmp_path)
+    proof = Proof("REQ-AUTH-002", ".", "src/auth.py", "passkeys", "2026-12-23T10:00:00+00:00", "attempts >= 3")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [proof]))
+    first = repository(tmp_path, {"src/auth.py": "locked = attempts >= 3\n"})
+    _git(tmp_path, "branch", "base", first)
+    repository(tmp_path, {"src/auth.py": "locked = attempts >= 3  # and logged\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "base")
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    out = capsys.readouterr().out
+    assert "::notice file=.spec/specs/auth/evidence.md,line=5,title=spec.evidence-touched::REQ-AUTH-002" in out, out
+
+
+def test_validate_in_a_pull_request_whose_base_is_not_fetched_says_so_once(tmp_path, capsys, monkeypatch) -> None:
+    from conftest import repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+
+    seeded(tmp_path)
+    proof = Proof("REQ-AUTH-002", ".", "src/auth.py", "older", "2026-12-01T10:00:00+00:00", "x = 1")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [proof]))
+    repository(tmp_path, {"src/auth.py": "x = 1\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main-not-fetched")
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    assert capsys.readouterr().out.count("ci.base-unread") == 1  # no file to annotate: the plain line, and the summary
+
+
+def test_validate_in_a_pull_request_that_changes_no_evidence_names_nothing(tmp_path, capsys, monkeypatch) -> None:
+    """A base that is there and a change that reaches no evidence: no note at all, and no word of a missing base."""
+    from conftest import _git, repository
+
+    seeded(tmp_path)
+    first = repository(tmp_path, {"src/auth.py": "x = 1\n"})
+    _git(tmp_path, "branch", "base", first)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "base")
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    out = capsys.readouterr().out
+    assert "ci.base-unread" not in out and "spec.evidence-touched" not in out
+
+
+def test_validate_in_a_pull_request_names_no_requirement_the_same_pull_request_proved(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    """Found by the code review of phase 45: a pull request archives its change, as the README says, and so folds the
+    evidence it proved into the living spec, quoting files it changed: each requirement it had just proved was named.
+    Evidence of a change archived in the pull request is no evidence it disturbed."""
+    from conftest import _git, repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+
+    seeded(tmp_path)
+    older = Proof("REQ-AUTH-001", ".", "src/auth.py", "older", "2026-12-01T10:00:00+00:00", "def sign_in")
+    first = repository(tmp_path, {"src/auth.py": "def sign_in(): ...\nlocked = attempts >= 3\n"})
+    _git(tmp_path, "branch", "base", first)
+    fresh = Proof("REQ-AUTH-002", ".", "src/auth.py", "passkeys", "2026-12-23T10:00:00+00:00", "attempts >= 3")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [older, fresh]))
+    state = tmp_path / ".spec/changes/passkeys/change.json"
+    write_text(state, read_text(state).replace('"status": "draft"', '"status": "archived"'))
+    repository(tmp_path, {"src/auth.py": "def sign_in(): ...\nlocked = attempts >= 3  # and logged\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "base")
+    capsys.readouterr()
+    run(tmp_path, "validate")
+    out = capsys.readouterr().out
+    assert "spec.evidence-touched::REQ-AUTH-001" in out and "REQ-AUTH-002 was proved" not in out, out
+
+
+def test_validate_in_a_pull_request_with_no_evidence_kept_says_nothing_of_its_base(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    """Found by the code review of phase 45: with no evidence kept, there is nothing a base would name, and every
+    shallow run said the base was missing."""
+    from conftest import repository
+
+    seeded(tmp_path)
+    repository(tmp_path, {"src/auth.py": "x = 1\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main-not-fetched")
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    assert "ci.base-unread" not in capsys.readouterr().out
+
+
+def test_validate_in_a_pull_request_says_why_git_could_not_read_the_base(tmp_path, capsys, monkeypatch) -> None:
+    """Found by the code review of phase 45: git refusing the clone, its owner say, was reported as a base not
+    fetched, with the wrong fix."""
+    from conftest import repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+    from adk_spec.interfaces import cli
+    from adk_spec.workspace.git import GitError
+
+    seeded(tmp_path)
+    proof = Proof("REQ-AUTH-002", ".", "src/auth.py", "older", "2026-12-01T10:00:00+00:00", "x = 1")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [proof]))
+    repository(tmp_path, {"src/auth.py": "x = 1\n"})
+
+    def refused(*_args, **_held):
+        raise GitError("git rev-parse failed: detected dubious ownership")
+
+    monkeypatch.setattr(cli, "changed_from", refused)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main")
+    capsys.readouterr()
+    run(tmp_path, "validate")
+    out = capsys.readouterr().out
+    assert "dubious ownership" in out and "fetch-depth" not in out, out
+
+
+def test_a_rebase_note_reads_only_the_delta_of_what_moved(tmp_path, capsys) -> None:
+    """Found by the code review of phase 45: an edit of another capability's delta took the note away, though the
+    delta of what moved was as approved."""
+    ws = seeded(tmp_path)
+    ws.write_specs({"billing": parse_spec(SPEC.replace("# auth", "# billing").replace("REQ-AUTH", "REQ-BILLING"))})
+    billing = DELTA.replace("# Delta: auth", "# Delta: billing").replace("REQ-AUTH", "REQ-BILLING")
+    write_text(tmp_path / ".spec/changes/passkeys/specs/billing/spec.md", billing)
+    served = ("REQ-AUTH-004", "REQ-AUTH-002", "REQ-AUTH-001", "REQ-BILLING-004", "REQ-BILLING-002", "REQ-BILLING-001")
+    write_text(tmp_path / ".spec/changes/passkeys/tasks.md", tasks_for(*served))
+    approved(tmp_path)
+    delta = tmp_path / ".spec/changes/passkeys/specs/billing/spec.md"
+    write_text(delta, read_text(delta).replace("after three failed", "after four failed"))
+    write_text(tmp_path / ".spec/specs/auth/spec.md", SPEC.replace("after five failed", "after nine failed"))
+    capsys.readouterr()
+    assert run(tmp_path, "rebase", "passkeys") == 0
+    assert "note      REQ-AUTH-002 changed in the living spec, and the delta is as approved" in capsys.readouterr().out

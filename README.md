@@ -200,9 +200,11 @@ adk-spec init
 ```text
 made      .spec
 wrote     .claude/skills/adk-spec/SKILL.md
+wrote     .mcp.json
 reading   the code, to describe this repository: up to 7 model calls. --no-explore skips it
 explored  42 files: 18 statements kept
 wrote     .spec/profile.md
+drafted   3 rules into .spec/constitution.md: keep, edit or delete each
 tests     none named: set [verify] test in .spec/config.toml
 next      keep what is true in constitution.md, then run `adk-spec propose "<what you want>"`
 ```
@@ -550,10 +552,11 @@ as a tool (`uv tool install --editable ~/tools/adk_spec`), or say in the chat ho
 
 **With the MCP server**, `adk-spec-mcp` serves `propose`, `plan`, `check`, `verify`, `status` and `validate` as tools to your coding assistant,
 so you can ask for a change in the chat and have the assistant implement it. Approving and archiving stay yours, in a
-terminal. The `verify` tool runs only a test command committed in `.spec/config.toml`, and diffs from the approval's
-base: an assistant that edits the test command cannot have it run, and `--base` stays a terminal's. The command still
-runs your project's own test files, which the assistant may have written: that is what verifying the work means. Run
-for a tool, they are not given your provider's key (`GOOGLE_API_KEY`, `GEMINI_API_KEY`).
+terminal. `verify` runs only a test command committed in `.spec/config.toml`, from a terminal too, and the tool diffs
+from the approval's base: an assistant that edits the test command cannot have it run, and `--base` stays a
+terminal's. The command still runs your project's own test files, which the assistant may have written: that is what
+verifying the work means. The tests are never given `GOOGLE_API_KEY` or `GEMINI_API_KEY`; the Copilot arm's token
+stays a file on your disk, which they can read.
 
 `adk-spec init` adds the server to `.mcp.json` beside `.spec/`, your repository's root in most projects, which VS
 Code (GitHub Copilot's agent mode) and Claude Code read when you open that folder: commit it with `.spec/`. The entry is the same on every machine, so no path is written
@@ -601,6 +604,42 @@ one `specs/<capability>/spec.md` per capability, with whole requirement blocks u
 `## MODIFIED Requirements` and `## REMOVED Requirements`, then `adk-spec validate drop-remember-me`, `approve` and
 `archive` as above.
 
+The smallest change `validate` takes, for a capability with no living spec yet. The brief names it under
+`## Capabilities` as `- auth`; a requirement's number has three digits; a capability that is new opens its delta with
+`## Purpose`; each task names the requirements it serves and stands under a group's heading:
+
+```markdown
+# Delta: auth
+
+## Purpose
+
+Sign-in and session handling.
+
+## ADDED Requirements
+
+### REQ-AUTH-001: Sign out everywhere
+
+The system SHALL end every session of a user who signs out everywhere.
+
+#### Scenario: Two devices
+
+- GIVEN a user signed in on two devices
+- WHEN the user signs out everywhere
+- THEN both sessions end
+```
+
+```markdown
+# Tasks
+
+## 1. Sign-out
+
+- [ ] T001 [REQ-AUTH-001] Write the failing test for signing out everywhere
+  - verify: uv run pytest tests/test_sign_out.py
+- [ ] T002 [REQ-AUTH-001] End every session of the user
+  - files: src/auth/sessions.py
+  - verify: uv run pytest tests/test_sign_out.py
+```
+
 ### Keeping the specs sound in CI
 
 `adk-spec validate` checks the structure of the living specs and of every open change, calls no model, and exits 1
@@ -639,6 +678,11 @@ jobs:
 ```
 
 Archive each change before its pull request merges, as above, and the gate reads only what is still open.
+
+In a pull request's run, `validate` also names each living requirement whose evidence is in a file the pull request
+changes, `spec.evidence-touched`: a note on the evidence line, for the reviewer to check that the requirement still
+holds. It never fails the gate. The base is read from `origin/<base>`, which `fetch-depth: 0` fetches; a clone that
+lacks it says so once, `ci.base-unread`.
 
 ### Where am I?
 
@@ -780,9 +824,10 @@ with `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`). `.env.example` lists t
   Where you name your test command in `.spec/config.toml`, `verify` runs it first, says so, and shows the model and
   the report its result and the end of its output, scrubbed of secret shapes. A run that fails, cannot start or runs
   past its time keeps the change from being verified, whatever the verdicts; `--override` still verifies it, with
-  your reason. Only the command you wrote is run, as the list of words you wrote, with no shell to read it; another
-  repository of the change runs the command in its own `.spec/config.toml`, where it has one. The tests are not
-  given the variables adk-spec's own `.env` set, your provider's key among them.
+  your reason. Only the command you wrote and committed is run, as the list of words you wrote, with no shell to read
+  it: an edit not committed yet is refused, so commit it first. Another repository of the change runs the command in
+  its own `.spec/config.toml`, where it has one. The tests are not given the variables adk-spec's own `.env` set, nor
+  `GOOGLE_API_KEY` or `GEMINI_API_KEY` from your shell; the Copilot arm's token stays a file on your disk.
   A run is judged by its own exit, and whatever it started, a server say, is stopped when it ends, as on Ctrl-C
   (on Windows, when `verify` ends, by a job object that also ends a killed MCP server's commands).
   A `verify` stopped from outside, by a closed terminal, a `kill` or a cancelled tool call, stops its tests too.

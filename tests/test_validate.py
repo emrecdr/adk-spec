@@ -204,6 +204,8 @@ def test_every_code_has_a_case_and_a_severity() -> None:
         "change.approval-void",  # a merge gate's, made by `validate` alone: its cases are in test_merge_gate.py
         "change.work-drifted",
         "change.drift-unknown",
+        "spec.evidence-touched",  # a pull request's run, made by `validate` alone: its cases are in test_evidence.py
+        "ci.base-unread",  # and test_cli.py
     }
 
 
@@ -274,3 +276,33 @@ def test_a_bases_step_names_the_change_it_is_for() -> None:
     ]
     missing = next(f.message for f in _change(bases={}) if f.code == "delta.base-missing")
     assert "`adk-spec rebase passkeys`" in stale and "`adk-spec approve passkeys`" in missing
+
+
+def test_an_empty_capabilities_section_says_how_to_name_one() -> None:
+    """Found by the audit of 23 December: `new` writes the section empty, its grammar takes `- <slug>` lines alone,
+    and the refusal said "Fill it in" with no word of the form."""
+    bare = BRIEF.replace("## Capabilities\n\n- auth\n", "## Capabilities\n\n")
+    (held,) = _change(brief=bare)
+    assert "one a line, as `- auth`" in held.message and "folder" in held.message, held.message
+
+
+def test_a_requirement_number_too_short_is_named_as_such() -> None:
+    """Found by the audit of 23 December: `REQ-AUTH-1` in `auth`'s spec was said not to carry the capability `auth`,
+    when the capability is right and the number needs three digits."""
+    found = validate_spec(parse_spec(SPEC.replace("REQ-AUTH-001", "REQ-AUTH-1")))
+    said = [one.message for one in found if one.code == "spec.id-capability"]
+    assert said == [
+        "REQ-AUTH-1: a requirement's number has three digits or more, as REQ-AUTH-<NNN>, one no requirement of `auth` "
+        "holds or held."
+    ], said
+
+
+def test_each_open_point_names_its_line() -> None:
+    """Found by the audit of 23 December: three open points printed as three identical lines with no place."""
+    from adk_spec.domain.brief_md import parse_brief
+    from adk_spec.domain.validate import validate_brief
+
+    raw = BRIEF.replace("Browsers in scope support WebAuthn.", "[NEEDS CLARIFICATION: Which browsers?]")
+    found = [one for one in validate_brief(parse_brief(raw), raw) if one.code == "brief.marker-unresolved"]
+    at = raw.splitlines().index("[NEEDS CLARIFICATION: Which browsers?]") + 1
+    assert [(one.line, "Which browsers?" in one.message) for one in found] == [(at, True)]

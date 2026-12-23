@@ -241,6 +241,17 @@ def is_repository(root: Path, *, trust: bool = True) -> bool:
     return _answered(root, "rev-parse", "--is-inside-work-tree", trust=trust) == "true"
 
 
+def changed_from(root: Path, base: str, *, trust: bool = True) -> frozenset[str] | None:
+    """The paths under `root`, from it, that the working tree changes since where it parted from `base`: what a pull
+    request into `base` changes. None where `base` names no commit here, or shares no history with it."""
+    commit = resolves(root, base, trust=trust)
+    start = commit and _answered(root, "merge-base", commit, "HEAD", no=(1,), trust=trust)
+    if not start:
+        return None
+    listed = git(root, "diff", *_PLAIN, "--name-only", "--no-renames", "-z", "--relative", start, trust=trust)
+    return frozenset(path for path in listed.split("\0") if path)
+
+
 def resolves(root: Path, ref: str, *, trust: bool = True) -> str | None:
     """The full ID of the commit `ref` names in `root`, or nothing where it names none. A name that starts with a
     hyphen is an option to git and a revision to nobody."""
@@ -343,11 +354,26 @@ def diff(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", tru
     return diffs(root, base, exclude=exclude, prefix=prefix, trust=trust)[0]
 
 
-def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", trust: bool = True) -> tuple[str, str]:
+#: The diff of the files git does not track yet, by the root, the exclusions, the prefix and the trust it was read
+#: with: what `diffs` reads once for a command that diffs one repository from several bases, `status` and `validate`
+#: with several verified changes (the audit of 23 December: the same text read again for each change).
+Untracked = dict[tuple[str, tuple[str, ...], str, bool], str]
+
+
+def diffs(
+    root: Path,
+    base: str,
+    *,
+    exclude: Sequence[str],
+    prefix: str = "",
+    trust: bool = True,
+    untracked: Untracked | None = None,
+) -> tuple[str, str]:
     """`base` against the working tree under `root`: one unified diff with paths from `root`, a moved file in it as
     a move, as a stage is shown it; and the text the work's fingerprint is taken of, which git's index does not
-    move. A file git does not track yet reads as added: new work is new files, and a person may not have added them.
-    `.spec/` is left out. `GitError` where `base` names no commit, or too many files are neither tracked nor ignored."""
+    move. A file git does not track yet reads as added: new work is new files, and a person may not have added them;
+    read once into `untracked`, where one is given, for every diff of the command. `.spec/` is left out. `GitError`
+    where `base` names no commit, or too many files are neither tracked nor ignored."""
     commit = resolves(root, base, trust=trust)
     if commit is None:
         raise GitError(f"`{base}` names no commit in {root}")
@@ -357,6 +383,15 @@ def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", tr
     # verdicts and the fingerprint would be by any single run.
     changed = git(root, "diff", *_PLAIN, "-M", *named, "--relative", commit, *_here(exclude), trust=trust)
     unmoved = git(root, "diff", *_PLAIN, "--no-renames", *named, "--relative", commit, *_here(exclude), trust=trust)
+    record, key = {} if untracked is None else untracked, (str(root), tuple(exclude), prefix, trust)
+    if (added := record.get(key)) is None:
+        added = record[key] = _added(root, exclude=exclude, named=named, trust=trust)
+    return changed + added, _settled(unmoved + added)
+
+
+def _added(root: Path, *, exclude: Sequence[str], named: tuple[str, str], trust: bool) -> str:
+    """Each file under `root` git does not track yet, as a diff from nothing. `GitError` where they are too many or
+    too large to be read for a diff."""
     new = _listed(root, "--others", "--exclude-standard", exclude=exclude, trust=trust)
     if len(new) > UNTRACKED_MAX:
         raise GitError(
@@ -372,11 +407,10 @@ def diffs(root: Path, base: str, *, exclude: Sequence[str], prefix: str = "", tr
             f"{size:,} bytes of files under {root} are neither tracked nor ignored, past what a diff is read for. Add "
             "them to git, or ignore what is no source, such as a data file or a build folder"
         )
-    added = "".join(
+    return "".join(
         git(root, "diff", *_PLAIN, *named, "--no-index", "--", "/dev/null", path, ok=(0, 1), trust=trust)
         for path in new
     )
-    return changed + added, _settled(unmoved + added)
 
 
 def _binary(root: Path, paths: list[str], *, trust: bool) -> list[str]:

@@ -13,6 +13,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .drafts import VerdictDraft, VerdictsDraft
+from .model import updated
 from .secrets import scrub
 from .text import lines_of, plain, quoted_at
 
@@ -113,7 +114,7 @@ def grounded(draft: VerdictsDraft, diff: str, *, added: frozenset[str], removed:
             given[req_id] = one
         elif held.verdict == one.verdict:  # found by the code review: weighed on the first alone; each quote once
             more = [piece for piece in one.evidence if piece not in held.evidence]
-            given[req_id] = held.model_copy(update={"evidence": [*held.evidence, *more]})
+            given[req_id] = updated(held, evidence=[*held.evidence, *more])
     verdicts = []
     for req_id in sorted(added | removed):
         one = given.get(req_id)

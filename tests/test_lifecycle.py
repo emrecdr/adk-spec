@@ -8,6 +8,7 @@ from samples import BRIEF, DELTA, SPEC, TASKS
 
 from adk_spec.domain.delta_md import parse_delta
 from adk_spec.domain.lifecycle import (
+    Step,
     approval_files,
     approval_stale,
     approve,
@@ -186,7 +187,8 @@ def test_a_draft_with_nothing_else_owed_is_sent_to_its_approval_which_checks_fir
         (DRAFT, [NO_BASE], "you"),
         (DRAFT, [], "you"),  # an approval is a person's decision
         (approved(), [], "you"),  # the work itself
-        (approved("standard").model_copy(update={"status": "verified"}), [], "run"),
+        # The archive is the person's, as the approval is (the code review of phase 45; RULE-003).
+        (approved("standard").model_copy(update={"status": "verified"}), [], "you"),
         (approved().model_copy(update={"status": "archived"}), [], "done"),
     ],
 )
@@ -400,3 +402,96 @@ def test_a_check_by_code_alone_is_written_as_an_older_adk_spec_reads_it() -> Non
     alone = checked(DRAFT, [], files={"a": "1"}, at=AT)
     judged = checked(DRAFT, [], files={"a": "1"}, at=AT, model="m", judged=[])
     assert "model_blocking" not in alone.model_dump_json() and '"model_blocking":0' in judged.model_dump_json()
+
+
+def test_a_tier_s_demands_are_named_one_by_one() -> None:
+    """Found by the audit of 23 December: the table's rows were eight values by place, six of them booleans, so a
+    field added or moved shifted the others with no checker to say so. A row names each of its values."""
+    from adk_spec.domain.lifecycle import Demands
+
+    with pytest.raises(TypeError):
+        Demands(False, False, False, False, False, 1, False, True)  # type: ignore[misc]
+
+
+def test_a_saved_change_record_takes_no_misspelt_field_and_no_wrong_value() -> None:
+    """Found by the audit of 23 December: an update by `model_copy` checks nothing, so a misspelt field was dropped
+    in silence and a wrong value was saved, refused only by the next read of `change.json`."""
+    from pydantic import ValidationError
+
+    from adk_spec.domain.model import updated
+
+    with pytest.raises(ValidationError):
+        updated(DRAFT, stauts="archived")
+    with pytest.raises(ValidationError):
+        updated(DRAFT, status="nonsense")
+    assert updated(DRAFT, status="archived").status == "archived" and DRAFT.status == "draft"
+
+
+def test_each_lifecycle_step_writes_a_record_that_reads_back() -> None:
+    """The steps that change a change's record go through the validating update: what they write reads back."""
+    from adk_spec.domain.lifecycle import reopened
+    from adk_spec.domain.model import ChangeState
+
+    for state in (reopened(DRAFT, bases={"REQ-AUTH-002": "f"}), approve(DRAFT, files={"a": "1"}, by="ana", at=AT)):
+        assert ChangeState.model_validate_json(state.model_dump_json()) == state
+
+
+STALE_BASE = Finding(severity="ERROR", code="delta.base-stale", message="m", path="specs/auth/spec.md")
+
+
+def test_a_delta_whose_living_spec_moved_is_sent_to_the_review_and_the_rebase() -> None:
+    """Found by the audit of 23 December: "fix what validate lists" sent a person round, when the step was known:
+    read the review, update the delta, rebase. Before the approval and after it."""
+    want = "update the delta to it as it stands, then run `adk-spec rebase passkeys`"
+    assert want in phrase(DRAFT, [STALE_BASE], [])
+    assert want in phrase(approve(DRAFT, files={"a": "1"}, by="ana", at=AT), [STALE_BASE], [])
+
+
+def test_a_change_just_made_is_told_which_files_to_write() -> None:
+    """After `new`, its brief names no capability and it has no delta: the files to write, not "fix what validate
+    lists"."""
+    empty = Finding(severity="ERROR", code="brief.section-empty", message="m", path="brief.md")
+    no_delta = Finding(severity="ERROR", code="change.no-deltas", message="m", path="specs")
+    said = phrase(DRAFT, [empty, no_delta, NO_TASKS], [])
+    assert said.startswith("write brief.md and specs/<capability>/spec.md"), said
+
+
+def test_the_open_points_are_counted_in_the_next_step() -> None:
+    assert phrase(DRAFT, [MARKER], []).startswith("settle the open point in brief.md")
+    assert phrase(DRAFT, [MARKER, MARKER, MARKER], []).startswith("settle the 3 open points in brief.md")
+
+
+def test_every_task_ticked_sends_the_change_to_its_closing_command() -> None:
+    """Found by the audit of 23 December: with every box ticked, the step still said to implement tasks.md."""
+    approved = approve(DRAFT, files={"a": "1"}, by="ana", at=AT)
+    assert next_step(approved, [], [], finished=True) == Step("you", "run `adk-spec archive passkeys`")
+    standard = approve(DRAFT.model_copy(update={"tier": "standard"}), files={"a": "1"}, by="ana", at=AT)
+    assert next_step(standard, [], [], finished=True) == Step("run", "run `adk-spec verify passkeys`")
+    assert phrase(approved, [], []).startswith("implement tasks.md")
+
+
+def test_an_error_the_plan_settles_does_not_hide_the_known_fix() -> None:
+    """Found by the code review of phase 45: a stale base and a requirement no task serves held the draft on the
+    stale base alone, yet the step fell back to "fix what validate lists"."""
+    assert "run `adk-spec rebase passkeys`" in phrase(DRAFT, [STALE_BASE, NO_TASK], [])
+
+
+def test_an_empty_section_of_a_brief_with_its_delta_written_is_not_sent_to_write_the_delta() -> None:
+    """Found by the code review of phase 45: a brief's empty `Why` on a change whose delta is there was told to write
+    brief.md and specs/<capability>/spec.md."""
+    empty = Finding(severity="ERROR", code="brief.section-empty", message="m", path="brief.md")
+    assert phrase(DRAFT, [empty], []) == "fix what `adk-spec validate passkeys` lists"
+
+
+@pytest.mark.parametrize(
+    ("codes", "said"),
+    [
+        (("brief.section-empty", "change.no-deltas"), "write brief.md and specs/<capability>/spec.md, then run"),
+        (("change.no-deltas",), "write specs/<capability>/spec.md, then run"),
+        (("change.missing-brief",), "write brief.md, then run"),
+    ],
+)
+def test_a_change_not_written_yet_is_told_to_write_what_it_lacks(codes, said) -> None:
+    """Found by the code review of phase 45: a draft with its brief and no delta was told to write its brief."""
+    found = [Finding(severity="ERROR", code=code, message="m") for code in codes]
+    assert phrase(DRAFT, [*found, MARKER], []).startswith(said), phrase(DRAFT, [*found, MARKER], [])

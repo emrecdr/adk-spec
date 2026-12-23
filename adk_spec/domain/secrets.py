@@ -14,16 +14,36 @@ from __future__ import annotations
 
 import re
 
-#: The words a secret goes by: what the name of a named value holds, and what a value holds that only names a secret,
-#: `"OPENAI_API_KEY"` or `"Show password"`.
-SECRET_WORDS = r"api[_-]?key|secret|token|passw(?:or)?d|pwd"
-#: (kind, pattern, replacement).
-#: The name a secret goes by, prefixed and suffixed as code spells it (`DB_PASSWORD`, `client_secret`, `SECRET_KEY`),
-#: never inside a longer word: `tokenizer` names none. Its suffix is possessive: what follows a name in every shape,
-#: a quote, a space, `:` or `=`, is no character of the suffix, so giving one back never finds a match. Read by a
-#: Windows runner: given back, `token_` repeated over 200,000 characters took 2.3 s there, 141 ms here, where it now
-#: takes 25 ms; scrubbed alike over 2.4 million lines of the installed packages and 200,000 random strings.
-_NAMED = r"(?:" + SECRET_WORDS + r")(?:[_.-][\w.-]{0,80}+)?+"
+#: The words that say a value is a secret, and that a value holds where it only names one, `"OPENAI_API_KEY"` or
+#: `"Show password"`.
+_SAID_WORDS = r"passw(?:or)?d|pwd|api[_-]?key|secret|token"
+#: A passphrase, which a person chooses as a password is.
+_PASSPHRASE = r"pass[_-]?phrase"
+#: Credentials, and each key past the API key by its kind. Read by adk-spec's audit, and reproduced: a value under one
+#: reached the model and was named by no rule, AWS's own `"SecretAccessKey": "..."` among them. Such a name says as
+#: often what a key is for, so `is_credential` asks a key's own shape of its value.
+_KIND_WORDS = (
+    r"credentials?|secret[_-]?key|private[_-]?key|signing[_-]?key|encryption[_-]?key|master[_-]?key|client[_-]?key"
+    r"|access[_-]?key"
+)
+#: The words a secret goes by: what the name of a named value holds.
+SECRET_WORDS = f"{_SAID_WORDS}|{_PASSPHRASE}|{_KIND_WORDS}"
+
+
+def _name(words: str) -> str:
+    """The name a secret goes by, `words` the patterns of the words that say so, prefixed and suffixed as code spells it
+    (`DB_PASSWORD`, `client_secret`, `SECRET_KEY`), never inside a longer word: `tokenizer` names none. Its suffix is
+    possessive: what follows a name in every shape, a quote, a space, `:` or `=`, is no character of the suffix, so
+    giving one back never finds a match. Read by a Windows runner: given back, `token_` repeated over 200,000
+    characters took 2.3 s there, 141 ms here, where it now takes 25 ms; scrubbed alike over 2.4 million lines of the
+    installed packages and 200,000 random strings. The words' first letters are asked before the words, as most
+    characters open none: measured over 3 million characters of the installed packages, 350 ms where it took 510,
+    every match the same."""
+    first = "".join(sorted({word[0] for word in words.split("|")}))
+    return f"(?=[{first}])(?:{words})" + r"(?:[_.-][\w.-]{0,80}+)?+"
+
+
+_NAMED = _name(SECRET_WORDS)
 #: Not a value but a stand-in for one: a template, a placeholder, or what an earlier shape already hid.
 _STAND_IN = r"(?![$%{<]|\[REDACTED)"
 #: Every run a shape scans is bounded: a name to 80 characters past its keyword, a scheme to 40, a token's segment to
@@ -293,7 +313,14 @@ _BARE_VALUE = r"([^\s\"'#(\[][^\s\"'#()\[\]{}]{7,})"
 #: default: read by a replay audit, and reproduced, it hid a credential from both rules and from the redaction.
 #: Measured over 2.4 million lines of the installed packages and this repository: every line the shape matched
 #: before it matches still, and 66 more, each a constant naming a variable, a URL or a header, none a finding.
-_ANNOTATION = r"(?:\s*:\s*[\w.\[\], |]{1,80}?)?"
+#: It opens on no blank, so the blanks after the colon are read one way, and stays on the name's line: read by review,
+#: the string assigned under `if token:` was hidden as the token's value. A comma is one inside its brackets,
+#: `dict[str, str]`: past any other stands the next parameter, whose password was weighed as this name's value.
+_ANNOTATION = r"(?:[^\S\n]*:[^\S\n]*+[\w.\[\]|](?:[\w.\[\] |]|,(?=[\w.\[\], |]{0,79}\])){0,79}?)?"
+#: What assigns a value in quotes to a name: `=`, `:`, or Go's and Python's `:=`. Not Ruby's and PHP's `=>`, which
+#: says as often how a password is held, `'password' => 'hashed'`, as what it is. adk-spec's own: the blanks after
+#: it are `_GAP`, which a value on the next line of a diff crosses.
+_ASSIGNS = r"\s*(?::=|[:=])"
 #: A character of a query parameter's value: none that ends one, nor a bracket. Read by review: the digit's search,
 #: unbounded and over a `?` too, read to the end of each run from each name, 1.76 s over 40,000 characters, and past
 #: a bracket the value stops at, so redaction hid what `named-secrets` let go.
@@ -337,22 +364,22 @@ _HEADER = re.compile(
 #: the file (the code review of phase 25: it was sent to a model, and a quote of it then held in no scrubbed file).
 _GAP = r"[^\S\n]*(?:\n[+ -]?[^\S\n]*)*"
 
+
+def _quoted(words: str, end: str) -> re.Pattern[str]:
+    """A value in quotes given to a name that `words` spell, `end` what closes it. Python's bytes are one, `b"..."`, but
+    raw ones, which hold a pattern to search for."""
+    return re.compile(
+        rf"(?i)({_name(words)}[\"']?{_ANNOTATION}{_ASSIGNS}{_GAP}(?:b(?=[\"']))?)([\"']){_STAND_IN}{_QUOTED_VALUE}{end}"
+    )
+
+
 _GENERIC = (
-    (
-        "generic_secret",  # a named value in quotes: code, JSON, YAML
-        re.compile(
-            r"(?i)("
-            + _NAMED
-            + r"[\"']?"
-            + _ANNOTATION
-            + r"\s*[:=]"
-            + _GAP
-            + r")([\"'])"
-            + _STAND_IN
-            + _QUOTED_VALUE
-            + r"\2"
-        ),
-        r"\1\2[REDACTED]\2",
+    # A named value in quotes: code, JSON, YAML. A passphrase and a key's kind have a pattern of their own: read by
+    # three reviews, in one, `if credentials: password = "..."` gave the password to the name before it, and it was
+    # let go.
+    *(
+        ("generic_secret", _quoted(words, r"\2"), r"\1\2[REDACTED]\2")
+        for words in (_SAID_WORDS, _PASSPHRASE, _KIND_WORDS)
     ),
     (
         # A named value unquoted, a `.env`, YAML, Dockerfile or batch line, holding a digit: on a compose file's list
@@ -413,11 +440,7 @@ _GENERIC = (
 #: evidence; and read at the end of every text, it took the first line of a value written over lines for a whole one,
 #: `PASSWORD_RULES="at least twelve characters,` a blocker of named-secrets, and a guideline's quote of such a line
 #: scrubbed where its hunk was not, the finding dropped.
-_OPEN_AT_THE_CUT = (
-    "generic_secret",
-    re.compile(r"(?i)(" + _NAMED + r"[\"']?\s*[:=]\s*)([\"'])" + _STAND_IN + _QUOTED_VALUE + r"\Z"),
-    r"\1\2[REDACTED]",
-)
+_OPEN_AT_THE_CUT = ("generic_secret", _quoted(SECRET_WORDS, r"\Z"), r"\1\2[REDACTED]")
 #: Every shape, a vendor's first: what redaction scrubs, and what a cut never falls inside.
 _PATTERNS = (*_VENDOR, *_GENERIC)
 #: The vendors' shapes that open on a word's edge and a prefix of their own, read first as one pattern: a text none of

@@ -11,9 +11,9 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
-from .brief_md import MARKER_BUDGET, asks, malformed, markers
+from .brief_md import MARKER_BUDGET, asks, malformed, marker_lines
 from .ids import REQ_ID, capability_of, slug_problem
-from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup
+from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup, updated
 from .spec_md import fingerprint, render_requirement
 
 #: The code of a file whose text was not read, one that would not open or is no UTF-8: no command writes over it.
@@ -28,6 +28,10 @@ SEVERITY: dict[str, Severity] = {
     # Notes, never a failure: a requirement none of whose kept evidence is in the code, and an evidence line that
     # does not read. Raised once real use measures how often a refactor sets the first off (the owner, 2026-11-24).
     "spec.evidence-gone": "INFO",
+    # A pull request's CI run (the owner's decision on the audit of 23 December): a verified requirement whose evidence
+    # is in a file the pull request changes, for a reviewer to check; and a base the run cannot read to tell.
+    "spec.evidence-touched": "INFO",
+    "ci.base-unread": "INFO",
     "spec.evidence-unreadable": "INFO",
     "spec.folder-bad-name": "ERROR",
     "spec.id-capability": "ERROR",
@@ -96,7 +100,18 @@ def failed(findings: Iterable[Finding], *, strict: bool = False) -> bool:
 def _of_requirement(req: Requirement, capability: str) -> list[Finding]:
     """What one requirement block shows, in a spec or in a delta."""
     found = []
-    if capability_of(req.id) != capability:
+    number = req.id.removeprefix(f"REQ-{capability.upper()}-")
+    if number != req.id and number.isdecimal() and capability_of(req.id) is None:
+        # Found by the audit of 23 December: the capability is right and the number short, as `REQ-AUTH-1`. No ID is
+        # named for it: the one padded with zeros may be another's, or retired (the code review of phase 45).
+        found.append(
+            finding(
+                "spec.id-capability",
+                f"{req.id}: a requirement's number has three digits or more, as REQ-{capability.upper()}-<NNN>, one "
+                f"no requirement of `{capability}` holds or held.",
+            )
+        )
+    elif capability_of(req.id) != capability:
         found.append(
             finding(
                 "spec.id-capability",
@@ -339,12 +354,20 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
     ]
 
 
+#: How to fill a section of a brief whose form is not plain prose: found by the audit of 23 December, `new` writes
+#: `Capabilities` empty, and "Fill it in" said nothing of the one form its grammar takes.
+_FILL = {
+    "Capabilities": "Name each capability it changes, one a line, as `- auth`: a folder under `.spec/specs/`, or a new"
+    " one."
+}
+
+
 def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[Finding]:
     """What a brief shows. `raw` is its text, where the clarification markers are counted. A change that says it
     changes no spec (`skip_specs`) names no capability (an outside audit of 1805963)."""
     needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": skip_specs or brief.capabilities}
     found = [
-        finding("brief.section-empty", f"The brief's `{name}` section is empty. Fill it in.")
+        finding("brief.section-empty", f"The brief's `{name}` section is empty. {_FILL.get(name, 'Fill it in.')}")
         for name, held in needed.items()
         if not held
     ]
@@ -362,7 +385,7 @@ def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[
                 "`[NEEDS CLARIFICATION: the question]`, or remove it.",
             )
         )
-    open_points = markers(raw)
+    open_points = marker_lines(raw)
     if len(open_points) > MARKER_BUDGET:
         found.append(
             finding(
@@ -371,9 +394,11 @@ def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[
                 "request is not ready: settle some with its author first.",
             )
         )
-    found += [
-        finding("brief.marker-unresolved", f"The brief leaves a point open: {marker}. Settle it, then remove it.")
-        for marker in open_points
+    found += [  # each at its line: found by the audit of 23 December, three printed as one with no place
+        finding(
+            "brief.marker-unresolved", f"The brief leaves a point open: {marker}. Settle it, then remove it.", line=at
+        )
+        for at, marker in open_points
     ]
     return found
 
@@ -383,7 +408,7 @@ def validate_change(change: Change, living: Mapping[str, Spec]) -> list[Finding]
     found: list[Finding] = []
 
     def about(path: str, findings: Iterable[Finding]) -> None:
-        found.extend(held.model_copy(update={"path": path}) for held in findings)
+        found.extend(updated(held, path=path) for held in findings)
 
     if change.brief is None:
         about("brief.md", [finding("change.missing-brief", "The change has no brief.md. Write its brief first.")])

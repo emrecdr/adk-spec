@@ -153,7 +153,8 @@ keep_runs = 20
 # Never listed, read, explored, or included in verify diffs on any OS:
 exclude = ["vendor/**", "**/*.pem", "*.key", "config/production.yaml"]
 
-# Phase 9 [Built]: only a test command you write here is ever run by verify: a list, run with no shell
+# Phase 9 [Built]: only a test command you write here is ever run by verify: a list, run with no shell, and only
+# once committed (phase 45: from a terminal too; the tests never see GOOGLE_API_KEY or GEMINI_API_KEY)
 [verify]
 test = ["uv", "run", "pytest", "-q"]
 timeout = 900
@@ -391,7 +392,8 @@ What `strict` adds on top of `standard` `[Built: P13]`:
   ```bash
   adk-spec status                  # Grouped queue: Waiting on you / Ready to run / Done
   adk-spec smoke --check           # Zero-cost offline readiness validation
-  adk-spec validate --strict       # Offline lint of all specs + open changes (CI-ready with --json)
+  adk-spec validate --strict       # Offline lint of all specs + open changes (CI-ready with --json); in a pull
+                                   # request's run it also names the verified requirements it reaches [Built: P45]
   ```
 - **Visual trace debugging in ADK's UI `[Built]`:**
   Run from inside any repo holding `.spec/`:
