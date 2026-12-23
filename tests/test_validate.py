@@ -282,3 +282,11 @@ def test_an_empty_capabilities_section_says_how_to_name_one() -> None:
     bare = BRIEF.replace("## Capabilities\n\n- auth\n", "## Capabilities\n\n")
     (held,) = _change(brief=bare)
     assert "one a line, as `- auth`" in held.message and "folder" in held.message, held.message
+
+
+def test_a_requirement_number_too_short_is_named_as_such() -> None:
+    """Found by the audit of 23 December: `REQ-AUTH-1` in `auth`'s spec was said not to carry the capability `auth`,
+    when the capability is right and the number needs three digits."""
+    found = validate_spec(parse_spec(SPEC.replace("REQ-AUTH-001", "REQ-AUTH-1")))
+    said = [one.message for one in found if one.code == "spec.id-capability"]
+    assert said == ["REQ-AUTH-1: a requirement's number has three digits or more, as REQ-AUTH-001."], said

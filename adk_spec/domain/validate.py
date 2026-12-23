@@ -96,7 +96,17 @@ def failed(findings: Iterable[Finding], *, strict: bool = False) -> bool:
 def _of_requirement(req: Requirement, capability: str) -> list[Finding]:
     """What one requirement block shows, in a spec or in a delta."""
     found = []
-    if capability_of(req.id) != capability:
+    own = f"REQ-{capability.upper()}-"
+    if req.id.startswith(own) and req.id.removeprefix(own).isdigit() and capability_of(req.id) is None:
+        # Found by the audit of 23 December: the capability is right and the number short, as `REQ-AUTH-1`.
+        found.append(
+            finding(
+                "spec.id-capability",
+                f"{req.id}: a requirement's number has three digits or more, "
+                f"as {own}{req.id.removeprefix(own).zfill(3)}.",
+            )
+        )
+    elif capability_of(req.id) != capability:
         found.append(
             finding(
                 "spec.id-capability",
