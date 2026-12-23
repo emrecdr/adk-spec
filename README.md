@@ -550,10 +550,10 @@ as a tool (`uv tool install --editable ~/tools/adk_spec`), or say in the chat ho
 
 **With the MCP server**, `adk-spec-mcp` serves `propose`, `plan`, `check`, `verify`, `status` and `validate` as tools to your coding assistant,
 so you can ask for a change in the chat and have the assistant implement it. Approving and archiving stay yours, in a
-terminal. The `verify` tool runs only a test command committed in `.spec/config.toml`, and diffs from the approval's
-base: an assistant that edits the test command cannot have it run, and `--base` stays a terminal's. The command still
-runs your project's own test files, which the assistant may have written: that is what verifying the work means. Run
-for a tool, they are not given your provider's key (`GOOGLE_API_KEY`, `GEMINI_API_KEY`).
+terminal. `verify` runs only a test command committed in `.spec/config.toml`, from a terminal too, and the tool diffs
+from the approval's base: an assistant that edits the test command cannot have it run, and `--base` stays a
+terminal's. The command still runs your project's own test files, which the assistant may have written: that is what
+verifying the work means. The tests are never given your provider's key (`GOOGLE_API_KEY`, `GEMINI_API_KEY`).
 
 `adk-spec init` adds the server to `.mcp.json` beside `.spec/`, your repository's root in most projects, which VS
 Code (GitHub Copilot's agent mode) and Claude Code read when you open that folder: commit it with `.spec/`. The entry is the same on every machine, so no path is written
@@ -780,9 +780,10 @@ with `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`). `.env.example` lists t
   Where you name your test command in `.spec/config.toml`, `verify` runs it first, says so, and shows the model and
   the report its result and the end of its output, scrubbed of secret shapes. A run that fails, cannot start or runs
   past its time keeps the change from being verified, whatever the verdicts; `--override` still verifies it, with
-  your reason. Only the command you wrote is run, as the list of words you wrote, with no shell to read it; another
-  repository of the change runs the command in its own `.spec/config.toml`, where it has one. The tests are not
-  given the variables adk-spec's own `.env` set, your provider's key among them.
+  your reason. Only the command you wrote and committed is run, as the list of words you wrote, with no shell to read
+  it: an edit not committed yet is refused, so commit it first. Another repository of the change runs the command in
+  its own `.spec/config.toml`, where it has one. The tests are not given the variables adk-spec's own `.env` set, nor
+  your provider's key (`GOOGLE_API_KEY`, `GEMINI_API_KEY`) from your shell.
   A run is judged by its own exit, and whatever it started, a server say, is stopped when it ends, as on Ctrl-C
   (on Windows, when `verify` ends, by a job object that also ends a killed MCP server's commands).
   A `verify` stopped from outside, by a closed terminal, a `kill` or a cancelled tool call, stops its tests too.

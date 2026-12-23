@@ -88,9 +88,10 @@ def command(root: Path, *args: str) -> list[str]:
 
 def child_environment(argv: Sequence[str]) -> dict[str, str]:
     """The environment a command runs in: this server's, unbuffered, marked as a tool's call (`TOOL_CALL`: `verify` then
-    runs only a committed test command), and for `validate` without a CI run's variables. Found by the code review:
-    inside Copilot's cloud agent, which runs on GitHub Actions, `validate` annotated its tool result and wrote the
-    job's summary at each call; another command, `verify`'s run of the tests, keeps them."""
+    diffs from the approval's base, and asks the person to commit an edited test command), and for `validate` without a
+    CI run's variables. Found by the code review: inside Copilot's cloud agent, which runs on GitHub Actions, `validate`
+    annotated its tool result and wrote the job's summary at each call; another command, `verify`'s run of the tests,
+    keeps them."""
     ci = ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY") if argv and argv[0] == "validate" else ()
     held = {name: value for name, value in os.environ.items() if name not in ci}
     return {**held, "PYTHONUNBUFFERED": "1", TOOL_CALL: "1"}

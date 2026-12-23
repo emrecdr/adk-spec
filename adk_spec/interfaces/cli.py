@@ -2148,11 +2148,10 @@ def _tested(workspace: Workspace, source: Source) -> list[TestRun]:
     every = [*asked, *source.tests()]
     if not asked:  # found by the fourth audit: a `met` read as tested, with no test run here
         print(f"tests     none named{' here' if every else ''}: {NO_TEST_COMMAND}")
-    tool = os.environ.get(TOOL_CALL) == "1"
-    if tool:
-        _committed_tests(every)
-    keys = PROVIDER_KEYS if tool else ()  # a tool's call runs code an assistant wrote: no provider key for it
-    without = frozenset({*_FROM_ENV_FILE, TOOL_CALL, *keys})
+    # Held to the commit, and with no provider key, from a terminal too (the owner's decision on the audit of 23
+    # December): an assistant may run `verify` in a shell, as the skill says, after editing the command.
+    _committed_tests(every, tool=os.environ.get(TOOL_CALL) == "1")
+    without = frozenset({*_FROM_ENV_FILE, TOOL_CALL, *PROVIDER_KEYS})  # the work's code may be an assistant's
     runs = []
     for name, root, argv, timeout in every:
         print(f"testing   {f'{name}: ' if name else ''}{scrub(' '.join(argv))[0]}")
@@ -2163,14 +2162,15 @@ def _tested(workspace: Workspace, source: Source) -> list[TestRun]:
     return runs
 
 
-def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]]) -> None:
-    """`UsageError` where a test command a tool's call would run is not the one its repository's checked-out commit
-    holds, with its timeout, before any test runs: the command as read is held to the commit's `.spec/config.toml`,
-    read the same way, so no index flag or status setting hides an edit, and an edit that leaves the command alone is
-    no refusal. Found by the audit of 25 November: an assistant that edited the test command, which an editor may let
-    it do with no prompt, and then called the `verify` tool ran a command no person approved. A committed command still
-    runs the project's own files, which an assistant may have written: running the work's tests is what `verify` is
-    for."""
+def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]], *, tool: bool) -> None:
+    """`UsageError` where a test command `verify` would run is not the one its repository's checked-out commit holds,
+    with its timeout, before any test runs: the command as read is held to the commit's `.spec/config.toml`, read the
+    same way, so no index flag or status setting hides an edit, and an edit that leaves the command alone is no
+    refusal. Found by the audit of 25 November: an assistant that edited the test command, which an editor may let it
+    do with no prompt, and then called the `verify` tool ran a command no person approved; and by the audit of 23
+    December, through a shell as well. A committed command still runs the project's own files, which an assistant may
+    have written: running the work's tests is what `verify` is for. A `tool`'s call is told to ask the person, never
+    to commit its own edit."""
     config = f"{ROOT_NAME}/{CONFIG}"
     for name, root, argv, timeout in every:
         try:
@@ -2179,11 +2179,11 @@ def _committed_tests(every: list[tuple[str, Path, tuple[str, ...], int]]) -> Non
         except GitError, ConfigError:
             committed = None
         if committed is None or (committed.test, committed.test_timeout) != (argv, timeout):
-            raise UsageError(
-                f"{f'{name}: ' if name else ''}{config}: the test command is not the committed one, and a tool's call "
-                f"runs only a committed test command. Ask the person to review it and commit it, or to run "
-                f"`{PROG} verify` in a terminal"
+            what = f"{f'{name}: ' if name else ''}{config}: the test command is not the committed one, and `verify`"
+            then = (
+                "Ask the person to review it and commit it" if tool else f"Review it, commit it and run `{PROG} verify`"
             )
+            raise UsageError(f"{what} runs only a committed test command. {then}")
 
 
 def _requirement_names(change: Change) -> dict[str, str]:
