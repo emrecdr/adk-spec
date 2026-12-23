@@ -470,24 +470,27 @@ _FIX_THE_CHECK = "fix what reports/check.md lists, then run `adk-spec approve {c
 #: What a person does about what the files themselves block.
 _FIX_THE_FILES = "fix what `adk-spec validate {cid}` lists"
 #: The step where every ERROR is of one known kind, in place of "fix what validate lists", which sent a person round
-#: (the audit of 23 December): the kinds, and the phrase, in which `{cid}` is the change.
-_FIX_BY_KIND: tuple[tuple[frozenset[str], str], ...] = (
+#: (the audit of 23 December): the kinds, those of them one of which it needs, and the phrase, in which `{cid}` is the
+#: change.
+_FIX_BY_KIND: tuple[tuple[frozenset[str], frozenset[str], str], ...] = (
     (
+        frozenset({"delta.base-stale"}),
         frozenset({"delta.base-stale"}),
         "a living spec changed under the delta: update the delta to it as it stands, then run `adk-spec rebase {cid}`",
     ),
-    (
+    (  # a change made and not written yet: its brief or its delta missing, not only a section of its brief
         frozenset({"brief.section-empty", "change.missing-brief", "change.no-deltas"}),
+        frozenset({"change.missing-brief", "change.no-deltas"}),
         "write brief.md and specs/<capability>/spec.md, then run `adk-spec validate {cid}`",
     ),
 )
 
 
 def _fix_the_files(cid: str, findings: Sequence[Finding]) -> str:
-    """What a person does about the ERRORs of a change's files: their own step where every one is of a kind that has
-    one, else what `validate` lists."""
+    """What a person does about the ERRORs of a change's files: their own step where every one is of the kinds that
+    have one, and one of those it needs is among them; else what `validate` lists."""
     errors = {found.code for found in findings if found.severity == "ERROR"}
-    known = (phrase for kinds, phrase in _FIX_BY_KIND if errors and errors <= kinds)
+    known = (phrase for kinds, needs, phrase in _FIX_BY_KIND if errors <= kinds and errors & needs)
     return next(known, _FIX_THE_FILES).format(cid=cid)
 
 
@@ -596,7 +599,7 @@ def next_step(
     after = rest[0].format(cid=cid) if rest else f"run `adk-spec approve {cid}`"
     count = sum(found.code == "brief.marker-unresolved" for found in findings)
     points = "the open point" if count == 1 else f"the {count} open points"
-    files = _fix_the_files(cid, findings)
+    files = _fix_the_files(cid, [found for found in findings if found not in plan])  # what holds it alone
     for code, actor, phrase in holds:
         if code in held:
             return Step(actor, phrase.format(cid=cid, after=after, points=points, files=files))

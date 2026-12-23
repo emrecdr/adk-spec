@@ -954,3 +954,16 @@ def test_verify_in_a_terminal_gives_the_tests_no_provider_key(tmp_path, monkeypa
     monkeypatch.setenv("GOOGLE_API_KEY", "a-key-the-tests-must-not-see")
     assert run(tmp_path, "verify", "passkeys") == 0
     assert read_text(ran) == "None"
+
+
+@pytest.mark.usefixtures("fake_provider")
+def test_archiving_a_lean_change_verify_judged_says_nothing_of_its_boxes(tmp_path, capsys) -> None:
+    """Found by the code review of phase 45: a lean change verified, then archived with a box unticked, was said to
+    be archived unverified."""
+    approved_in_a_repository(tmp_path, tier="lean")  # the seeded list ticks one task of three
+    implemented(tmp_path)
+    with_tests(tmp_path, "print('12 passed')")
+    assert run(tmp_path, "verify", "passkeys") == 0
+    capsys.readouterr()
+    assert run(tmp_path, "archive", "passkeys") == 0
+    assert "unverified" not in capsys.readouterr().out

@@ -18,7 +18,7 @@ from ..domain.validate import finding
 from .config import ConfigError
 from .files import NotTextError, read_text
 from .git import GitError, grep, tracked
-from .layout import CHANGES, EVIDENCE, PROFILE, SPECS, Workspace
+from .layout import CHANGES, EVIDENCE, PROFILE, SPECS, STATE_FILE, Workspace
 from .paths import linked
 from .source import FILE_MAX_BYTES, LIBRARY_SCHEMES, own_config
 
@@ -184,8 +184,16 @@ def evidence_findings(
         held = {req.id for req in living[capability].requirements} if capability in living else set()
         if kept := [(at, one) for at, one in read if one.req in held]:
             found += suspects(kept, lambda one: holds(workspace.root, one, exclude), path=shown)
-            found += touched(kept, changed, path=shown) if changed is not None else []
+            found += touched(_before(workspace, kept, changed), changed, path=shown) if changed is not None else []
     return found
+
+
+def _before(workspace: Workspace, kept: list[tuple[int, Proof]], changed: frozenset[str]) -> list[tuple[int, Proof]]:
+    """The proofs of `kept` a pull request that changes `changed` did not make: one whose change it archives, whose
+    state file it changes, it folded in with what it proved. Found by the code review of phase 45: each requirement a
+    pull request had just proved was named as one it disturbed."""
+    home = workspace.home.relative_to(workspace.root).as_posix()
+    return [(at, one) for at, one in kept if f"{home}/{CHANGES}/{one.change}/{STATE_FILE}" not in changed]
 
 
 def profile_gone(workspace: Workspace) -> tuple[int, int]:

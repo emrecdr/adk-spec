@@ -131,6 +131,7 @@ from ..workspace.layout import (
     CHANGES,
     CONFIG,
     CONSTITUTION,
+    CONSTITUTION_TEXT,
     CONTEXT_FILE,
     DESIGN_FILE,
     EVIDENCE,
@@ -443,8 +444,13 @@ def _init(args: argparse.Namespace) -> int:
     with contextlib.suppress(ConfigError):  # a config that does not read is said by the commands that read it
         if not workspace.config().test:  # the audit of 25 November (U8): `verify` said so only after the work
             print(f"tests     none named: {NO_TEST_COMMAND}")
-    # Unread, the code drafted no rule: the constitution is the template (the audit of 23 December).
-    rules = "write the project's rules in" if args.no_explore and not args.refresh else "keep what is true in"
+    # No rule drafted, the constitution is the template: unread, or a reading that could not run (the audit of 23
+    # December, and its code review).
+    try:
+        template = read_text(workspace.home / CONSTITUTION) == CONSTITUTION_TEXT
+    except OSError, NotTextError:
+        template = False
+    rules = "write the project's rules in" if template else "keep what is true in"
     print(f'next      {rules} constitution.md, then run `{PROG} propose "<what you want>"`{later}')
     return code if args.refresh else EXIT_OK
 
@@ -453,10 +459,11 @@ def _where_made(workspace: Workspace) -> None:
     """A note where `.spec` was made below a git repository's top, or in no repository. Found by the audit of 23
     December: nothing was said, though an editor opened at the top reads neither the skill nor `.mcp.json` from
     here, and `verify` and the code reading need git."""
-    found = top(workspace.root)
+    here = workspace.root.resolve()  # the code review of phase 45: along a link's own path, no top is found
+    found = top(here)
     if not (found / ".git").exists():
         print("note      no git repository here: `verify` and the code reading need one (`git init`)")
-    elif found != workspace.root:
+    elif found != here:
         print(f"note      {found} is the git repository's top: an editor opened there reads neither file written here")
 
 
@@ -856,6 +863,10 @@ def _pull_request(workspace: Workspace) -> tuple[frozenset[str] | None, list[Fin
     base = os.environ.get("GITHUB_BASE_REF")
     if os.environ.get("GITHUB_ACTIONS") != "true" or not base:
         return None, []
+    # With no evidence kept there is nothing to name (the code review of phase 45: each shallow run said the base
+    # was missing).
+    if not any((workspace.home / SPECS / one / EVIDENCE).is_file() for one in workspace.capabilities()):
+        return None, []
     try:
         changed = changed_from(workspace.root, f"origin/{base}")
         if changed is None:
@@ -1246,7 +1257,7 @@ def _unticked(change: Change) -> None:
     then they are the one sign it was done (found by the audit of 23 December: an archive with none ticked said
     nothing)."""
     (done, total), tier = change.ticked, change.state.tier
-    if not DEMANDS[tier].verified and done < total:
+    if not DEMANDS[tier].verified and change.state.status != "verified" and done < total:
         print(f"note      {done} of {total} tasks ticked: a {tier} change is archived unverified")
 
 

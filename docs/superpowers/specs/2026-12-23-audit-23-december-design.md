@@ -46,7 +46,8 @@ P0:
    `encryption`, `master`, `client` or `access`; and `curl -u user:pass`, `mysql -p<password>`. Confirmed by probe:
    each passes unchanged. A missed secret reaches the model and can be quoted into `context.md`, `profile.md` or
    `evidence.md`, which are committed. The new words are measured over the installed packages and this repository
-   first, as `domain/secrets.py` asks of every rule.
+   first, as `domain/secrets.py` asks of every rule. Built as adk-review measured and landed them (`a2d64e8`): the
+   names. `curl -u` and `mysql -p` were left out there, as no line of 3.2 million measured held one (below).
 
 P1:
 
@@ -104,5 +105,7 @@ P1:
 - The market's other openings, each a design of its own with the owner: the offline checks in the assistants'
   hooks; `met` backed by test coverage of its evidence lines; the skill served over MCP (against a recorded
   decision); a `REVIEW.md` bridge to AI reviewers; spend shown before and after; structured MCP results.
+- A password on a command line, `curl -u user:pass` and `mysql -p<password>`: adk-review measured the shapes and
+  left them out, as no line of the code it measured held one; the scrub shapes change there first.
 - The suite in parallel (`pytest-xdist`): time it once on an idle machine; it is a tool all three repositories
   share.

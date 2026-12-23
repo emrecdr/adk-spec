@@ -465,3 +465,16 @@ def test_every_task_ticked_sends_the_change_to_its_closing_command() -> None:
     approved = approve(DRAFT, files={"a": "1"}, by="ana", at=AT)
     assert next_step(approved, [], [], finished=True) == Step("run", "run `adk-spec archive passkeys`")
     assert phrase(approved, [], []).startswith("implement tasks.md")
+
+
+def test_an_error_the_plan_settles_does_not_hide_the_known_fix() -> None:
+    """Found by the code review of phase 45: a stale base and a requirement no task serves held the draft on the
+    stale base alone, yet the step fell back to "fix what validate lists"."""
+    assert "run `adk-spec rebase passkeys`" in phrase(DRAFT, [STALE_BASE, NO_TASK], [])
+
+
+def test_an_empty_section_of_a_brief_with_its_delta_written_is_not_sent_to_write_the_delta() -> None:
+    """Found by the code review of phase 45: a brief's empty `Why` on a change whose delta is there was told to write
+    brief.md and specs/<capability>/spec.md."""
+    empty = Finding(severity="ERROR", code="brief.section-empty", message="m", path="brief.md")
+    assert phrase(DRAFT, [empty], []) == "fix what `adk-spec validate passkeys` lists"

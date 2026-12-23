@@ -857,7 +857,11 @@ def test_validate_in_a_pull_request_names_the_verified_requirements_it_reaches(t
 def test_validate_in_a_pull_request_whose_base_is_not_fetched_says_so_once(tmp_path, capsys, monkeypatch) -> None:
     from conftest import repository
 
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+
     seeded(tmp_path)
+    proof = Proof("REQ-AUTH-002", ".", "src/auth.py", "older", "2026-12-01T10:00:00+00:00", "x = 1")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [proof]))
     repository(tmp_path, {"src/auth.py": "x = 1\n"})
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_BASE_REF", "main-not-fetched")
@@ -879,3 +883,44 @@ def test_validate_in_a_pull_request_that_changes_no_evidence_names_nothing(tmp_p
     assert run(tmp_path, "validate") == 0
     out = capsys.readouterr().out
     assert "ci.base-unread" not in out and "spec.evidence-touched" not in out
+
+
+def test_validate_in_a_pull_request_names_no_requirement_the_same_pull_request_proved(
+    tmp_path, capsys, monkeypatch
+) -> None:
+    """Found by the code review of phase 45: a pull request archives its change, as the README says, and so folds the
+    evidence it proved into the living spec, quoting files it changed: each requirement it had just proved was named.
+    Evidence of a change archived in the pull request is no evidence it disturbed."""
+    from conftest import _git, repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+
+    seeded(tmp_path)
+    older = Proof("REQ-AUTH-001", ".", "src/auth.py", "older", "2026-12-01T10:00:00+00:00", "def sign_in")
+    first = repository(tmp_path, {"src/auth.py": "def sign_in(): ...\nlocked = attempts >= 3\n"})
+    _git(tmp_path, "branch", "base", first)
+    fresh = Proof("REQ-AUTH-002", ".", "src/auth.py", "passkeys", "2026-12-23T10:00:00+00:00", "attempts >= 3")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [older, fresh]))
+    state = tmp_path / ".spec/changes/passkeys/change.json"
+    write_text(state, read_text(state).replace('"status": "draft"', '"status": "archived"'))
+    repository(tmp_path, {"src/auth.py": "def sign_in(): ...\nlocked = attempts >= 3  # and logged\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "base")
+    capsys.readouterr()
+    run(tmp_path, "validate")
+    out = capsys.readouterr().out
+    assert "spec.evidence-touched::REQ-AUTH-001" in out and "REQ-AUTH-002 was proved" not in out, out
+
+
+def test_validate_in_a_pull_request_with_no_evidence_kept_says_nothing_of_its_base(tmp_path, capsys, monkeypatch) -> None:
+    """Found by the code review of phase 45: with no evidence kept, there is nothing a base would name, and every
+    shallow run said the base was missing."""
+    from conftest import repository
+
+    seeded(tmp_path)
+    repository(tmp_path, {"src/auth.py": "x = 1\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main-not-fetched")
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    assert "ci.base-unread" not in capsys.readouterr().out

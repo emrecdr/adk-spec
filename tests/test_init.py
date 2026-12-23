@@ -484,3 +484,29 @@ def test_the_config_init_writes_shows_every_setting_and_sets_none_but_the_tier(t
     assert "`adk-spec new` gives without --tier" in text
     held = load_config(path)
     assert (held.max_tokens, held.keep_runs, held.exclude, held.test) == (Config.max_tokens, Config.keep_runs, (), ())
+
+
+def test_init_through_a_link_finds_the_repository_s_top(tmp_path, capsys) -> None:
+    """Found by the code review of phase 45: the top was looked for along the link's own path, so a folder of a
+    repository reached through a link read as one with no repository."""
+    repository(tmp_path / "repo")
+    (tmp_path / "repo" / "sub").mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(tmp_path / "repo" / "sub", target_is_directory=True)
+    except OSError:  # a Windows account with no right to make a link
+        pytest.skip("no symbolic link here")
+    capsys.readouterr()
+    assert run(link, "init", "--no-explore") == 0
+    out = capsys.readouterr().out
+    assert "no git repository here" not in out and "is the git repository's top" in out, out
+
+
+def test_init_whose_reading_drafted_no_rule_names_the_rules_to_write(tmp_path, capsys, monkeypatch) -> None:
+    """Found by the code review of phase 45: a reading that could not run left the constitution the template, and
+    the step still said to keep what is true of it."""
+    repository(tmp_path)
+    monkeypatch.setenv("SPEC_PROVIDER", "none-in-a-test")  # no model can be reached: the reading says why, and stops
+    capsys.readouterr()
+    assert run(tmp_path, "init") == 0
+    assert "next      write the project's rules in constitution.md" in capsys.readouterr().out
