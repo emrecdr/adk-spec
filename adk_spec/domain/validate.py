@@ -339,12 +339,20 @@ def validate_tasks(groups: Sequence[TaskGroup]) -> list[Finding]:
     ]
 
 
+#: How to fill a section of a brief whose form is not plain prose: found by the audit of 23 December, `new` writes
+#: `Capabilities` empty, and "Fill it in" said nothing of the one form its grammar takes.
+_FILL = {
+    "Capabilities": "Name each capability it changes, one a line, as `- auth`: a folder under `.spec/specs/`, or a new"
+    " one."
+}
+
+
 def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[Finding]:
     """What a brief shows. `raw` is its text, where the clarification markers are counted. A change that says it
     changes no spec (`skip_specs`) names no capability (an outside audit of 1805963)."""
     needed = {"Why": brief.why, "What changes": brief.what_changes, "Capabilities": skip_specs or brief.capabilities}
     found = [
-        finding("brief.section-empty", f"The brief's `{name}` section is empty. Fill it in.")
+        finding("brief.section-empty", f"The brief's `{name}` section is empty. {_FILL.get(name, 'Fill it in.')}")
         for name, held in needed.items()
         if not held
     ]

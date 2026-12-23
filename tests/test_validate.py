@@ -274,3 +274,11 @@ def test_a_bases_step_names_the_change_it_is_for() -> None:
     ]
     missing = next(f.message for f in _change(bases={}) if f.code == "delta.base-missing")
     assert "`adk-spec rebase passkeys`" in stale and "`adk-spec approve passkeys`" in missing
+
+
+def test_an_empty_capabilities_section_says_how_to_name_one() -> None:
+    """Found by the audit of 23 December: `new` writes the section empty, its grammar takes `- <slug>` lines alone,
+    and the refusal said "Fill it in" with no word of the form."""
+    bare = BRIEF.replace("## Capabilities\n\n- auth\n", "## Capabilities\n\n")
+    (held,) = _change(brief=bare)
+    assert "one a line, as `- auth`" in held.message and "folder" in held.message, held.message

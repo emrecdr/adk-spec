@@ -601,6 +601,42 @@ one `specs/<capability>/spec.md` per capability, with whole requirement blocks u
 `## MODIFIED Requirements` and `## REMOVED Requirements`, then `adk-spec validate drop-remember-me`, `approve` and
 `archive` as above.
 
+The smallest change `validate` takes, for a capability with no living spec yet. The brief names it under
+`## Capabilities` as `- auth`; a requirement's number has three digits; a capability that is new opens its delta with
+`## Purpose`; each task names the requirements it serves and stands under a group's heading:
+
+```markdown
+# Delta: auth
+
+## Purpose
+
+Sign-in and session handling.
+
+## ADDED Requirements
+
+### REQ-AUTH-001: Sign out everywhere
+
+The system SHALL end every session of a user who signs out everywhere.
+
+#### Scenario: Two devices
+
+- GIVEN a user signed in on two devices
+- WHEN the user signs out everywhere
+- THEN both sessions end
+```
+
+```markdown
+# Tasks
+
+## 1. Sign-out
+
+- [ ] T001 [REQ-AUTH-001] Write the failing test for signing out everywhere
+  - verify: uv run pytest tests/test_sign_out.py
+- [ ] T002 [REQ-AUTH-001] End every session of the user
+  - files: src/auth/sessions.py
+  - verify: uv run pytest tests/test_sign_out.py
+```
+
 ### Keeping the specs sound in CI
 
 `adk-spec validate` checks the structure of the living specs and of every open change, calls no model, and exits 1
