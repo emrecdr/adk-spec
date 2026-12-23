@@ -469,3 +469,18 @@ def test_init_at_a_repository_s_top_notes_nothing_and_without_a_reading_names_th
     out = capsys.readouterr().out
     assert "note      " not in out
     assert "next      write the project's rules in constitution.md" in out, out
+
+
+def test_the_config_init_writes_shows_every_setting_and_sets_none_but_the_tier(tmp_path) -> None:
+    """Found by the audit of 23 December: the template showed none of the settings that keep a file from a model or
+    cap the spend, and said the tier was for "a new change", where `propose` sizes each request itself."""
+    from adk_spec.workspace.config import Config, load_config
+
+    assert run(tmp_path, "init", "--no-explore") == 0
+    path = tmp_path / ".spec/config.toml"
+    text = read_text(path)
+    for shown in ("# [repository]", "# exclude = ", "# [limits]", "# max_tokens = ", "# keep_runs = ", "# timeout = "):
+        assert shown in text, shown
+    assert "`adk-spec new` gives without --tier" in text
+    held = load_config(path)
+    assert (held.max_tokens, held.keep_runs, held.exclude, held.test) == (Config.max_tokens, Config.keep_runs, (), ())
