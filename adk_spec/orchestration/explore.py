@@ -21,7 +21,7 @@ from google.adk.plugins.base_plugin import BasePlugin
 
 from ..domain.convert import to_statements
 from ..domain.drafts import ReviewDraft, ScoutDraft, SurveyDraft
-from ..domain.model import Statement
+from ..domain.model import Statement, updated
 from ..domain.text import counted, plain
 from ..workspace.context import graph_text
 from ..workspace.graph import ranked, ranked_text
@@ -252,7 +252,7 @@ def _grounded(ctx: Context, source: Source) -> Event:
     state = ctx.state.to_dict()
     answer = SurveyDraft.model_validate(state[survey_stage.KEY])
     found, dropped = to_statements(answer, state.get(SEEN) or {})
-    fresh = [one.model_copy(update={"within": source.within(one.path, one.line)}) for one in found]
+    fresh = [updated(one, within=source.within(one.path, one.line)) for one in found]
     before = explored(state)
     held = {(one.path, one.line, one.kind) for one in before.statements}
     kept = [*before.statements, *(one for one in fresh if (one.path, one.line, one.kind) not in held)]

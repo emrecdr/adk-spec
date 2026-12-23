@@ -244,3 +244,9 @@ class Change(_Held):
     deltas: dict[str, Delta] = {}
     tasks: tuple[TaskGroup, ...] | None = None
     design: str | None = None
+
+    @property
+    def ticked(self) -> tuple[int, int]:
+        """How many of its tasks are ticked, and how many it has: none of either where its list is off its grammar."""
+        boxes = [task.done for group in self.tasks or () for task in group.tasks]
+        return sum(boxes), len(boxes)

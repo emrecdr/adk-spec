@@ -11,30 +11,6 @@ from typing import Any
 from ..domain.model import TIERS, Tier
 from .files import SAVE_AS_UTF8, NotTextError, read_text
 
-#: What `adk-spec init` writes.
-DEFAULT = """\
-# adk-spec's settings for this repository. Read whole: a key the code does not know is refused by name.
-# Every setting but the tier is commented out, at its default; the README's "Settings reference" says more.
-[project]
-# The tier `adk-spec new` gives without --tier: lean, standard or strict. `propose` sizes each request itself.
-default_tier = "standard"
-
-# What one command may spend, in tokens (0: no ceiling), and how many recordings .spec/runs/ keeps.
-# [limits]
-# max_tokens = 80000
-# keep_runs = 20
-
-# Paths never read, listed or sent to a model, read as `.gitignore` reads them.
-# [repository]
-# exclude = ["vendor/**", "**/*.pem"]
-
-# The command `verify` runs the project's tests with, as a list of words with no shell; none is run until one is
-# named here, and it runs only once committed. Its timeout is in seconds.
-# [verify]
-# test = ["uv", "run", "pytest", "-q"]
-# timeout = 900
-"""
-
 
 class ConfigError(ValueError):
     """A config file that is not what the code reads: said with its path, and `reason` held apart for a line that
@@ -59,6 +35,32 @@ class Config:
     test: tuple[str, ...] = ()
     #: How long a test run may take, in seconds, before it is stopped and counts as failed.
     test_timeout: int = 900
+
+
+#: What `adk-spec init` writes: the numbers it names as defaults read from `Config`, so neither goes stale.
+DEFAULT = f"""\
+# adk-spec's settings for this repository. Read whole: a key the code does not know is refused by name.
+# Every setting but the tier is commented out: `keep_runs` and `timeout` at their defaults, the rest examples. The
+# README's "Settings reference" says more.
+[project]
+# The tier `adk-spec new` gives without --tier: lean, standard or strict. `propose` sizes each request itself.
+default_tier = "standard"
+
+# What one command may spend, in tokens (none set: no ceiling), and how many recordings .spec/runs/ keeps.
+# [limits]
+# max_tokens = 80000
+# keep_runs = {Config.keep_runs}
+
+# Paths never read, listed or sent to a model, read as `.gitignore` reads them.
+# [repository]
+# exclude = ["vendor/**", "**/*.pem"]
+
+# The command `verify` runs the project's tests with, as a list of words with no shell; none is run until one is
+# named here, and it runs only once committed. Its timeout is in seconds.
+# [verify]
+# test = ["uv", "run", "pytest", "-q"]
+# timeout = {Config.test_timeout}
+"""
 
 
 #: Each table the code reads, and the keys it reads there.

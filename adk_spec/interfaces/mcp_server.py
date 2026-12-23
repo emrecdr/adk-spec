@@ -91,7 +91,7 @@ def command(root: Path, *args: str) -> list[str]:
 
 def child_environment(argv: Sequence[str]) -> dict[str, str]:
     """The environment a command runs in: this server's, unbuffered, marked as a tool's call (`TOOL_CALL`: `verify` then
-    diffs from the approval's base, and asks the person to commit an edited test command), and for `validate` without a
+    tells the assistant to ask the person to commit an edited test command), and for `validate` without a
     CI run's variables. Found by the code review: inside Copilot's cloud agent, which runs on GitHub Actions, `validate`
     annotated its tool result and wrote the job's summary at each call; another command, `verify`'s run of the tests,
     keeps them."""
@@ -188,7 +188,8 @@ def build_server(root: Path) -> MCPServer:
 
     @server.tool(
         description="Check a change's files against each other and against the repository's rules. With `no_model`, "
-        "the checks code makes alone, at once. Else " + _SLOW[0].lower() + _SLOW[1:],
+        "the checks code makes alone, at once; else it calls a model and may take minutes: call it once, and never to "
+        "poll.",
         annotations=REPORTS,
     )
     async def check(

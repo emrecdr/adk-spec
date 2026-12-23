@@ -179,3 +179,18 @@ def test_the_commands_that_call_no_model_run_with_the_engine_absent(tmp_path: Pa
         f"print(codes, sorted(m for m in sys.modules if sys.modules[m] and m.startswith({ENGINE!r})))\n"
     )
     assert _probe(body) == "[0, 0, 1, 0] []"
+
+
+def test_a_model_is_copied_with_changes_only_through_a_check() -> None:
+    """Found by the audit of 23 December: `model_copy(update=...)` checks nothing, so a misspelt field was dropped in
+    silence and a wrong value kept. The package's models change through `domain.model.updated`, which checks the
+    copy as a new one; ADK's own answer, which the package does not own, is the one copy made otherwise."""
+    copiers = [
+        path.relative_to(PACKAGE).as_posix()
+        for path in sorted(PACKAGE.rglob("*.py"))
+        if any(
+            isinstance(node, ast.Attribute) and node.attr == "model_copy"
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        )
+    ]
+    assert copiers == ["orchestration/models.py"]

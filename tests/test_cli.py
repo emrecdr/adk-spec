@@ -848,7 +848,6 @@ def test_validate_in_a_pull_request_names_the_verified_requirements_it_reaches(t
     repository(tmp_path, {"src/auth.py": "locked = attempts >= 3  # and logged\n"})
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_BASE_REF", "base")
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     capsys.readouterr()
     assert run(tmp_path, "validate") == 0
     out = capsys.readouterr().out
@@ -862,7 +861,6 @@ def test_validate_in_a_pull_request_whose_base_is_not_fetched_says_so_once(tmp_p
     repository(tmp_path, {"src/auth.py": "x = 1\n"})
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_BASE_REF", "main-not-fetched")
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     capsys.readouterr()
     assert run(tmp_path, "validate") == 0
     assert capsys.readouterr().out.count("ci.base-unread") == 1  # no file to annotate: the plain line, and the summary
@@ -877,7 +875,6 @@ def test_validate_in_a_pull_request_that_changes_no_evidence_names_nothing(tmp_p
     _git(tmp_path, "branch", "base", first)
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setenv("GITHUB_BASE_REF", "base")
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     capsys.readouterr()
     assert run(tmp_path, "validate") == 0
     out = capsys.readouterr().out

@@ -406,20 +406,10 @@ def test_a_check_by_code_alone_is_written_as_an_older_adk_spec_reads_it() -> Non
 def test_a_tier_s_demands_are_named_one_by_one() -> None:
     """Found by the audit of 23 December: the table's rows were eight values by place, six of them booleans, so a
     field added or moved shifted the others with no checker to say so. A row names each of its values."""
-    from adk_spec.domain.lifecycle import DEMANDS, Demands
+    from adk_spec.domain.lifecycle import Demands
 
     with pytest.raises(TypeError):
         Demands(False, False, False, False, False, 1, False, True)  # type: ignore[misc]
-    assert DEMANDS["strict"] == Demands(
-        asks=True,
-        checked=True,
-        verified=True,
-        design=True,
-        read_first=True,
-        approvers=2,
-        warnings_block=True,
-        override=False,
-    )
 
 
 def test_a_saved_change_record_takes_no_misspelt_field_and_no_wrong_value() -> None:

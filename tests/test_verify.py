@@ -858,8 +858,7 @@ def test_a_tool_calls_verify_runs_a_committed_test_command(tmp_path, monkeypatch
     approved_in_a_repository(tmp_path, tier="lean")
     ran = tmp_path.parent / f"{tmp_path.name}-ran"
     asked = "' '.join(str(os.environ.get(name)) for name in ('SPEC_TOOL_CALL', 'GOOGLE_API_KEY'))"
-    with_tests(tmp_path, f"import os; open({str(ran)!r}, 'w').write({asked})", committed=False)
-    repository_commit(tmp_path, "the test command")
+    with_tests(tmp_path, f"import os; open({str(ran)!r}, 'w').write({asked})")
     config = tmp_path / ".spec/config.toml"
     write_text(config, read_text(config) + "\n[limits]\nkeep_runs = 5\n")  # an edit that leaves the command alone
     implemented(tmp_path)
@@ -897,8 +896,7 @@ def test_a_tool_calls_verify_refuses_a_timeout_not_committed(tmp_path, capsys, m
     """Found by the second code review of phase 20: held to the committed command alone, an uncommitted timeout of a
     day held the tool's call, the lock and the server for a day."""
     approved_in_a_repository(tmp_path, tier="lean")
-    with_tests(tmp_path, "print('1 passed')", committed=False)
-    repository_commit(tmp_path, "the test command")
+    with_tests(tmp_path, "print('1 passed')")
     config = tmp_path / ".spec/config.toml"
     write_text(config, read_text(config) + "timeout = 86400\n")
     implemented(tmp_path)

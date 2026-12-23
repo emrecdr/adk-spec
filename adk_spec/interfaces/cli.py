@@ -111,7 +111,7 @@ from ..workspace.context import (
     living_text,
     profile_text,
 )
-from ..workspace.evidence import evidence_findings, evidence_folded, evidence_touched, profile_gone
+from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
 from ..workspace.files import SAVE_AS_UTF8, NotTextError, append_text, read_text
 from ..workspace.git import (
     DIFF_MAX_CHARS,
@@ -608,13 +608,13 @@ def _prefix(change_id: str) -> str:
 
 def _from_root(change_id: str, found: list[Finding]) -> list[Finding]:
     """Findings about a change's files, each with its path from the repository's root."""
-    return [held.model_copy(update={"path": _prefix(change_id) + (held.path or "")}) for held in found]
+    return [updated(held, path=_prefix(change_id) + (held.path or "")) for held in found]
 
 
 def _inside(change_id: str, found: list[Finding]) -> list[Finding]:
     """What `_from_root` gave, each with its path in the change's folder again."""
     prefix = _prefix(change_id)
-    return [held.model_copy(update={"path": (held.path or "").removeprefix(prefix)}) for held in found]
+    return [updated(held, path=(held.path or "").removeprefix(prefix)) for held in found]
 
 
 @dataclass(frozen=True)
@@ -642,15 +642,15 @@ class Assessed:
     @property
     def step(self) -> Step:
         """What happens next with the change, and who makes it happen."""
-        ticked = [task.done for group in self.loaded.change.tasks or () for task in group.tasks]
+        done, total = self.loaded.change.ticked
         return next_step(
             self.state,
             self.findings,
             self.stale,
             check=self.unchecked,
             drifted=self.drifted,
-            started=any(ticked),
-            finished=bool(ticked) and all(ticked),
+            started=done > 0,
+            finished=0 < total == done,
         )
 
 
@@ -776,7 +776,7 @@ def _of_specs(workspace: Workspace) -> tuple[dict[str, Spec], list[Finding]]:
     living, found = workspace.specs()
     for capability, spec in sorted(living.items()):
         path = f"{ROOT_NAME}/{SPECS}/{capability}/{SPEC_FILE}"
-        found += [held.model_copy(update={"path": path}) for held in validate_spec(spec)]
+        found += [updated(held, path=path) for held in validate_spec(spec)]
     return living, found
 
 
@@ -810,7 +810,7 @@ def _validate(args: argparse.Namespace) -> int:
             )
         )
     blocking = 0
-    untracked: Untracked = {}  # the untracked files diffed once for every verified change (the audit of 23 December)
+    untracked: Untracked = {}  # read once for every verified change (`git.diffs`)
     for change_id in [args.id] if args.id else workspace.changes():
         try:
             state = workspace.state(change_id)
@@ -825,8 +825,8 @@ def _validate(args: argparse.Namespace) -> int:
             found += assessed.findings + _gated(workspace, assessed, untracked) + workspace.unread(change_id)
             if owes_approval(state, assessed.stale):  # a warning that blocks it, counted: the audit of 23 December
                 blocking += sum(held.severity == "WARNING" for held in approve_blockers(state, assessed.findings))
-    found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
-    found += _touched(workspace, living)
+    changed, unread = _pull_request(workspace)
+    found += evidence_findings(workspace, living, changed) + unread  # notes: gone evidence, and a pull request's reach
     stops = failed(found, strict=args.strict)
     if args.json:
         print(json.dumps({"findings": [held.model_dump() for held in found], "failed": stops}, indent=2))
@@ -849,14 +849,13 @@ def _validate(args: argparse.Namespace) -> int:
     return EXIT_FINDINGS if stops else EXIT_OK
 
 
-def _touched(workspace: Workspace, living: dict[str, Spec]) -> list[Finding]:
-    """In a pull request's run on GitHub, a note for each living requirement whose evidence is in a file the pull
-    request changes since it parted from its base, the branch the runner names, fetched as `origin/<base>` or checked
-    out under its name; one note where the clone holds neither, as a checkout of one commit does not. Nothing in any
-    other run. The owner's decision on the audit of 23 December."""
+def _pull_request(workspace: Workspace) -> tuple[frozenset[str] | None, list[Finding]]:
+    """In a pull request's run on GitHub, the files it changes since it parted from its base, the branch the runner
+    names, fetched as `origin/<base>` or checked out under its name; with one note where the clone holds neither, as
+    a checkout of one commit does not. None in any other run. The owner's decision on the audit of 23 December."""
     base = os.environ.get("GITHUB_BASE_REF")
     if os.environ.get("GITHUB_ACTIONS") != "true" or not base:
-        return []
+        return None, []
     try:
         changed = changed_from(workspace.root, f"origin/{base}")
         if changed is None:
@@ -865,8 +864,8 @@ def _touched(workspace: Workspace, living: dict[str, Spec]) -> list[Finding]:
         changed = None
     if changed is None:
         why = f"The pull request's base `{base}` is not in this clone: check out with `fetch-depth: 0`"
-        return [finding("ci.base-unread", f"{why} to have the verified requirements it reaches named.")]
-    return evidence_touched(workspace, living, changed)
+        return None, [finding("ci.base-unread", f"{why} to have the verified requirements it reaches named.")]
+    return changed, []
 
 
 def _gated(workspace: Workspace, assessed: Assessed, untracked: Untracked | None = None) -> list[Finding]:
@@ -888,7 +887,7 @@ def _from_the_top(workspace: Workspace, found: Sequence[Finding]) -> list[Findin
     if root == top or not root.is_relative_to(top):  # at the top, or not under it: the paths are left as they are
         return list(found)
     below = root.relative_to(top).as_posix()
-    return [held.model_copy(update={"path": f"{below}/{held.path}"}) if held.path else held for held in found]
+    return [updated(held, path=f"{below}/{held.path}") if held.path else held for held in found]
 
 
 def _annotated(workspace: Workspace, found: Sequence[Finding], *, failed: bool) -> None:
@@ -910,7 +909,7 @@ def _status(args: argparse.Namespace) -> int:
     workspace = _workspace(args)
     living, _found = workspace.specs()
     rows = []
-    untracked: Untracked = {}  # the untracked files diffed once for every verified change (the audit of 23 December)
+    untracked: Untracked = {}  # read once for every verified change (`git.diffs`)
     for change_id in workspace.changes():
         try:
             if not args.all and workspace.state(change_id).status == "archived":  # history, which is not read
@@ -954,10 +953,8 @@ def _status(args: argparse.Namespace) -> int:
 def _progress(change: Change) -> str:
     """How many of a change's tasks are ticked, of how many, once it is past its draft: `3/7`. Empty for a draft, and
     for a list off its grammar, whose fault `validate` says (the audit of 25 November, U13)."""
-    tasks = [task for group in change.tasks or () for task in group.tasks]
-    if change.state.status == "draft" or not tasks:
-        return ""
-    return f"{sum(task.done for task in tasks)}/{len(tasks)}"
+    done, total = change.ticked
+    return "" if change.state.status == "draft" or not total else f"{done}/{total}"
 
 
 def _suspects_said(workspace: Workspace, living: Mapping[str, Spec]) -> None:
@@ -993,9 +990,10 @@ def _rebase(args: argparse.Namespace) -> int:
         _printed(_from_root(args.id, unread))
         raise NotYetError(f"`{args.id}` is not rebased: a delta does not read, and its bases would be dropped")
     held = capture_bases(loaded.change.deltas, living)
+    moved = [req_id for req_id in sorted(held) if state.bases.get(req_id) not in (None, held[req_id])]
     for req_id in sorted(held):
         was = state.bases.get(req_id)
-        print(f"{req_id}  {'recorded' if was is None else 'unchanged' if was == held[req_id] else 'was stale'}")
+        print(f"{req_id}  {'recorded' if was is None else 'was stale' if req_id in moved else 'unchanged'}")
     for req_id in sorted(
         set(state.bases) - set(held)
     ):  # the delta no longer changes it, or the spec no longer holds it
@@ -1006,30 +1004,14 @@ def _rebase(args: argparse.Namespace) -> int:
         workspace.save_state(reopened(state, bases=held))
         if state.approval is not None:
             print("the approval is void: the bases were recorded anew")
-            _as_approved(
-                workspace, state, [req for req in sorted(held) if state.bases.get(req) not in (None, held[req])]
-            )
+            edited = approval_stale(state, approval_files(workspace.approval_texts(args.id)))
+            if moved and not any(path.startswith(f"{SPECS}/") for path in edited):  # the audit of 23 December
+                print(
+                    f"note      {', '.join(moved)} changed in the living spec, and the delta is as approved: approved "
+                    "again as it is, it replaces that change"
+                )
     _say_next(workspace, args.id, living)  # it ends on what comes next, as every command that moves a change does
     return EXIT_OK
-
-
-def _as_approved(workspace: Workspace, state: ChangeState, moved: list[str]) -> None:
-    """A note where requirements `moved` in the living spec and no delta of the change was edited since its
-    approval: approved again as it is, the delta replaces what moved. Found by the audit of 23 December: so a change
-    replaced what another had archived, and only the review's diff showed it."""
-    approval = state.approval
-    files = approval_files(workspace.approval_texts(state.id))
-    deltas = {path: mark for path, mark in files.items() if path.startswith(f"{SPECS}/")}
-    if (
-        moved
-        and approval is not None
-        and deltas
-        and all(approval.files.get(path) == mark for path, mark in deltas.items())
-    ):
-        print(
-            f"note      {', '.join(moved)} changed in the living spec, and the delta is as approved: approved again as "
-            "it is, it replaces that change"
-        )
 
 
 def _based(workspace: Workspace, change_id: str, living: dict[str, Spec]) -> None:
@@ -1228,7 +1210,7 @@ def _archive(args: argparse.Namespace) -> int:
         try:
             merged[capability] = apply_delta(living.get(capability), delta, bases=state.bases, change=state.id)
         except MergeError as exc:
-            refused += [held.model_copy(update={"path": path}) for held in exc.findings]
+            refused += [updated(held, path=path) for held in exc.findings]
     if refused:
         _printed(refused)
         print(f"{PROG}: `{args.id}` is not archived, and no spec was written", file=sys.stderr)
@@ -1263,10 +1245,9 @@ def _unticked(change: Change) -> None:
     """How many of an archived change's tasks are ticked, where some are not and no verification judged the work:
     then they are the one sign it was done (found by the audit of 23 December: an archive with none ticked said
     nothing)."""
-    ticked = [task.done for group in change.tasks or () for task in group.tasks]
-    tier = change.state.tier
-    if not DEMANDS[tier].verified and not all(ticked):
-        print(f"note      {sum(ticked)} of {len(ticked)} tasks ticked: a {tier} change is archived unverified")
+    (done, total), tier = change.ticked, change.state.tier
+    if not DEMANDS[tier].verified and done < total:
+        print(f"note      {done} of {total} tasks ticked: a {tier} change is archived unverified")
 
 
 def _logged(workspace: Workspace, change_id: str, deltas: Mapping[str, Delta]) -> str | None:
@@ -1611,7 +1592,7 @@ def _ticked(workspace: Workspace, change: Change) -> int:
     text."""
     if change.tasks is None:
         return len(_TICKED.findall(workspace.approval_texts(change.state.id).get(TASKS_FILE, "")))
-    return sum(task.done for group in change.tasks for task in group.tasks)
+    return change.ticked[0]
 
 
 def _plannable(
@@ -2892,13 +2873,11 @@ def run() -> int:
     # A Windows console is not UTF-8 by default, and an answer piped in there is read in the ANSI code page. What
     # is printed has its odd characters replaced; what is read is read strictly, so bytes that are no text raise
     # and are no answer, never a line of replacement marks taken for one.
+    # Each line out as it is printed, as an error line goes: in a pipe or a CI log, the findings stood below the
+    # refusal that points "above" at them (the audit of 23 December). Of no effect on what is read.
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", errors=errors)
-    # Each line out as it is printed, as an error line goes: in a pipe or a CI log, the findings stood below the
-    # refusal that points "above" at them (the audit of 23 December).
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(line_buffering=True)
+            stream.reconfigure(encoding="utf-8", errors=errors, line_buffering=True)
     # What every line printed passes. A stream that is not there, under `pythonw` or closed, stays so: `print`
     # writes nothing to it (the code review of phase 36: wrapped, every line raised).
     sys.stdout, sys.stderr = (_Shown(stream) if stream is not None else None for stream in (sys.stdout, sys.stderr))

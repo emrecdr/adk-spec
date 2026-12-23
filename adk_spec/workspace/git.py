@@ -383,12 +383,9 @@ def diffs(
     # verdicts and the fingerprint would be by any single run.
     changed = git(root, "diff", *_PLAIN, "-M", *named, "--relative", commit, *_here(exclude), trust=trust)
     unmoved = git(root, "diff", *_PLAIN, "--no-renames", *named, "--relative", commit, *_here(exclude), trust=trust)
-    key = (str(root), tuple(exclude), prefix, trust)
-    added = untracked.get(key) if untracked is not None else None
-    if added is None:
-        added = _added(root, exclude=exclude, named=named, trust=trust)
-        if untracked is not None:
-            untracked[key] = added
+    record, key = {} if untracked is None else untracked, (str(root), tuple(exclude), prefix, trust)
+    if (added := record.get(key)) is None:
+        added = record[key] = _added(root, exclude=exclude, named=named, trust=trust)
     return changed + added, _settled(unmoved + added)
 
 

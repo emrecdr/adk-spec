@@ -600,8 +600,8 @@ def test_an_untracked_file_is_diffed_through_no_filter_the_repository_sets_eithe
 
 def test_diffs_that_share_a_record_of_untracked_files_read_them_once(tmp_path, monkeypatch) -> None:
     """Found by the audit of 23 December: `status` and `validate` diffed the untracked files once for each verified
-    change, each time the same text: with six such changes and forty new files, 278 git processes. Given one record
-    for the command, the second diff reads them from it, and says the same."""
+    change, each time the same text (its design records the count measured). Given one record for the command, the
+    second diff reads them from it, and says the same."""
     first = repository(tmp_path, {"a.py": "x = 1\n"})
     (tmp_path / "new.py").write_text("y = 2\n", encoding="utf-8")
     second = repository(tmp_path, {"b.py": "z = 3\n"})

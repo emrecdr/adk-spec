@@ -36,6 +36,7 @@ from .model import (
     Statement,
     Task,
     TaskGroup,
+    updated,
 )
 from .spec_md import fenced_lines, paragraphs
 from .tasks_md import task_path
@@ -107,7 +108,7 @@ def to_brief(draft: BriefDraft) -> Brief:
     waiting = _waiting(draft)  # a point that waits on another's answer is listed after those answerable now
     points = [marker_of(asked) for asked in sorted(_open(draft), key=waiting.__contains__) if asked not in written]
     assumptions = "\n\n".join(part for part in (held.assumptions, *points) if part)
-    return held.model_copy(update={"assumptions": assumptions})
+    return updated(held, assumptions=assumptions)
 
 
 def questions_of(draft: BriefDraft, *, every: bool = False) -> list[dict[str, str]]:
@@ -220,7 +221,7 @@ def _apart(tasks: list[Task]) -> tuple[Task, ...]:
     naming none cannot be said apart either (found by phase 17's last review). Phase 17."""
     files: list[list[str] | None] = [None, *([task_path(one) for one in task.files] for task in tasks), None]
     return tuple(
-        task.model_copy(update={"parallel": task.parallel and _apart_from(mine, before, after)})
+        updated(task, parallel=task.parallel and _apart_from(mine, before, after))
         for task, before, mine, after in zip(tasks, files, files[1:], files[2:], strict=False)
     )
 

@@ -491,12 +491,12 @@ def _fix_the_files(cid: str, findings: Sequence[Finding]) -> str:
     return next(known, _FIX_THE_FILES).format(cid=cid)
 
 
-#: What holds a draft, the first that applies first: the code of what holds it, who acts on it, and the phrase, in
-#: which `{cid}` is the change. An ERROR comes before everything, since the files it is in will change; an open
-#: point before the plan, since its answer shapes the design and the tasks; and the plan before the check, which
-#: reads it. A check that is missing or stale holds nothing: the approval makes it.
+#: What holds a draft, the first that applies first: the code of what holds it, who acts on it, and the phrase, in which
+#: `{cid}` is the change and `{files}` the fix of its ERRORs (`_fix_the_files`). An ERROR comes before everything, since
+#: the files it is in will change; an open point before the plan, since its answer shapes the design and the tasks; and
+#: the plan before the check, which reads it. A check that is missing or stale holds nothing: the approval makes it.
 _HOLDS: tuple[tuple[str, Actor, str], ...] = (
-    (_ERROR, "you", _FIX_THE_FILES),
+    (_ERROR, "you", "{files}"),
     ("brief.marker-unresolved", "you", "settle {points} in brief.md, then {after}"),
     (_PLAN, "run", "run `adk-spec plan {cid}`"),
     ("check.blocking", "you", _FIX_THE_CHECK),
@@ -524,7 +524,7 @@ def _after_approval(
         # The approval was asked again, made the check of the edited files, and was stopped by what it found.
         return Step("you", _FIX_THE_CHECK.format(cid=cid))
     if stale and approve_blockers(state, findings):  # found by the fourth audit: "approve again", refused, a loop
-        return Step("you", f"{_FIX_THE_FILES.format(cid=cid)}, then run `adk-spec approve {cid}` again")
+        return Step("you", f"{_fix_the_files(cid, findings)}, then run `adk-spec approve {cid}` again")
     if stale:  # the edit that voided the approval made a check stale as well, which the approval makes again
         return Step("you", f"{', '.join(stale)} changed since the approval: run `adk-spec approve {cid}` again")
     if any(found.severity == "ERROR" for found in findings):  # a base that moved, a spec that no longer reads
@@ -596,11 +596,10 @@ def next_step(
     after = rest[0].format(cid=cid) if rest else f"run `adk-spec approve {cid}`"
     count = sum(found.code == "brief.marker-unresolved" for found in findings)
     points = "the open point" if count == 1 else f"the {count} open points"
+    files = _fix_the_files(cid, findings)
     for code, actor, phrase in holds:
-        if code == _ERROR and code in held:
-            return Step(actor, _fix_the_files(cid, findings))
         if code in held:
-            return Step(actor, phrase.format(cid=cid, after=after, points=points))
+            return Step(actor, phrase.format(cid=cid, after=after, points=points, files=files))
     # What blocks an approval and has no step of its own. A check the approval makes itself is no such thing.
     left = [owed for owed in check if owed.code not in _MADE_BY_APPROVAL]
     if approve_blockers(state, findings) or check_stops(left):

@@ -152,9 +152,13 @@ def _fresh() -> None:
     _listed.cache_clear()
 
 
-def evidence_findings(workspace: Workspace, living: Mapping[str, Spec]) -> list[Finding]:
-    """A note for each suspect requirement of the `living` specs, and for each evidence line that does not read. A
-    requirement the living spec no longer holds is not checked, nor any of a living spec that does not read."""
+def evidence_findings(
+    workspace: Workspace, living: Mapping[str, Spec], changed: frozenset[str] | None = None
+) -> list[Finding]:
+    """A note for each suspect requirement of the `living` specs, and for each evidence line that does not read;
+    where a pull request's `changed` files are given, one too for each requirement whose evidence is in one of them
+    (`touched`). A requirement the living spec no longer holds is not checked, nor any of a living spec that does not
+    read."""
     _fresh()
     found: list[Finding] = []
     exclude = _excluded(workspace)
@@ -180,19 +184,7 @@ def evidence_findings(workspace: Workspace, living: Mapping[str, Spec]) -> list[
         held = {req.id for req in living[capability].requirements} if capability in living else set()
         if kept := [(at, one) for at, one in read if one.req in held]:
             found += suspects(kept, lambda one: holds(workspace.root, one, exclude), path=shown)
-    return found
-
-
-def evidence_touched(workspace: Workspace, living: Mapping[str, Spec], changed: frozenset[str]) -> list[Finding]:
-    """A note for each requirement of the `living` specs whose evidence is in a file of `changed` (`touched`). An
-    evidence file that does not read is said by `evidence_findings`, not here."""
-    found: list[Finding] = []
-    for capability in workspace.capabilities():
-        path = workspace.home / SPECS / capability / EVIDENCE
-        read, _unread = _read(path)
-        held = {req.id for req in living[capability].requirements} if capability in living else set()
-        if read and (kept := [(at, one) for at, one in read if one.req in held]):
-            found += touched(kept, changed, path=workspace.shown(path))
+            found += touched(kept, changed, path=shown) if changed is not None else []
     return found
 
 

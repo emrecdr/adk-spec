@@ -11,9 +11,9 @@ import re
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 
-from .brief_md import MARKER_BUDGET, asks, malformed, marker_lines, markers
-from .ids import REQ_ID, capability_of, slug_problem
-from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup
+from .brief_md import MARKER_BUDGET, asks, malformed, marker_lines
+from .ids import REQ_ID, capability_of, requirement_id, slug_problem
+from .model import Brief, Change, Delta, Finding, Removal, Requirement, Severity, Spec, TaskGroup, updated
 from .spec_md import fingerprint, render_requirement
 
 #: The code of a file whose text was not read, one that would not open or is no UTF-8: no command writes over it.
@@ -100,15 +100,12 @@ def failed(findings: Iterable[Finding], *, strict: bool = False) -> bool:
 def _of_requirement(req: Requirement, capability: str) -> list[Finding]:
     """What one requirement block shows, in a spec or in a delta."""
     found = []
-    own = f"REQ-{capability.upper()}-"
-    if req.id.startswith(own) and req.id.removeprefix(own).isdigit() and capability_of(req.id) is None:
+    number = req.id.removeprefix(f"REQ-{capability.upper()}-")
+    if number != req.id and number.isdecimal() and capability_of(req.id) is None:
         # Found by the audit of 23 December: the capability is right and the number short, as `REQ-AUTH-1`.
+        should = requirement_id(capability, int(number))
         found.append(
-            finding(
-                "spec.id-capability",
-                f"{req.id}: a requirement's number has three digits or more, "
-                f"as {own}{req.id.removeprefix(own).zfill(3)}.",
-            )
+            finding("spec.id-capability", f"{req.id}: a requirement's number has three digits or more, as {should}.")
         )
     elif capability_of(req.id) != capability:
         found.append(
@@ -384,7 +381,7 @@ def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[
                 "`[NEEDS CLARIFICATION: the question]`, or remove it.",
             )
         )
-    open_points = markers(raw)
+    open_points = marker_lines(raw)
     if len(open_points) > MARKER_BUDGET:
         found.append(
             finding(
@@ -397,7 +394,7 @@ def validate_brief(brief: Brief, raw: str, *, skip_specs: bool = False) -> list[
         finding(
             "brief.marker-unresolved", f"The brief leaves a point open: {marker}. Settle it, then remove it.", line=at
         )
-        for at, marker in marker_lines(raw)
+        for at, marker in open_points
     ]
     return found
 
@@ -407,7 +404,7 @@ def validate_change(change: Change, living: Mapping[str, Spec]) -> list[Finding]
     found: list[Finding] = []
 
     def about(path: str, findings: Iterable[Finding]) -> None:
-        found.extend(held.model_copy(update={"path": path}) for held in findings)
+        found.extend(updated(held, path=path) for held in findings)
 
     if change.brief is None:
         about("brief.md", [finding("change.missing-brief", "The change has no brief.md. Write its brief first.")])

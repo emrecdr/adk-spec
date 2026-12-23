@@ -62,9 +62,9 @@ without ADK; nothing builds at import except `adk_spec/agent.py`, the shape `adk
   mismatch, token ledger, scrub), the two provider arms (`models.py`, `settings.py`).
 - **interfaces**: `cli.py` (argparse, the commands and their printing), `login.py` (Copilot device flow),
   `mcp_server.py` (`adk-spec-mcp`: six commands as MCP tools, each running `python -P -m adk_spec` in its own process;
-  no tool approves, archives, overrides or names another repository, which stay the person's; the `verify` tool diffs
-  from the approval's base, as `SPEC_TOOL_CALL` tells the command; `verify` runs only a committed test command, from a
-  terminal too).
+  no tool approves, archives, overrides or names another repository, which stay the person's; the `verify` tool passes
+  no `--base`, so it diffs from the approval's base; `verify` runs only a committed test command, from a terminal too,
+  and `SPEC_TOOL_CALL` has it ask the person to commit an edited one).
 
 Rules that span files and are easy to break:
 
@@ -78,8 +78,9 @@ Rules that span files and are easy to break:
 - **An approval is the fingerprints of the change's files** (`lifecycle.approval_files`); any edit voids it, ticking
   a task box does not. `change.json` also records what adk-spec drafted, so `approve` can name a draft a person
   edited. An older adk-spec refuses a `change.json` with a field it does not know.
-- **A change's record is updated through `model.updated`**, which checks it as a new record is:
+- **A model is copied with changes through `model.updated`**, which checks the copy as a new one is:
   `model_copy(update=...)` checks nothing, so a misspelt field was dropped and a wrong value saved.
+  `tests/test_layering.py` holds it; ADK's own answer is the one copy made otherwise.
 - **Secrets never reach a model or a recording**: `secrets.scrub`/`scrub_lines` on everything sent, the `Scrub`
   plugin on every app (fail closed), and files or test output holding a private key withheld whole. A text is
   scrubbed whole before anything is cut from it (`context._cut`, `source.py`), as a secret across a cut loses the
