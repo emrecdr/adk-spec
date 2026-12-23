@@ -431,3 +431,21 @@ def test_a_passphrase_credentials_and_a_key_named_by_its_kind_are_hidden(line: s
     the model and could be quoted into a file a person commits."""
     held, count = scrub(line)
     assert count == 1 and "[REDACTED" in held, held
+
+
+@pytest.mark.parametrize("line", ['"secretKey": "k9Fz2Qw8Lp3Xv7Rt"', "SECRETKEY=k9Fz2Qw8Lp3Xv7Rt"])
+def test_a_secret_key_spelt_as_one_word_is_hidden(line: str) -> None:
+    """Measured and landed in adk-review first (fb3e92a): as one word, `secretKey` passed unhidden where
+    `secret_key` did not."""
+    held, count = scrub(line)
+    assert count == 1 and "[REDACTED" in held, held
+
+
+def test_blanks_after_a_secret_s_name_are_read_in_one_pass() -> None:
+    """Measured and landed in adk-review first (fb3e92a): the annotation between a name and its value was read in
+    time that grew with the square of the blanks after its colon, seconds for one line a file could hold."""
+    import time
+
+    began = time.perf_counter()
+    scrub("token: " + " " * 4_000 + "x")
+    assert time.perf_counter() - began < 1.0

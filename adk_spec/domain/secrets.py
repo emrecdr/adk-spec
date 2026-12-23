@@ -18,8 +18,11 @@ import re
 #: `"OPENAI_API_KEY"` or `"Show password"`. Read by adk-spec's audit, and reproduced: a passphrase, credentials and each
 #: key past the API key reached the model and were named by no rule, AWS's own `"SecretAccessKey": "..."` among them.
 #: Brought over from adk-review's `a2d64e8`, with its measurement.
+#: Brought over from adk-review's `fb3e92a`: the words of a secret a person chooses, which may be any words. A token,
+#: a key or a secret a machine makes.
+_CHOSEN_WORDS = r"passw(?:or)?d|pwd|pass_?phrase"
 SECRET_WORDS = (
-    r"api[_-]?key|secret|token|passw(?:or)?d|pwd|pass_?phrase|credentials?|private[_-]?key|signing[_-]?key"
+    _CHOSEN_WORDS + r"|api[_-]?key|secret|token|credentials?|secret[_-]?key|private[_-]?key|signing[_-]?key"
     r"|encryption[_-]?key|master[_-]?key|client[_-]?key|access[_-]?key"
 )
 #: (kind, pattern, replacement).
@@ -298,7 +301,9 @@ _BARE_VALUE = r"([^\s\"'#(\[][^\s\"'#()\[\]{}]{7,})"
 #: default: read by a replay audit, and reproduced, it hid a credential from both rules and from the redaction.
 #: Measured over 2.4 million lines of the installed packages and this repository: every line the shape matched
 #: before it matches still, and 66 more, each a constant naming a variable, a URL or a header, none a finding.
-_ANNOTATION = r"(?:\s*:\s*[\w.\[\], |]{1,80}?)?"
+#: It opens on no blank, so the blanks after the colon are read one way (adk-review's `fb3e92a`: read both ways,
+#: `token: ` and 4,000 blanks took seconds).
+_ANNOTATION = r"(?:\s*:\s*+[\w.\[\],|][\w.\[\], |]{0,79}?)?"
 #: A character of a query parameter's value: none that ends one, nor a bracket. Read by review: the digit's search,
 #: unbounded and over a `?` too, read to the end of each run from each name, 1.76 s over 40,000 characters, and past
 #: a bracket the value stops at, so redaction hid what `named-secrets` let go.
