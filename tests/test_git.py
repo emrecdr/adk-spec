@@ -596,3 +596,26 @@ def test_an_untracked_file_is_diffed_through_no_filter_the_repository_sets_eithe
     (repo / "new.nb").write_text("untracked lower\n", encoding="utf-8")
     shown, _ = diffs(repo, head(repo), exclude=())
     assert "+untracked lower" in shown
+
+
+def test_diffs_that_share_a_record_of_untracked_files_read_them_once(tmp_path, monkeypatch) -> None:
+    """Found by the audit of 23 December: `status` and `validate` diffed the untracked files once for each verified
+    change, each time the same text: with six such changes and forty new files, 278 git processes. Given one record
+    for the command, the second diff reads them from it, and says the same."""
+    first = repository(tmp_path, {"a.py": "x = 1\n"})
+    (tmp_path / "new.py").write_text("y = 2\n", encoding="utf-8")
+    second = repository(tmp_path, {"b.py": "z = 3\n"})
+    (tmp_path / "later.py").write_text("w = 4\n", encoding="utf-8")
+    calls = []
+    real = layer.git
+
+    def counted(root, *args, **held):
+        calls.append(args)
+        return real(root, *args, **held)
+
+    monkeypatch.setattr(layer, "git", counted)
+    record: layer.Untracked = {}
+    one = diffs(tmp_path, first, exclude=(), untracked=record)
+    two = diffs(tmp_path, second, exclude=(), untracked=record)
+    assert sum("--no-index" in args for args in calls) == 1, "the second read the record"
+    assert two == diffs(tmp_path, second, exclude=()) and "later.py" in one[0] and "later.py" in two[0]

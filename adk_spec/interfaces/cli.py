@@ -113,7 +113,7 @@ from ..workspace.context import (
 )
 from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
 from ..workspace.files import SAVE_AS_UTF8, NotTextError, append_text, read_text
-from ..workspace.git import DIFF_MAX_CHARS, GitError, committed_text, head, is_repository, resolves, top_of
+from ..workspace.git import DIFF_MAX_CHARS, GitError, Untracked, committed_text, head, is_repository, resolves, top
 from ..workspace.graph import reach_text
 from ..workspace.layout import (
     BRIEF_FILE,
@@ -443,14 +443,11 @@ def _where_made(workspace: Workspace) -> None:
     """A note where `.spec` was made below a git repository's top, or in no repository. Found by the audit of 23
     December: nothing was said, though an editor opened at the top reads neither the skill nor `.mcp.json` from
     here, and `verify` and the code reading need git."""
-    try:
-        top = top_of(workspace.root)
-    except GitError:  # git cannot say: nothing to note
-        return
-    if top is None:
+    found = top(workspace.root)
+    if not (found / ".git").exists():
         print("note      no git repository here: `verify` and the code reading need one (`git init`)")
-    elif top.resolve() != workspace.root.resolve():
-        print(f"note      {top} is the git repository's top: an editor opened there reads neither file written here")
+    elif found != workspace.root:
+        print(f"note      {found} is the git repository's top: an editor opened there reads neither file written here")
 
 
 def _skill(workspace: Workspace) -> None:
@@ -647,7 +644,14 @@ class Assessed:
         )
 
 
-def _assessed(workspace: Workspace, change_id: str, living: dict[str, Spec], *, drift: bool = True) -> Assessed:
+def _assessed(
+    workspace: Workspace,
+    change_id: str,
+    living: dict[str, Spec],
+    *,
+    drift: bool = True,
+    untracked: Untracked | None = None,
+) -> Assessed:
     loaded = workspace.load_change(change_id)
     unreadable = set(workspace.capabilities()) - set(living)  # a spec that is there and does not read
     found = _from_root(change_id, findings_of(loaded, living, unreadable))
@@ -655,7 +659,7 @@ def _assessed(workspace: Workspace, change_id: str, living: dict[str, Spec], *, 
     seen = {**files, **_beside(workspace, loaded.change, living)}
     state = loaded.change.state
     unchecked = _from_root(change_id, check_blockers(state, seen))
-    stale, drifted = approval_stale(state, files), drift and _drifted(workspace, state)  # git is asked for drift
+    stale, drifted = approval_stale(state, files), drift and _drifted(workspace, state, untracked)  # git is asked
     return Assessed(loaded, found, stale, unchecked, drifted, files, seen)
 
 
@@ -670,20 +674,20 @@ def _beside(workspace: Workspace, change: Change, living: dict[str, Spec]) -> di
     return seen
 
 
-def _drifted(workspace: Workspace, state: ChangeState) -> bool:
+def _drifted(workspace: Workspace, state: ChangeState, untracked: Untracked | None = None) -> bool:
     """Whether the work changed since a change was verified, or cannot be compared with what was: either is not
     what was judged. Asked of git for a verified change alone."""
-    return _drift(workspace, state) is not False
+    return _drift(workspace, state, untracked) is not False
 
 
-def _drift(workspace: Workspace, state: ChangeState) -> bool | None:
+def _drift(workspace: Workspace, state: ChangeState, untracked: Untracked | None = None) -> bool | None:
     """Whether the work changed since a change was verified: its diff against the same commit is no longer the one
     that was judged. None where the two cannot be compared: a repository gone, or a commit a shallow clone lacks."""
     held = state.verification
     if state.status != "verified" or held is None:
         return False
     try:
-        work = _sources(workspace, state.repositories).work(held.base, held.bases)
+        work = _sources(workspace, state.repositories).work(held.base, held.bases, untracked=untracked)
     except GitError, SourceError:
         return None
     # Or the fingerprint an older adk-spec recorded, of the diff as a stage is shown it: found by the code review,
@@ -796,6 +800,7 @@ def _validate(args: argparse.Namespace) -> int:
             )
         )
     blocking = 0
+    untracked: Untracked = {}  # the untracked files diffed once for every verified change (the audit of 23 December)
     for change_id in [args.id] if args.id else workspace.changes():
         try:
             state = workspace.state(change_id)
@@ -807,7 +812,7 @@ def _validate(args: argparse.Namespace) -> int:
             continue
         if state.status != "archived":  # folded in, an archived change's delta has no base now: nothing to check
             assessed = _assessed(workspace, change_id, living, drift=False)
-            found += assessed.findings + _gated(workspace, assessed) + workspace.unread(change_id)
+            found += assessed.findings + _gated(workspace, assessed, untracked) + workspace.unread(change_id)
             if owes_approval(state, assessed.stale):  # a warning that blocks it, counted: the audit of 23 December
                 blocking += sum(held.severity == "WARNING" for held in approve_blockers(state, assessed.findings))
     found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
@@ -833,11 +838,11 @@ def _validate(args: argparse.Namespace) -> int:
     return EXIT_FINDINGS if stops else EXIT_OK
 
 
-def _gated(workspace: Workspace, assessed: Assessed) -> list[Finding]:
+def _gated(workspace: Workspace, assessed: Assessed, untracked: Untracked | None = None) -> list[Finding]:
     """What a merge gate reads of a change beyond its own findings, `lifecycle.merge_gate`, pathed from the root."""
     state = assessed.state
     try:
-        drift = _drift(workspace, state)
+        drift = _drift(workspace, state, untracked)
     except ConfigError, NotTextError, OSError:  # a config that does not read: the gate cannot compare, goes on
         drift = None
     found = merge_gate(state, assessed.stale, drift, record=STATE_FILE)
@@ -874,11 +879,12 @@ def _status(args: argparse.Namespace) -> int:
     workspace = _workspace(args)
     living, _found = workspace.specs()
     rows = []
+    untracked: Untracked = {}  # the untracked files diffed once for every verified change (the audit of 23 December)
     for change_id in workspace.changes():
         try:
             if not args.all and workspace.state(change_id).status == "archived":  # history, which is not read
                 continue
-            assessed = _assessed(workspace, change_id, living)
+            assessed = _assessed(workspace, change_id, living, untracked=untracked)
         except WorkspaceError as exc:  # one change that does not read stops no other: it is named, and why
             rows.append(
                 {"id": change_id, "tier": "-", "status": "unread", "actor": "you", "next": str(exc), "tasks": ""}
