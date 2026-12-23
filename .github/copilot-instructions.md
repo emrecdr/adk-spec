@@ -86,6 +86,8 @@ Rules that span files and are easy to break:
 - **An approval is the fingerprints of the change's files** (`lifecycle.approval_files`); any edit voids it, ticking
   a task box does not. `change.json` also records what adk-spec drafted, so `approve` can name a draft a person
   edited. An older adk-spec refuses a `change.json` with a field it does not know.
+- **A change's record is updated through `model.updated`**, which checks it as a new record is:
+  `model_copy(update=...)` checks nothing, so a misspelt field was dropped and a wrong value saved.
 - **Secrets never reach a model or a recording**: `secrets.scrub`/`scrub_lines` on everything sent, the `Scrub`
   plugin on every app (fail closed), and files or test output holding a private key withheld whole. A text is
   scrubbed whole before anything is cut from it (`context._cut`, `source.py`), as a secret across a cut loses the

@@ -200,9 +200,11 @@ adk-spec init
 ```text
 made      .spec
 wrote     .claude/skills/adk-spec/SKILL.md
+wrote     .mcp.json
 reading   the code, to describe this repository: up to 7 model calls. --no-explore skips it
 explored  42 files: 18 statements kept
 wrote     .spec/profile.md
+drafted   3 rules into .spec/constitution.md: keep, edit or delete each
 tests     none named: set [verify] test in .spec/config.toml
 next      keep what is true in constitution.md, then run `adk-spec propose "<what you want>"`
 ```
