@@ -411,3 +411,23 @@ def test_a_value_on_the_line_after_its_name_is_hidden_in_a_diff_as_in_a_file() -
         diff = "@@ -0,0 +1,3 @@\n" + "".join(f"+{line}\n" for line in file.splitlines())
         for text in (file, diff):
             assert value not in scrub_lines(text)[0], text
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "SSH_KEY_PASSPHRASE=Correct-Horse-9-Battery",
+        'passphrase = "Correct-Horse-9-Battery"',
+        "PRIVATE_KEY=0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
+        'ENCRYPTION_KEY="k9Fz2Qw8Lp3Xv7Rt"',
+        "SIGNING_KEY=k9Fz2Qw8Lp3Xv7Rt",
+        'credentials = "u7Yh2Kq9Zp4Lm1Nb"',
+        'client_key: "u7Yh2Kq9Zp4Lm1Nb"',
+        '"SecretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCY9EXAMPLEKEY"',
+    ],
+)
+def test_a_passphrase_credentials_and_a_key_named_by_its_kind_are_hidden(line: str) -> None:
+    """Found by the audit of 23 December, and measured and landed in adk-review first (a2d64e8): each value reached
+    the model and could be quoted into a file a person commits."""
+    held, count = scrub(line)
+    assert count == 1 and "[REDACTED" in held, held

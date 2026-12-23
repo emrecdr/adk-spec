@@ -70,8 +70,9 @@ without ADK; nothing builds at import except `adk_spec/agent.py`, the shape `adk
   mismatch, token ledger, scrub), the two provider arms (`models.py`, `settings.py`).
 - **interfaces**: `cli.py` (argparse, the commands and their printing), `login.py` (Copilot device flow),
   `mcp_server.py` (`adk-spec-mcp`: six commands as MCP tools, each running `python -P -m adk_spec` in its own process;
-  no tool approves, archives, overrides or names another repository, which stay the person's; the `verify` tool runs
-  only a committed test command, from the approval's base, as `SPEC_TOOL_CALL` tells the command).
+  no tool approves, archives, overrides or names another repository, which stay the person's; the `verify` tool diffs
+  from the approval's base, as `SPEC_TOOL_CALL` tells the command; `verify` runs only a committed test command, from a
+  terminal too).
 
 Rules that span files and are easy to break:
 
@@ -85,6 +86,8 @@ Rules that span files and are easy to break:
 - **An approval is the fingerprints of the change's files** (`lifecycle.approval_files`); any edit voids it, ticking
   a task box does not. `change.json` also records what adk-spec drafted, so `approve` can name a draft a person
   edited. An older adk-spec refuses a `change.json` with a field it does not know.
+- **A change's record is updated through `model.updated`**, which checks it as a new record is:
+  `model_copy(update=...)` checks nothing, so a misspelt field was dropped and a wrong value saved.
 - **Secrets never reach a model or a recording**: `secrets.scrub`/`scrub_lines` on everything sent, the `Scrub`
   plugin on every app (fail closed), and files or test output holding a private key withheld whole. A text is
   scrubbed whole before anything is cut from it (`context._cut`, `source.py`), as a secret across a cut loses the

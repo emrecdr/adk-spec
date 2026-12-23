@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path, PureWindowsPath
 
 from ..domain.context_md import quoted_statements
-from ..domain.evidence_md import Proof, folded, parse_evidence, render_evidence, suspects
+from ..domain.evidence_md import Proof, folded, parse_evidence, render_evidence, suspects, touched
 from ..domain.model import ChangeState, Delta, Finding, Spec
 from ..domain.secrets import holds_a_key, scrub_lines
 from ..domain.text import QUOTE_MIN_CHARS, plain, quoted_at
@@ -180,6 +180,19 @@ def evidence_findings(workspace: Workspace, living: Mapping[str, Spec]) -> list[
         held = {req.id for req in living[capability].requirements} if capability in living else set()
         if kept := [(at, one) for at, one in read if one.req in held]:
             found += suspects(kept, lambda one: holds(workspace.root, one, exclude), path=shown)
+    return found
+
+
+def evidence_touched(workspace: Workspace, living: Mapping[str, Spec], changed: frozenset[str]) -> list[Finding]:
+    """A note for each requirement of the `living` specs whose evidence is in a file of `changed` (`touched`). An
+    evidence file that does not read is said by `evidence_findings`, not here."""
+    found: list[Finding] = []
+    for capability in workspace.capabilities():
+        path = workspace.home / SPECS / capability / EVIDENCE
+        read, _unread = _read(path)
+        held = {req.id for req in living[capability].requirements} if capability in living else set()
+        if read and (kept := [(at, one) for at, one in read if one.req in held]):
+            found += touched(kept, changed, path=workspace.shown(path))
     return found
 
 

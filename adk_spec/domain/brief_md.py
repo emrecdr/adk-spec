@@ -39,6 +39,11 @@ def markers(text: str) -> list[str]:
     return [found[0] for found in MARKER.finditer(text)]
 
 
+def marker_lines(text: str) -> list[tuple[int, str]]:
+    """Every clarification marker in `text`, in order, with the line it opens on, counted from 1."""
+    return [(text.count("\n", 0, found.start()) + 1, found[0]) for found in MARKER.finditer(text)]
+
+
 #: A list item's marker and the spaces after it, where its text starts (CommonMark).
 _ITEM_START = re.compile(r" {0,3}(?:[-+*]|\d{1,9}[.)])(?: {1,4}|$)")
 #: A code span: a run of backticks, and what stands before the next run of as many on the line.

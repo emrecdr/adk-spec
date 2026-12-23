@@ -729,15 +729,22 @@ def test_the_verify_stage_reads_the_test_runs_and_a_failing_one_shows_nothing_me
 # Phase 9: the project's own tests, run by the command a person wrote.
 
 
-def with_tests(root, code: str) -> list[str]:
-    """`[verify] test` set to a small Python program run by this interpreter, written into `root`'s config."""
+def with_tests(root, code: str, *, committed: bool = True) -> list[str]:
+    """`[verify] test` set to a small Python program run by this interpreter, written into `root`'s config, and
+    committed where `root` is a repository, as a person does: `verify` runs only a committed test command (the
+    owner's decision on the audit of 23 December). Not `committed`, for a test of an edit nobody committed."""
     import json
     import sys
+
+    from conftest import _git
 
     argv = [sys.executable, "-c", code]
     config = root / ".spec/config.toml"
     held = config.read_text(encoding="utf-8") if config.is_file() else '[project]\ndefault_tier = "lean"\n'
     write_text(config, held.rstrip("\n") + f"\n\n[verify]\ntest = {json.dumps(argv)}\n")
+    if committed and (root / ".git").exists():
+        _git(root, "add", ".spec/config.toml")
+        _git(root, "commit", "-q", "-m", "the test command")
     return argv
 
 
@@ -836,7 +843,7 @@ def test_a_tool_calls_verify_refuses_a_test_command_not_committed(tmp_path, caps
     approved_in_a_repository(tmp_path, tier="lean")
     implemented(tmp_path)
     ran = tmp_path.parent / f"{tmp_path.name}-ran"
-    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')")
+    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')", committed=False)
     monkeypatch.setenv("SPEC_TOOL_CALL", "1")
     capsys.readouterr()
     assert run(tmp_path, "verify", "passkeys") == 2
@@ -851,7 +858,7 @@ def test_a_tool_calls_verify_runs_a_committed_test_command(tmp_path, monkeypatch
     approved_in_a_repository(tmp_path, tier="lean")
     ran = tmp_path.parent / f"{tmp_path.name}-ran"
     asked = "' '.join(str(os.environ.get(name)) for name in ('SPEC_TOOL_CALL', 'GOOGLE_API_KEY'))"
-    with_tests(tmp_path, f"import os; open({str(ran)!r}, 'w').write({asked})")
+    with_tests(tmp_path, f"import os; open({str(ran)!r}, 'w').write({asked})", committed=False)
     repository_commit(tmp_path, "the test command")
     config = tmp_path / ".spec/config.toml"
     write_text(config, read_text(config) + "\n[limits]\nkeep_runs = 5\n")  # an edit that leaves the command alone
@@ -880,7 +887,7 @@ def test_a_tool_calls_verify_reads_the_committed_command_from_the_commit(
     else:
         _git(tmp_path, "update-index", "--assume-unchanged", ".spec/config.toml")
     ran = tmp_path.parent / f"{tmp_path.name}-ran"
-    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')")
+    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')", committed=False)
     monkeypatch.setenv("SPEC_TOOL_CALL", "1")
     assert run(tmp_path, "verify", "passkeys") == 2
     assert "not the committed one" in capsys.readouterr().err and not ran.exists() and not fake_provider.requests
@@ -890,7 +897,7 @@ def test_a_tool_calls_verify_refuses_a_timeout_not_committed(tmp_path, capsys, m
     """Found by the second code review of phase 20: held to the committed command alone, an uncommitted timeout of a
     day held the tool's call, the lock and the server for a day."""
     approved_in_a_repository(tmp_path, tier="lean")
-    with_tests(tmp_path, "print('1 passed')")
+    with_tests(tmp_path, "print('1 passed')", committed=False)
     repository_commit(tmp_path, "the test command")
     config = tmp_path / ".spec/config.toml"
     write_text(config, read_text(config) + "timeout = 86400\n")
@@ -923,3 +930,29 @@ def test_an_override_says_why_the_change_is_verified(tmp_path, capsys, fake_prov
     capsys.readouterr()
     assert run(tmp_path, "verify", "passkeys", "--override", "known gap") == 0
     assert "verified  yes, by override: 2 of 3 met, no tests run\n" in capsys.readouterr().out
+
+
+def test_verify_in_a_terminal_refuses_a_test_command_not_committed(tmp_path, capsys, fake_provider) -> None:
+    """The owner's decision on the audit of 23 December: the skill tells an assistant to run `verify` in a shell, so
+    an edited test command was held to the commit only when the MCP server called it. It is held everywhere."""
+    approved_in_a_repository(tmp_path, tier="lean")
+    implemented(tmp_path)
+    ran = tmp_path.parent / f"{tmp_path.name}-ran"
+    with_tests(tmp_path, f"open({str(ran)!r}, 'w').write('ran')", committed=False)
+    capsys.readouterr()
+    assert run(tmp_path, "verify", "passkeys") == 2
+    said = capsys.readouterr().err
+    assert "not the committed one" in said and "commit it and run `adk-spec verify`" in said, said
+    assert not ran.exists() and not fake_provider.requests
+
+
+@pytest.mark.usefixtures("fake_provider")
+def test_verify_in_a_terminal_gives_the_tests_no_provider_key(tmp_path, monkeypatch) -> None:
+    """The work's code may be an assistant's, from a terminal too: the tests never see the provider's key."""
+    approved_in_a_repository(tmp_path, tier="lean")
+    ran = tmp_path.parent / f"{tmp_path.name}-ran"
+    with_tests(tmp_path, f"import os; open({str(ran)!r}, 'w').write(str(os.environ.get('GOOGLE_API_KEY')))")
+    implemented(tmp_path)
+    monkeypatch.setenv("GOOGLE_API_KEY", "a-key-the-tests-must-not-see")
+    assert run(tmp_path, "verify", "passkeys") == 0
+    assert read_text(ran) == "None"

@@ -375,3 +375,15 @@ def test_an_interrupt_while_a_command_is_given_time_still_stops_it() -> None:
         stop(process)
     del process.wait
     assert process.wait(timeout=5) != 0
+
+
+@pytest.mark.asyncio
+async def test_each_tool_says_in_its_own_description_what_it_costs_and_whose_step_is_whose(tmp_path) -> None:
+    """Found by the audit of 23 December: the cost and the wait were said in the server's instructions alone, which
+    some clients do not show; "Waiting on you" read to an assistant as itself; a change's ID was "The change"."""
+    tools = {tool.name: tool for tool in await build_server(tmp_path).list_tools()}
+    for name in ("propose", "plan", "check", "verify"):
+        said = (tools[name].description or "").lower()
+        assert "calls a model" in said and "minutes" in said and "never to poll" in said, name
+    assert "the person" in (tools["status"].description or "")
+    assert "as status lists it" in tools["plan"].input_schema["properties"]["id"]["description"]

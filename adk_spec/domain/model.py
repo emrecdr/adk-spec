@@ -6,7 +6,7 @@ schema: those are in `drafts.py`, plain and written for the strictest arm.
 
 from __future__ import annotations
 
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,6 +28,13 @@ class GrammarError(Exception):
 
 class _Held(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+def updated[Held: BaseModel](held: Held, /, **changes: Any) -> Held:
+    """`held` with `changes`, checked as a new one is: a field it does not know or a value of the wrong kind is
+    refused here. Found by the audit of 23 December: `model_copy(update=...)` checks nothing, so a misspelt field of
+    a change's record was dropped in silence, and a wrong value saved and refused only by the next read."""
+    return held.model_validate({**held.model_dump(), **changes})
 
 
 class Scenario(_Held):

@@ -37,7 +37,10 @@ from ..workspace.process import TOOL_CALL, Started, TimedOut, started, stop, tie
 from .cli import EXIT_ENGINE, EXIT_FINDINGS, EXIT_USAGE
 
 #: A tool's parameter that names a change.
-_Change = Annotated[str, Field(description="The change")]
+_Change = Annotated[str, Field(description="The change's ID, as status lists it, such as trim-username")]
+#: What a tool that calls a model says of itself, in its own description: found by the audit of 23 December, the
+#: instructions alone said it, which some clients do not show.
+_SLOW = "Calls a model and may take minutes: call it once, and never to poll."
 #: How long a tool waits for its command: a `propose` that reads the code takes minutes. A client may give up sooner.
 TOOL_TIMEOUT_S = 3600.0
 #: The commands running now. Each runs in a session of its own, which hears no signal sent to the server: where the
@@ -88,9 +91,10 @@ def command(root: Path, *args: str) -> list[str]:
 
 def child_environment(argv: Sequence[str]) -> dict[str, str]:
     """The environment a command runs in: this server's, unbuffered, marked as a tool's call (`TOOL_CALL`: `verify` then
-    runs only a committed test command), and for `validate` without a CI run's variables. Found by the code review:
-    inside Copilot's cloud agent, which runs on GitHub Actions, `validate` annotated its tool result and wrote the
-    job's summary at each call; another command, `verify`'s run of the tests, keeps them."""
+    diffs from the approval's base, and asks the person to commit an edited test command), and for `validate` without a
+    CI run's variables. Found by the code review: inside Copilot's cloud agent, which runs on GitHub Actions, `validate`
+    annotated its tool result and wrote the job's summary at each call; another command, `verify`'s run of the tests,
+    keeps them."""
     ci = ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY") if argv and argv[0] == "validate" else ()
     held = {name: value for name, value in os.environ.items() if name not in ci}
     return {**held, "PYTHONUNBUFFERED": "1", TOOL_CALL: "1"}
@@ -152,7 +156,7 @@ def build_server(root: Path) -> MCPServer:
     server = MCPServer(name="adk-spec", instructions=INSTRUCTIONS)
 
     @server.tool(
-        description="Draft a change from a request, or revise the open change `id` names. Asks nothing.",
+        description="Draft a change from a request, or revise the open change `id` names. Asks nothing. " + _SLOW,
         annotations=WRITES,
     )
     async def propose(
@@ -170,7 +174,9 @@ def build_server(root: Path) -> MCPServer:
         named = [*_flag(bool(id), f"--id={id}"), *_flag(bool(tier), f"--tier={tier}")]
         return await ran(root, ["propose", "--no-input", *named, *_flag(no_explore, "--no-explore"), "--", request])
 
-    @server.tool(description="Draft a change's tasks again, and its design where one is owed.", annotations=WRITES)
+    @server.tool(
+        description="Draft a change's tasks again, and its design where one is owed. " + _SLOW, annotations=WRITES
+    )
     async def plan(
         id: _Change,
         replace: Annotated[
@@ -181,7 +187,8 @@ def build_server(root: Path) -> MCPServer:
         return await ran(root, ["plan", *_flag(replace, "--replace"), *_flag(no_explore, "--no-explore"), "--", id])
 
     @server.tool(
-        description="Check a change's files against each other and against the repository's rules.",
+        description="Check a change's files against each other and against the repository's rules. With `no_model`, "
+        "the checks code makes alone, at once. Else " + _SLOW[0].lower() + _SLOW[1:],
         annotations=REPORTS,
     )
     async def check(
@@ -191,7 +198,7 @@ def build_server(root: Path) -> MCPServer:
         return await ran(root, ["check", *_flag(no_model, "--no-model"), "--", id])
 
     @server.tool(
-        description="Run the project's tests and judge the work against each requirement of a change.",
+        description="Run the project's tests and judge the work against each requirement of a change. " + _SLOW,
         annotations=WRITES,
     )
     async def verify(id: _Change) -> str:
@@ -199,7 +206,11 @@ def build_server(root: Path) -> MCPServer:
         # judged choose where its diff starts. A person passes `--base` in a terminal.
         return await ran(root, ["verify", "--", id])
 
-    @server.tool(description="List each open change and what comes next with it.", annotations=READS)
+    @server.tool(
+        description='List each open change and what comes next with it. "Waiting on you" means the person: '
+        "approving and archiving are theirs, in a terminal.",
+        annotations=READS,
+    )
     async def status(
         include_archived: Annotated[bool, Field(description="List archived changes too")] = False,
     ) -> str:

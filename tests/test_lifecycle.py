@@ -8,6 +8,7 @@ from samples import BRIEF, DELTA, SPEC, TASKS
 
 from adk_spec.domain.delta_md import parse_delta
 from adk_spec.domain.lifecycle import (
+    Step,
     approval_files,
     approval_stale,
     approve,
@@ -400,3 +401,77 @@ def test_a_check_by_code_alone_is_written_as_an_older_adk_spec_reads_it() -> Non
     alone = checked(DRAFT, [], files={"a": "1"}, at=AT)
     judged = checked(DRAFT, [], files={"a": "1"}, at=AT, model="m", judged=[])
     assert "model_blocking" not in alone.model_dump_json() and '"model_blocking":0' in judged.model_dump_json()
+
+
+def test_a_tier_s_demands_are_named_one_by_one() -> None:
+    """Found by the audit of 23 December: the table's rows were eight values by place, six of them booleans, so a
+    field added or moved shifted the others with no checker to say so. A row names each of its values."""
+    from adk_spec.domain.lifecycle import DEMANDS, Demands
+
+    with pytest.raises(TypeError):
+        Demands(False, False, False, False, False, 1, False, True)  # type: ignore[misc]
+    assert DEMANDS["strict"] == Demands(
+        asks=True,
+        checked=True,
+        verified=True,
+        design=True,
+        read_first=True,
+        approvers=2,
+        warnings_block=True,
+        override=False,
+    )
+
+
+def test_a_saved_change_record_takes_no_misspelt_field_and_no_wrong_value() -> None:
+    """Found by the audit of 23 December: an update by `model_copy` checks nothing, so a misspelt field was dropped
+    in silence and a wrong value was saved, refused only by the next read of `change.json`."""
+    from pydantic import ValidationError
+
+    from adk_spec.domain.model import updated
+
+    with pytest.raises(ValidationError):
+        updated(DRAFT, stauts="archived")
+    with pytest.raises(ValidationError):
+        updated(DRAFT, status="nonsense")
+    assert updated(DRAFT, status="archived").status == "archived" and DRAFT.status == "draft"
+
+
+def test_each_lifecycle_step_writes_a_record_that_reads_back() -> None:
+    """The steps that change a change's record go through the validating update: what they write reads back."""
+    from adk_spec.domain.lifecycle import reopened
+    from adk_spec.domain.model import ChangeState
+
+    for state in (reopened(DRAFT, bases={"REQ-AUTH-002": "f"}), approve(DRAFT, files={"a": "1"}, by="ana", at=AT)):
+        assert ChangeState.model_validate_json(state.model_dump_json()) == state
+
+
+STALE_BASE = Finding(severity="ERROR", code="delta.base-stale", message="m", path="specs/auth/spec.md")
+
+
+def test_a_delta_whose_living_spec_moved_is_sent_to_the_review_and_the_rebase() -> None:
+    """Found by the audit of 23 December: "fix what validate lists" sent a person round, when the step was known:
+    read the review, update the delta, rebase. Before the approval and after it."""
+    want = "update the delta to it as it stands, then run `adk-spec rebase passkeys`"
+    assert want in phrase(DRAFT, [STALE_BASE], [])
+    assert want in phrase(approve(DRAFT, files={"a": "1"}, by="ana", at=AT), [STALE_BASE], [])
+
+
+def test_a_change_just_made_is_told_which_files_to_write() -> None:
+    """After `new`, its brief names no capability and it has no delta: the files to write, not "fix what validate
+    lists"."""
+    empty = Finding(severity="ERROR", code="brief.section-empty", message="m", path="brief.md")
+    no_delta = Finding(severity="ERROR", code="change.no-deltas", message="m", path="specs")
+    said = phrase(DRAFT, [empty, no_delta, NO_TASKS], [])
+    assert said.startswith("write brief.md and specs/<capability>/spec.md"), said
+
+
+def test_the_open_points_are_counted_in_the_next_step() -> None:
+    assert phrase(DRAFT, [MARKER], []).startswith("settle the open point in brief.md")
+    assert phrase(DRAFT, [MARKER, MARKER, MARKER], []).startswith("settle the 3 open points in brief.md")
+
+
+def test_every_task_ticked_sends_the_change_to_its_closing_command() -> None:
+    """Found by the audit of 23 December: with every box ticked, the step still said to implement tasks.md."""
+    approved = approve(DRAFT, files={"a": "1"}, by="ana", at=AT)
+    assert next_step(approved, [], [], finished=True) == Step("run", "run `adk-spec archive passkeys`")
+    assert phrase(approved, [], []).startswith("implement tasks.md")

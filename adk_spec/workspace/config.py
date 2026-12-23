@@ -14,13 +14,25 @@ from .files import SAVE_AS_UTF8, NotTextError, read_text
 #: What `adk-spec init` writes.
 DEFAULT = """\
 # adk-spec's settings for this repository. Read whole: a key the code does not know is refused by name.
+# Every setting but the tier is commented out, at its default; the README's "Settings reference" says more.
 [project]
-# The tier a new change gets where none is named: lean, standard or strict.
+# The tier `adk-spec new` gives without --tier: lean, standard or strict. `propose` sizes each request itself.
 default_tier = "standard"
 
-# The command `verify` runs the project's tests with: none is run until one is named here.
+# What one command may spend, in tokens (0: no ceiling), and how many recordings .spec/runs/ keeps.
+# [limits]
+# max_tokens = 80000
+# keep_runs = 20
+
+# Paths never read, listed or sent to a model, read as `.gitignore` reads them.
+# [repository]
+# exclude = ["vendor/**", "**/*.pem"]
+
+# The command `verify` runs the project's tests with, as a list of words with no shell; none is run until one is
+# named here, and it runs only once committed. Its timeout is in seconds.
 # [verify]
 # test = ["uv", "run", "pytest", "-q"]
+# timeout = 900
 """
 
 

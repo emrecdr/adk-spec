@@ -313,7 +313,7 @@ def test_a_revision_whose_base_moved_holds_its_plan_and_names_the_step(tmp_path,
     assert revised(tmp_path) == 1
     out = capsys.readouterr().out
     assert "ERROR delta.base-stale .spec/changes/passkeys/specs/auth/spec.md" in out
-    assert "next      fix what `adk-spec validate passkeys` lists" in out
+    assert "next      a living spec changed under the delta: update the delta to it as it stands, then run" in out
     assert not any(TASKS_STAGE in str(r.config.system_instruction) for r in fake_provider.requests)
 
 

@@ -324,3 +324,20 @@ def test_a_quote_cut_inside_a_stand_in_holds_while_its_line_stands(tmp_path) -> 
     repository(tmp_path, {"src/conf.py": f'KEY = "{key}"\n'})
     cut = proof(quote='KEY = "[REDACTE', path="src/conf.py")
     assert holds(tmp_path, cut, ()) is True
+
+
+def test_a_requirement_whose_evidence_a_pull_request_changes_is_named_once() -> None:
+    """The owner's decision on the audit of 23 December: a reviewer is told which verified requirements a pull
+    request reaches, by the files their evidence is in. A note, never a failure; another repository's evidence is
+    that repository's pull request's to name."""
+    from adk_spec.domain.evidence_md import touched
+
+    proofs = [
+        (5, proof("REQ-AUTH-002")),
+        (6, proof("REQ-AUTH-002", quote="failures >= 3")),
+        (7, proof("REQ-AUTH-001", path="src/other.py")),
+        (8, proof("REQ-AUTH-004", repository="../api")),
+    ]
+    (held,) = touched(proofs, frozenset({"src/auth.py"}), path=".spec/specs/auth/evidence.md")
+    assert (held.severity, held.code, held.line) == ("INFO", "spec.evidence-touched", 5)
+    assert "REQ-AUTH-002" in held.message and "src/auth.py" in held.message
