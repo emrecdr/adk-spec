@@ -12,7 +12,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from .model import Approval, ChangeState, Checked, Delta, Finding, GrammarError, Seconded, Spec, Verification
+from .model import Approval, ChangeState, Checked, Delta, Finding, GrammarError, Seconded, Spec, Verification, updated
 from .spec_md import fingerprint
 from .tasks_md import parse_tasks, render_tasks
 from .text import first_of, sha256_of
@@ -178,7 +178,7 @@ def edited_drafts(state: ChangeState, files: Mapping[str, str]) -> list[str]:
 def reopened(state: ChangeState, **update: Any) -> ChangeState:
     """`state` a draft again, with `update`, and its approval void: a command wrote its files anew, a rebase or a
     revision, and what was approved is no longer what it says. It is approved again."""
-    return state.model_copy(update={**update, "status": "draft", "approval": None})
+    return updated(state, **update, status="draft", approval=None)
 
 
 def approve(
@@ -207,14 +207,14 @@ def approve(
             return state
         first = first_of_two(state, stale)
         if first is None or same_name(first.by, by):
-            return state.model_copy(update={"status": "draft", "approval": approval, **kept})
-        approval = first.model_copy(update={"second": Seconded(by=by, at=at)})
+            return updated(state, status="draft", approval=approval, **kept)
+        approval = updated(first, second=Seconded(by=by, at=at))
     began = state.base_commit or commit
     commits = {**(others or {}), **state.base_commits}
     # Found by the closing code review: approved again as it stands, a verified change was sent to a verification.
     status = "verified" if state.status == "verified" and not stale else "approved"
     update = {"status": status, "approval": approval, "base_commit": began, "base_commits": commits, **kept}
-    return state.model_copy(update=update)
+    return updated(state, **update)
 
 
 def check_stands(state: ChangeState, files: Mapping[str, str]) -> bool:
@@ -253,7 +253,7 @@ def checked(
         return state
     own = len(blocking(state, judged)) if model is not None else None
     held = Checked(at=at, files=dict(files), blocking=len(blocking(state, findings)), model=model, model_blocking=own)
-    return state.model_copy(update={"check": held})
+    return updated(state, check=held)
 
 
 def blocking(state: ChangeState, findings: Sequence[Finding]) -> list[Finding]:
@@ -292,7 +292,7 @@ def verified(
     met = held.judged and held.tests_passed and all(verdict == "met" for verdict in verdicts.values())
     reason = None if met else (override or None)
     status = "verified" if met or reason else "approved"
-    return state.model_copy(update={"verification": held.model_copy(update={"override": reason}), "status": status})
+    return updated(state, verification=updated(held, override=reason), status=status)
 
 
 #: What a change's check can owe that an approval settles by itself: it makes the check where none is current.

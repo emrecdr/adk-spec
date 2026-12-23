@@ -30,7 +30,7 @@ from ..domain.ids import REQ_ID, slug_problem
 from ..domain.lessons_md import TEMPLATE as LESSONS_TEMPLATE
 from ..domain.lessons_md import learned
 from ..domain.lifecycle import approval_files, owes_design
-from ..domain.model import Change, ChangeState, Finding, GrammarError, Spec, Tier
+from ..domain.model import Change, ChangeState, Finding, GrammarError, Spec, Tier, updated
 from ..domain.spec_md import parse_spec, render_spec
 from ..domain.tasks_md import parse_tasks
 from ..domain.validate import UNREAD, finding, validate_change
@@ -353,7 +353,7 @@ class Workspace:
         so no half-made change is left."""
         folder = self.free(state.id)
         texts = self._placed(folder, files)
-        drafted = state.model_copy(update={"drafted": approval_files(files) if record else {}})
+        drafted = updated(state, drafted=approval_files(files) if record else {})
         texts[folder / STATE_FILE] = drafted.model_dump_json(indent=2)
         try:
             write_all(texts)
@@ -371,7 +371,7 @@ class Workspace:
         gone = list(gone)
         held = {name: mark for name, mark in state.drafted.items() if name not in gone}
         drafted = {**held, **approval_files(files)}
-        texts[folder / STATE_FILE] = state.model_copy(update={"drafted": drafted}).model_dump_json(indent=2)
+        texts[folder / STATE_FILE] = updated(state, drafted=drafted).model_dump_json(indent=2)
         write_all(texts)
         for path in self._placed(folder, dict.fromkeys(gone, "")):
             path.unlink(missing_ok=True)

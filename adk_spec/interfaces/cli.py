@@ -85,6 +85,7 @@ from ..domain.model import (
     Spec,
     Tier,
     Verification,
+    updated,
 )
 from ..domain.remaining import remaining, render_remaining
 from ..domain.report_md import left_out, place, render_check, render_tests, render_verify
@@ -954,7 +955,7 @@ def _based(workspace: Workspace, change_id: str, living: dict[str, Spec]) -> Non
     loaded = workspace.load_change(change_id)
     state = loaded.change.state
     if state.status != "archived" and (missing := missing_bases(state, loaded.change.deltas, living)):
-        workspace.save_state(state.model_copy(update={"bases": {**state.bases, **missing}}))
+        workspace.save_state(updated(state, bases={**state.bases, **missing}))
         them = "it" if len(missing) == 1 else "them"
         print(f"based     {', '.join(sorted(missing))} as the living spec holds {them} now")
 
@@ -1159,7 +1160,7 @@ def _archive(args: argparse.Namespace) -> int:
     files, left = evidence_folded(workspace, state, loaded.change.deltas)
     if (logged := _logged(workspace, args.id, loaded.change.deltas)) is not None:
         files[CHANGELOG] = logged
-    workspace.write_specs(merged, state=state.model_copy(update={"status": "archived"}), files=files)
+    workspace.write_specs(merged, state=updated(state, status="archived"), files=files)
     print(f"archived  {args.id}: folded into {', '.join(sorted(merged)) or 'no spec'}")
     for shown in left:
         print(f"kept      {shown}: it would not read or be written, a link or not UTF-8: nothing was added")
@@ -1843,7 +1844,7 @@ def _widened(workspace: Workspace, change_id: str, named: Mapping[str, str]) -> 
     state = workspace.load_change(change_id).change.state
     moved = {name for name, path in named.items() if state.repositories.get(name, path) != path}
     began = {name: commit for name, commit in state.base_commits.items() if name not in moved}
-    workspace.save_state(state.model_copy(update={"repositories": dict(named), "base_commits": began}))
+    workspace.save_state(updated(state, repositories=dict(named), base_commits=began))
 
 
 @dataclass
@@ -2476,7 +2477,7 @@ def _rewritten(
     same = not gone and all(texts.get(name) == text for name, text in files.items())
     same = same and fields["repositories"] == change.state.repositories
     folder = workspace.rewrite_change(
-        change.state.model_copy(update=fields) if same else reopened(change.state, **fields), files, gone
+        updated(change.state, **fields) if same else reopened(change.state, **fields), files, gone
     )
     added, changed, dropped = revision(change.deltas, deltas)
     lists = (("added", added), ("changed", changed), ("dropped", dropped))

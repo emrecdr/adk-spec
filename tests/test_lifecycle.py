@@ -419,3 +419,26 @@ def test_a_tier_s_demands_are_named_one_by_one() -> None:
         warnings_block=True,
         override=False,
     )
+
+
+def test_a_saved_change_record_takes_no_misspelt_field_and_no_wrong_value() -> None:
+    """Found by the audit of 23 December: an update by `model_copy` checks nothing, so a misspelt field was dropped
+    in silence and a wrong value was saved, refused only by the next read of `change.json`."""
+    from pydantic import ValidationError
+
+    from adk_spec.domain.model import updated
+
+    with pytest.raises(ValidationError):
+        updated(DRAFT, stauts="archived")
+    with pytest.raises(ValidationError):
+        updated(DRAFT, status="nonsense")
+    assert updated(DRAFT, status="archived").status == "archived" and DRAFT.status == "draft"
+
+
+def test_each_lifecycle_step_writes_a_record_that_reads_back() -> None:
+    """The steps that change a change's record go through the validating update: what they write reads back."""
+    from adk_spec.domain.lifecycle import reopened
+    from adk_spec.domain.model import ChangeState
+
+    for state in (reopened(DRAFT, bases={"REQ-AUTH-002": "f"}), approve(DRAFT, files={"a": "1"}, by="ana", at=AT)):
+        assert ChangeState.model_validate_json(state.model_dump_json()) == state
