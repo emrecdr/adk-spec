@@ -241,6 +241,17 @@ def is_repository(root: Path, *, trust: bool = True) -> bool:
     return _answered(root, "rev-parse", "--is-inside-work-tree", trust=trust) == "true"
 
 
+def changed_from(root: Path, base: str, *, trust: bool = True) -> frozenset[str] | None:
+    """The paths under `root`, from it, that the working tree changes since where it parted from `base`: what a pull
+    request into `base` changes. None where `base` names no commit here, or shares no history with it."""
+    commit = resolves(root, base, trust=trust)
+    start = commit and _answered(root, "merge-base", commit, "HEAD", no=(1,), trust=trust)
+    if not start:
+        return None
+    listed = git(root, "diff", *_PLAIN, "--name-only", "--no-renames", "-z", "--relative", start, trust=trust)
+    return frozenset(path for path in listed.split("\0") if path)
+
+
 def resolves(root: Path, ref: str, *, trust: bool = True) -> str | None:
     """The full ID of the commit `ref` names in `root`, or nothing where it names none. A name that starts with a
     hyphen is an option to git and a revision to nobody."""

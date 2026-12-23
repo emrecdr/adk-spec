@@ -111,9 +111,19 @@ from ..workspace.context import (
     living_text,
     profile_text,
 )
-from ..workspace.evidence import evidence_findings, evidence_folded, profile_gone
+from ..workspace.evidence import evidence_findings, evidence_folded, evidence_touched, profile_gone
 from ..workspace.files import SAVE_AS_UTF8, NotTextError, append_text, read_text
-from ..workspace.git import DIFF_MAX_CHARS, GitError, Untracked, committed_text, head, is_repository, resolves, top
+from ..workspace.git import (
+    DIFF_MAX_CHARS,
+    GitError,
+    Untracked,
+    changed_from,
+    committed_text,
+    head,
+    is_repository,
+    resolves,
+    top,
+)
 from ..workspace.graph import reach_text
 from ..workspace.layout import (
     BRIEF_FILE,
@@ -816,6 +826,7 @@ def _validate(args: argparse.Namespace) -> int:
             if owes_approval(state, assessed.stale):  # a warning that blocks it, counted: the audit of 23 December
                 blocking += sum(held.severity == "WARNING" for held in approve_blockers(state, assessed.findings))
     found += evidence_findings(workspace, living)  # notes: a requirement whose proving lines are gone from the code
+    found += _touched(workspace, living)
     stops = failed(found, strict=args.strict)
     if args.json:
         print(json.dumps({"findings": [held.model_dump() for held in found], "failed": stops}, indent=2))
@@ -836,6 +847,26 @@ def _validate(args: argparse.Namespace) -> int:
         print(f"::{token}::")
         _annotated(workspace, found, failed=stops)
     return EXIT_FINDINGS if stops else EXIT_OK
+
+
+def _touched(workspace: Workspace, living: dict[str, Spec]) -> list[Finding]:
+    """In a pull request's run on GitHub, a note for each living requirement whose evidence is in a file the pull
+    request changes since it parted from its base, the branch the runner names, fetched as `origin/<base>` or checked
+    out under its name; one note where the clone holds neither, as a checkout of one commit does not. Nothing in any
+    other run. The owner's decision on the audit of 23 December."""
+    base = os.environ.get("GITHUB_BASE_REF")
+    if os.environ.get("GITHUB_ACTIONS") != "true" or not base:
+        return []
+    try:
+        changed = changed_from(workspace.root, f"origin/{base}")
+        if changed is None:
+            changed = changed_from(workspace.root, base)
+    except GitError:
+        changed = None
+    if changed is None:
+        why = f"The pull request's base `{base}` is not in this clone: check out with `fetch-depth: 0`"
+        return [finding("ci.base-unread", f"{why} to have the verified requirements it reaches named.")]
+    return evidence_touched(workspace, living, changed)
 
 
 def _gated(workspace: Workspace, assessed: Assessed, untracked: Untracked | None = None) -> list[Finding]:

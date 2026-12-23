@@ -204,6 +204,8 @@ def test_every_code_has_a_case_and_a_severity() -> None:
         "change.approval-void",  # a merge gate's, made by `validate` alone: its cases are in test_merge_gate.py
         "change.work-drifted",
         "change.drift-unknown",
+        "spec.evidence-touched",  # a pull request's run, made by `validate` alone: its cases are in test_evidence.py
+        "ci.base-unread",  # and test_cli.py
     }
 
 

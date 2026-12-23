@@ -619,3 +619,12 @@ def test_diffs_that_share_a_record_of_untracked_files_read_them_once(tmp_path, m
     two = diffs(tmp_path, second, exclude=(), untracked=record)
     assert sum("--no-index" in args for args in calls) == 1, "the second read the record"
     assert two == diffs(tmp_path, second, exclude=()) and "later.py" in one[0] and "later.py" in two[0]
+
+
+def test_the_files_a_pull_request_changes_are_read_from_where_it_parts_from_its_base(tmp_path) -> None:
+    first = repository(tmp_path, {"a.py": "x = 1\n", "b.py": "y = 1\n"})
+    _git(tmp_path, "branch", "base", first)
+    repository(tmp_path, {"a.py": "x = 2\n"})
+    (tmp_path / "c.py").write_text("z = 1\n", encoding="utf-8")
+    assert layer.changed_from(tmp_path, "base") == frozenset({"a.py"})
+    assert layer.changed_from(tmp_path, "no-such-branch") is None

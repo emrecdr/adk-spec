@@ -28,6 +28,10 @@ SEVERITY: dict[str, Severity] = {
     # Notes, never a failure: a requirement none of whose kept evidence is in the code, and an evidence line that
     # does not read. Raised once real use measures how often a refactor sets the first off (the owner, 2026-11-24).
     "spec.evidence-gone": "INFO",
+    # A pull request's CI run (the owner's decision on the audit of 23 December): a verified requirement whose evidence
+    # is in a file the pull request changes, for a reviewer to check; and a base the run cannot read to tell.
+    "spec.evidence-touched": "INFO",
+    "ci.base-unread": "INFO",
     "spec.evidence-unreadable": "INFO",
     "spec.folder-bad-name": "ERROR",
     "spec.id-capability": "ERROR",

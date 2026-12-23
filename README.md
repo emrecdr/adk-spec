@@ -676,6 +676,11 @@ jobs:
 
 Archive each change before its pull request merges, as above, and the gate reads only what is still open.
 
+In a pull request's run, `validate` also names each living requirement whose evidence is in a file the pull request
+changes, `spec.evidence-touched`: a note on the evidence line, for the reviewer to check that the requirement still
+holds. It never fails the gate. The base is read from `origin/<base>`, which `fetch-depth: 0` fetches; a clone that
+lacks it says so once, `ci.base-unread`.
+
 ### Where am I?
 
 ```shell

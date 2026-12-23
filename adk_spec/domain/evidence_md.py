@@ -128,6 +128,29 @@ def suspects(proofs: Sequence[tuple[int, Proof]], holds: Callable[[Proof], bool 
     return found
 
 
+def touched(proofs: Sequence[tuple[int, Proof]], changed: frozenset[str], *, path: str) -> list[Finding]:
+    """A note for each requirement whose evidence in this repository is in a file of `changed`, the files a pull
+    request changes: what was proved may have changed with them. Each note points at the requirement's first such
+    line of `path`, the evidence file. The owner's decision on the audit of 23 December, from the market research:
+    no tool names the verified requirements a pull request reaches."""
+    held: dict[str, list[tuple[int, Proof]]] = {}
+    for line, one in proofs:
+        if one.repository == "." and one.path in changed:
+            held.setdefault(one.req, []).append((line, one))
+    found = []
+    for req, lines in sorted(held.items()):
+        files = ", ".join(dict.fromkeys(proof.path for _line, proof in lines))
+        found.append(
+            finding(
+                "spec.evidence-touched",
+                f"{req} was proved by lines of {files}, which this pull request changes: check that it still holds.",
+                path=path,
+                line=lines[0][0],
+            )
+        )
+    return found
+
+
 def _placed(named: str, repositories: Mapping[str, str]) -> tuple[str, str]:
     """The repository and the path within it of a path as `verify` named it."""
     name, _, rest = named.partition("/")

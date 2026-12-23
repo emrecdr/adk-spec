@@ -831,3 +831,54 @@ def test_archiving_with_every_box_ticked_notes_nothing(tmp_path, capsys) -> None
     capsys.readouterr()
     assert run(tmp_path, "archive", "passkeys") == 0
     assert "tasks ticked" not in capsys.readouterr().out
+
+
+def test_validate_in_a_pull_request_names_the_verified_requirements_it_reaches(tmp_path, capsys, monkeypatch) -> None:
+    """The owner's decision on the audit of 23 December: in a pull request's CI run, each living requirement whose
+    evidence is in a file the pull request changes is a notice; nothing fails for it."""
+    from conftest import _git, repository
+
+    from adk_spec.domain.evidence_md import Proof, render_evidence
+
+    seeded(tmp_path)
+    proof = Proof("REQ-AUTH-002", ".", "src/auth.py", "passkeys", "2026-12-23T10:00:00+00:00", "attempts >= 3")
+    write_text(tmp_path / ".spec/specs/auth/evidence.md", render_evidence("auth", [proof]))
+    first = repository(tmp_path, {"src/auth.py": "locked = attempts >= 3\n"})
+    _git(tmp_path, "branch", "base", first)
+    repository(tmp_path, {"src/auth.py": "locked = attempts >= 3  # and logged\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "base")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    out = capsys.readouterr().out
+    assert "::notice file=.spec/specs/auth/evidence.md,line=5,title=spec.evidence-touched::REQ-AUTH-002" in out, out
+
+
+def test_validate_in_a_pull_request_whose_base_is_not_fetched_says_so_once(tmp_path, capsys, monkeypatch) -> None:
+    from conftest import repository
+
+    seeded(tmp_path)
+    repository(tmp_path, {"src/auth.py": "x = 1\n"})
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "main-not-fetched")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    assert capsys.readouterr().out.count("ci.base-unread") == 1  # no file to annotate: the plain line, and the summary
+
+
+def test_validate_in_a_pull_request_that_changes_no_evidence_names_nothing(tmp_path, capsys, monkeypatch) -> None:
+    """A base that is there and a change that reaches no evidence: no note at all, and no word of a missing base."""
+    from conftest import _git, repository
+
+    seeded(tmp_path)
+    first = repository(tmp_path, {"src/auth.py": "x = 1\n"})
+    _git(tmp_path, "branch", "base", first)
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setenv("GITHUB_BASE_REF", "base")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    capsys.readouterr()
+    assert run(tmp_path, "validate") == 0
+    out = capsys.readouterr().out
+    assert "ci.base-unread" not in out and "spec.evidence-touched" not in out
