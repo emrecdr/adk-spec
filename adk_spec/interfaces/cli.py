@@ -1210,6 +1210,7 @@ def _archive(args: argparse.Namespace) -> int:
         files[CHANGELOG] = logged
     workspace.write_specs(merged, state=updated(state, status="archived"), files=files)
     print(f"archived  {args.id}: folded into {', '.join(sorted(merged)) or 'no spec'}")
+    _unticked(loaded.change)
     for shown in left:
         print(f"kept      {shown}: it would not read or be written, a link or not UTF-8: nothing was added")
     if logged is None:
@@ -1219,6 +1220,16 @@ def _archive(args: argparse.Namespace) -> int:
         )
     print("next      commit .spec/ with the code")
     return EXIT_OK
+
+
+def _unticked(change: Change) -> None:
+    """How many of an archived change's tasks are ticked, where some are not and no verification judged the work:
+    then they are the one sign it was done (found by the audit of 23 December: an archive with none ticked said
+    nothing)."""
+    ticked = [task.done for group in change.tasks or () for task in group.tasks]
+    tier = change.state.tier
+    if not DEMANDS[tier].verified and not all(ticked):
+        print(f"note      {sum(ticked)} of {len(ticked)} tasks ticked: a {tier} change is archived unverified")
 
 
 def _logged(workspace: Workspace, change_id: str, deltas: Mapping[str, Delta]) -> str | None:

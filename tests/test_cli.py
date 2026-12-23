@@ -811,3 +811,23 @@ def test_a_rebase_of_a_delta_updated_since_says_no_such_note(tmp_path, capsys) -
     capsys.readouterr()
     assert run(tmp_path, "rebase", "passkeys") == 0
     assert "as approved" not in capsys.readouterr().out
+
+
+def test_archiving_a_lean_change_with_boxes_unticked_says_how_many(tmp_path, capsys) -> None:
+    """Found by the audit of 23 December: on the lean tier the ticked boxes are the one sign the work was done, and
+    an archive with none ticked said nothing. It still archives."""
+    seeded(tmp_path)  # one task of three ticked
+    approved(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "archive", "passkeys") == 0
+    assert "note      1 of 3 tasks ticked: a lean change is archived unverified" in capsys.readouterr().out
+
+
+def test_archiving_with_every_box_ticked_notes_nothing(tmp_path, capsys) -> None:
+    seeded(tmp_path)
+    tasks = tmp_path / ".spec/changes/passkeys/tasks.md"
+    write_text(tasks, read_text(tasks).replace("- [ ]", "- [x]"))
+    approved(tmp_path)
+    capsys.readouterr()
+    assert run(tmp_path, "archive", "passkeys") == 0
+    assert "tasks ticked" not in capsys.readouterr().out
