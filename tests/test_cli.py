@@ -761,3 +761,19 @@ def test_archive_says_what_it_folded_and_that_the_specs_are_committed_next(tmp_p
     out = capsys.readouterr().out
     assert "archived  passkeys: folded into auth\n" in out
     assert out.splitlines()[-1] == "next      commit .spec/ with the code"
+
+
+def test_in_a_pipe_a_finding_comes_before_the_refusal_that_points_at_it(tmp_path) -> None:
+    """Found by the audit of 23 December: in a pipe or a CI log, standard output waited in its buffer while each
+    error line went out at once, so "the finding above" stood below the refusal."""
+    import subprocess
+    import sys
+
+    seeded(tmp_path)
+    (tmp_path / ".spec/changes/passkeys/brief.md").unlink()
+    code = "import sys; from adk_spec.interfaces.cli import run; sys.argv[0] = 'adk-spec'; sys.exit(run())"
+    argv = [sys.executable, "-c", code, "--root", str(tmp_path), "approve", "passkeys", "--by", "ana"]
+    env = {**os.environ, "SPEC_PROVIDER": "none-in-a-test"}
+    done = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    said = done.stdout.decode("utf-8")
+    assert done.returncode == 1 and said.index("change.missing-brief") < said.index("is not approved"), said

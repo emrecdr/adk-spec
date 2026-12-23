@@ -2799,6 +2799,10 @@ def run() -> int:
     for stream, errors in ((sys.stdout, "replace"), (sys.stderr, "replace"), (sys.stdin, "strict")):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors=errors)
+    # Each line out as it is printed, as an error line goes: in a pipe or a CI log, the findings stood below the
+    # refusal that points "above" at them (the audit of 23 December).
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(line_buffering=True)
     # What every line printed passes. A stream that is not there, under `pythonw` or closed, stays so: `print`
     # writes nothing to it (the code review of phase 36: wrapped, every line raised).
     sys.stdout, sys.stderr = (_Shown(stream) if stream is not None else None for stream in (sys.stdout, sys.stderr))
