@@ -46,7 +46,7 @@ P0:
    `encryption`, `master`, `client` or `access`; and `curl -u user:pass`, `mysql -p<password>`. Confirmed by probe:
    each passes unchanged. A missed secret reaches the model and can be quoted into `context.md`, `profile.md` or
    `evidence.md`, which are committed. The new words are measured over the installed packages and this repository
-   first, as `domain/secrets.py` asks of every rule. Built as adk-review measured and landed them (`a2d64e8`): the
+   first, as `domain/secrets.py` asks of every rule. Built as adk-review measured and landed them: the
    names. `curl -u` and `mysql -p` were left out there, as no line of 3.2 million measured held one (below).
 
 P1:

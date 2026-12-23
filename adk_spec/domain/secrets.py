@@ -300,7 +300,7 @@ _BARE_VALUE = r"([^\s\"'#(\[][^\s\"'#()\[\]{}]{7,})"
 #: default: read by a replay audit, and reproduced, it hid a credential from both rules and from the redaction.
 #: Measured over 2.4 million lines of the installed packages and this repository: every line the shape matched
 #: before it matches still, and 66 more, each a constant naming a variable, a URL or a header, none a finding.
-#: It opens on no blank, so the blanks after the colon are read one way (adk-review's `fb3e92a`: read both ways,
+#: It opens on no blank, so the blanks after the colon are read one way (adk-review's measurement: read both ways,
 #: `token: ` and 4,000 blanks took seconds).
 _ANNOTATION = r"(?:\s*:\s*+[\w.\[\],|][\w.\[\], |]{0,79}?)?"
 #: A character of a query parameter's value: none that ends one, nor a bracket. Read by review: the digit's search,
