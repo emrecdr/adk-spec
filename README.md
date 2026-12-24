@@ -710,7 +710,7 @@ longer in the code, `status` says how many on one line, and so does `propose` be
 | What you see | What to do |
 |---|---|
 | `no .spec folder at or above …` | You are outside the repository, or it has no `.spec/` yet: `cd` into it, or run `adk-spec init` at its root |
-| `… is held by another adk-spec run` | Another command is writing in this repository: wait for it. If none is running, remove the file it names |
+| `… is held by another adk-spec run` | Another command is writing in this repository: wait for it. Remove the file it names only where no adk-spec command is running, or where the process it names is another program |
 | `the brief and the specs are written, and the plan is not: … Run adk-spec plan <id>` | The plan failed after the change was written: run that command to finish it |
 | `no change was written: …` | A stage failed before anything was written: read the reason, then run `propose` again |
 | `` `<id>` is not approved: the findings above block it`` | Read `reports/check.md`, fix the files, approve again; or `--override "<why>"` (not for a strict change's warnings) |

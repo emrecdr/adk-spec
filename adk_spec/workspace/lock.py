@@ -53,6 +53,15 @@ def _said(path: Path) -> str:
 
 
 def _refusal(workspace: Workspace, path: Path) -> str:
+    """What a refused run is told. A run known to go on is named, to be waited for: told to remove the file "where
+    none is running", an assistant could remove a live lock. Its process is named because the system may have given an
+    ended run's number to another program, which only a person can tell."""
+    pid = _holder(path)
+    if pid is not None and _alive(pid):
+        return (
+            f"{workspace.shown(path)} is held by another adk-spec run, process {pid}, which is still running. Wait "
+            "for it to end"
+        )
     marker = path.with_name(TAKING)  # where a run stopped part way through a takeover left it
     also = f", and {workspace.shown(marker)}, which a takeover stopped part way left" if marker.exists() else ""
     return (
@@ -95,13 +104,16 @@ def _taken_over(path: Path, mine: str) -> bool:
 
 
 def _left(path: Path) -> bool:
-    """Whether the lock was left by a process of this machine that has ended. A lock that names no machine, as an
-    older adk-spec's, or names another machine, or a running process, is not: on a shared drive its run may be on
-    another machine."""
+    """Whether the lock was left by a process of this machine that has ended."""
+    pid = _holder(path)
+    return pid is not None and not _alive(pid)
+
+
+def _holder(path: Path) -> int | None:
+    """The process of this machine the lock names. None where it names no machine, as an older adk-spec's, or names
+    another one: on a shared drive its run may be on another machine."""
     pid, apart, node = _said(path).strip().partition(" ")  # a machine's name may hold a space: found by an audit
-    if not apart or not pid.isdigit():
-        return False
-    return node == platform.node() and not _alive(int(pid))
+    return int(pid) if apart and pid.isdigit() and node == platform.node() else None
 
 
 def _alive(pid: int) -> bool:
