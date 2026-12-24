@@ -45,6 +45,28 @@ def test_a_lock_a_running_process_or_another_machine_holds_is_refused(tmp_path, 
     assert (ws.home / LOCK).read_text(encoding="ascii") == line, "another run's lock is left alone"
 
 
+def test_a_running_runs_lock_is_named_to_be_waited_for_never_to_be_removed(tmp_path) -> None:
+    """Found by the audit of 23 December: the refusal told every reader to remove the file "where none is running", and
+    an assistant could remove the lock of a run still writing, though the file names a process the code can ask for."""
+    ws = Workspace.init(tmp_path)
+    (ws.home / LOCK).write_text(f"{os.getpid()} {platform.node()}", encoding="ascii")
+    with pytest.raises(WorkspaceError) as refused, held(ws):
+        pass
+    said = str(refused.value)
+    assert f"process {os.getpid()}" in said and "still running" in said and "Wait for it" in said
+    assert "remove" not in said
+
+
+@pytest.mark.parametrize("line", ["1 another-machine", "1", ""])
+def test_a_lock_whose_run_cannot_be_asked_for_says_when_to_remove_it(tmp_path, line) -> None:
+    """Another machine's, an older adk-spec's and an empty one: whether its run goes on is the person's to see."""
+    ws = Workspace.init(tmp_path)
+    (ws.home / LOCK).write_text(line, encoding="ascii")
+    with pytest.raises(WorkspaceError, match="where none is running, remove the file") as refused, held(ws):
+        pass
+    assert "still running" not in str(refused.value)
+
+
 def test_a_takeover_another_run_is_making_is_not_made_twice(tmp_path) -> None:
     """Found by review: two runs that found the same stale lock could each remove it and both hold the lock."""
     ws = Workspace.init(tmp_path)
