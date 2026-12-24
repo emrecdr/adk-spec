@@ -99,8 +99,11 @@ P1:
   what a model is told, so a live measurement first.
 - `cli.py` keeps building each app's starting state by key, twice for `propose` (the command and `adk web`); the
   argparse object is threaded into helpers; 59 lines pad their label by hand. A split of `cli.py` still does not pay.
-- A task's `verify:` command is shown to nobody; MCP tools read repositories a committed `change.json` names; the
-  lock's refusal can lead an assistant to remove a live lock; deeply nested TOML raises `RecursionError`.
+- A task's `verify:` command is in `tasks.md` and in what the verify stage is sent, and no command runs it (corrected
+  on 24 December: this said it is shown to nobody); MCP tools read repositories a committed `change.json` names;
+  deeply nested TOML raises `RecursionError` (probed on 24 December: about two thousand brackets deep, so left).
+- Built on 24 December: the lock's refusal could lead an assistant to remove a live lock. It now names the process of
+  a run still going, to be waited for, and speaks of removing the file only where the code cannot tell.
 - `--root` after the command; findings unsorted and without lines in general; `status --json`'s task count as a
   string; messages that show internals; the README's length and the guide's phase labels.
 - The market's other openings, each a design of its own with the owner: the offline checks in the assistants'
