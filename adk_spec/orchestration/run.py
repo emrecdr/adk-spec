@@ -71,8 +71,9 @@ async def run_seeded(app: App, *, state: dict[str, Any], prompt: str) -> Run:
     failure: str | None = None
     usage = Usage()
     started = time.perf_counter()
+    deadline = asyncio.timeout(RUN_DEADLINE_S)
     try:
-        async with asyncio.timeout(RUN_DEADLINE_S):
+        async with deadline:
             async for event in runner.run_async(
                 user_id=USER, session_id=ids["session_id"], new_message=types.UserContent(prompt)
             ):
@@ -80,10 +81,12 @@ async def run_seeded(app: App, *, state: dict[str, Any], prompt: str) -> Run:
                     errors[event.author] = scrub(f"{event.error_code}: {event.error_message}", cut=True)[0]
                 if event.usage_metadata:
                     usage += Usage.of(event.usage_metadata)
-    except TimeoutError:
-        failure = f"the run did not finish within {RUN_DEADLINE_S:g} s"
     except Exception as exc:  # noqa: BLE001 -- the engine itself: a reply off its schema, or a provider that raised
-        failure = f"{type(exc).__name__}: {said(exc)}"  # said scrubs a provider's words
+        # A call that got no answer raises a TimeoutError too: the run's own limit is named only where it has passed.
+        if isinstance(exc, TimeoutError) and deadline.expired():
+            failure = f"the run did not finish within {RUN_DEADLINE_S:g} s"
+        else:
+            failure = f"{type(exc).__name__}: {said(exc)}"  # said scrubs a provider's words
     seconds = time.perf_counter() - started
     session = await runner.session_service.get_session(**ids)
     if session is None:
