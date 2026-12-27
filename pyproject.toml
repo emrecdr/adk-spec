@@ -10,7 +10,7 @@ dependencies = [
     "google-adk==2.17.1",
     # Held: ADK declares litellm below 1.106.3, and 1.110.0 removed the names the login imports.
     "litellm==1.106.2",
-    "mcp==2.4.0",
+    "mcp==2.4.1",
     # The code graph, shared with adk-review: its own repository, pinned by commit here, where every installer reads
     # it (PyPI's `codegraph` is another author's). A bump is a reviewed change of the commit, decided with adk-review.
     "codegraph-ast @ git+https://github.com/emrecdr/codegraph@900387da4ec98db00ff60f91a9aa4d80b1fddc15",
