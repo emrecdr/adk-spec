@@ -31,7 +31,7 @@ standard or strict change whose check is missing or stale, `init` (without `--no
 `validate`, `new`, `rebase`, `archive` and the test suite call none. The tests' fake model exists only inside pytest; a
 command run from a shell has no offline model.
 
-Pins: uv resolves with `exclude-newer = "P3D"` (a three-day cooldown on every release). `litellm` is held at 1.106.2
+Pins: uv resolves with `exclude-newer = "P10D"` (a ten-day cooldown on every release). `litellm` is held at 1.106.2
 because the pinned `google-adk` caps it; `login.py` also uses LiteLLM's private Copilot names. `codegraph` (the code
 graph, shared with adk-review) is pinned by commit in the dependency itself (its distribution is `codegraph-ast`, its
 import `codegraph`; PyPI's `codegraph` is another author's): a bump is a reviewed change of the commit, decided with
