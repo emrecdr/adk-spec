@@ -581,7 +581,9 @@ and a step moves to code only where its output is a function of its input with n
   meets it, agreed with adk-review (amb #876); its narrow form is in the phase's design.
 
 - A live run on the Gemini arm's default model, `gemini-3.8-flash`: google-adk 2.17.1 ran on its lighter model, as
-  the free tier's daily limit for the default was spent.
+  the free tier's daily limit for the default was spent. Tried on 25 December 2026: the first request, one
+  `smoke`, got no answer within a call's limit of 180 s, so nothing after it was sent, and the cause is not known.
+  It showed that a silent model was told as the whole run's limit, since fixed (`orchestration/run.py`).
 - The gate on a Windows machine: the CI workflow's Windows job runs it, green since `1805963`.
 - On Windows, what a passing test run leaves running ends when the command ends (phase 32's job object), not when the
   run does: in a change that spans several repositories, one repository's leftover runs through the next one's tests.
