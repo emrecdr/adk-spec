@@ -1,4 +1,4 @@
-"""The labelled set: six changes, each well formed, each with one fault planted or none, and what a check or a
+"""The labelled set: changes, each well formed, each with one fault planted or none, and what a check or a
 verification must find in it.
 
 A case builds its own workspace from the domain's types, rendered by the package's own renderers, so the set cannot
