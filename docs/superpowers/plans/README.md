@@ -1,7 +1,5 @@
 # Plans and roadmap: where the project stands
 
-Updated on 22 November 2026.
-
 ## The golden rule
 
 The owner's, 22 November 2026: few subcommands, simple flows, and no user overwhelmed with detail. The measure is
@@ -82,6 +80,11 @@ past a read's cap (phase 33's design), and a job of each Windows test run's own 
 which changes what models are told, waits for a live measurement too. codegraph moves on in its own session; a new pin
 is a reviewed adk-spec change, decided with adk-review's session. The audit of 23 December left its P2 items in its
 design's "Left for later", each the owner's to schedule.
+
+Released since phase 45 with no phase of their own, each commit's message giving its reasons: codegraph 0.5.5
+(23 December) and 0.5.8 (29 December), each as adk-review takes it; the lock's refusal names a running process
+(24 December); a call no model answered is told as one, not as the whole run's limit (25 December); and a package's
+release waits ten days before it is taken, where it waited three (29 December).
 
 Phase 17 is done: the profile checked against the code and `[P]` held to its rule; its `verify` note on the proofs a
 work removed was taken out after three reviews.

@@ -138,11 +138,13 @@ Then give yourself an `adk-spec` command that works in any folder. Either one of
 - **An installed tool**, which also puts `adk-spec-mcp` on your PATH for the editor setup below:
 
   ```shell
-  uv tool install --editable ~/tools/adk_spec
+  uv tool install --exclude-newer P10D --editable ~/tools/adk_spec
   ```
 
-  It still reads `~/tools/adk_spec/.env`. It resolves its own versions rather than the lock file: ADK, LiteLLM and
-  MCP are pinned and match, other libraries may be a patch newer.
+  It still reads `~/tools/adk_spec/.env`. It resolves its own versions rather than the lock file: what
+  `pyproject.toml` pins matches, ADK, LiteLLM and MCP among them, and another library may be newer than the one
+  adk-spec was tested with, a major version too. `--exclude-newer P10D` takes none published in the last ten days, the
+  wait the lock keeps.
 
 Check it: `adk-spec --help` lists every command. A `git pull` in `~/tools/adk_spec`, then `uv sync --locked`,
 updates it.
@@ -548,7 +550,7 @@ and `validate`, implements the tasks and ticks them, and leaves `approve`, `arch
 lists a skill found in each twice. `init --refresh` keeps that copy up to date as it does the first, and adk-spec reads
 it as none of your code.
 The assistant's terminal must find `adk-spec`: a shell alias is not seen by every assistant's terminal, so install it
-as a tool (`uv tool install --editable ~/tools/adk_spec`), or say in the chat how to run it.
+as a tool (`uv tool install --exclude-newer P10D --editable ~/tools/adk_spec`), or say in the chat how to run it.
 
 **With the MCP server**, `adk-spec-mcp` serves `propose`, `plan`, `check`, `verify`, `status` and `validate` as tools to your coding assistant,
 so you can ask for a change in the chat and have the assistant implement it. Approving and archiving stay yours, in a
@@ -573,9 +575,10 @@ by hand, on Windows neither:
 }
 ```
 
-It runs `adk-spec-mcp` from your PATH, which the installed tool puts there: `uv tool install --editable
-~/tools/adk_spec`, or on Windows `uv tool install --editable "$HOME\tools\adk_spec"`, then restart VS Code so that
-it sees the new PATH. `init` says so where `adk-spec-mcp` is not on PATH. A `.mcp.json` with other servers keeps
+It runs `adk-spec-mcp` from your PATH, which the installed tool puts there:
+`uv tool install --exclude-newer P10D --editable ~/tools/adk_spec`, or on Windows
+`uv tool install --exclude-newer P10D --editable "$HOME\tools\adk_spec"`, then restart VS Code so that it sees the new
+PATH. `init` says so where `adk-spec-mcp` is not on PATH. A `.mcp.json` with other servers keeps
 them, and an `adk-spec` entry you wrote is yours and left as it is. Where `.vscode/mcp.json` starts adk-spec already,
 `init` writes no second entry, which VS Code would start twice. In a repository set up before, `adk-spec init
 --refresh --no-explore` adds it. The server works in the folder an editor starts it in, as VS Code and Claude Code
@@ -673,7 +676,7 @@ jobs:
           fetch-depth: 0  # the history, to compare the work with what was verified
           persist-credentials: false  # no token is left for the steps after
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: uv tool install <where your team keeps adk-spec>  # it is not on PyPI
+      - run: uv tool install --exclude-newer P10D <where your team keeps adk-spec>  # it is not on PyPI
       - run: adk-spec validate --strict
 ```
 
@@ -994,10 +997,10 @@ uv run pyrefly check
 uv run pytest -q
 ```
 
-The tests run on a fake model and call none. `uv run python -m scripts.measure` builds seven small changes, runs
-`check`, `verify` or `plan` on each a few times on the arm your environment names, and reports how often each
-planted fault was caught, and whether the reading of the code named the place a change plugs in. It calls a model:
-about eight calls a run of the set, and it says the number before the first. `docs/measurements/README.md` says what
+The tests run on a fake model and call none. `uv run python -m scripts.measure` builds a set of small changes, runs
+`check`, `verify`, `plan` or `init` on each a few times on the arm your environment names, and reports how often each
+planted fault was caught, and whether the reading of the code named the place a change plugs in. It calls a model,
+several times a run of the set, and says the number before the first call. `docs/measurements/README.md` says what
 each case plants. `uv run python scripts/dump_instructions.py` prints every stage's instruction, to compare before
 and after a change to one.
 

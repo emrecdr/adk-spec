@@ -5,10 +5,12 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
+import tomllib
 
 import pytest
-from conftest import run
+from conftest import ROOT, run
 
 from adk_spec.interfaces import cli
 
@@ -70,9 +72,19 @@ def test_a_vscode_setup_that_starts_adk_spec_already_is_not_doubled(tmp_path, ca
 def test_init_names_the_install_where_adk_spec_mcp_is_not_on_path(tmp_path, capsys, monkeypatch) -> None:
     monkeypatch.setattr(cli, "on_path", lambda *_: None)
     out = _initialised(tmp_path / "missing", capsys)
-    assert "adk-spec-mcp is not on PATH" in out and "uv tool install --editable " in out
+    assert "adk-spec-mcp is not on PATH" in out and " --editable " in out
     monkeypatch.setattr(cli, "on_path", lambda name, *_: f"/bin/{name}")
     assert "not on PATH" not in _initialised(tmp_path / "found", capsys)
+
+
+def test_each_install_command_given_waits_the_locks_cooldown(tmp_path, capsys, monkeypatch) -> None:
+    """`uv tool install` reads neither the lock nor `[tool.uv]`: measured, the README's command took releases the lock
+    still refused. Each command a person copies names the span itself, and moves with it."""
+    span = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["uv"]["exclude-newer"]
+    monkeypatch.setattr(cli, "on_path", lambda *_: None)
+    given = (ROOT / "README.md").read_text(encoding="utf-8") + _initialised(tmp_path, capsys)
+    commands = re.findall(r"uv tool install\b.{0,40}", given)
+    assert commands and all(command.startswith(f"uv tool install --exclude-newer {span}") for command in commands)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="a link needs a privilege on Windows that a test run does not hold")

@@ -519,7 +519,9 @@ def _mcp(workspace: Workspace) -> None:
         print(f"{done:<10}{shown}{_MCP_WHY[done]}")
     if done in (None, "wrote", "added") and not _editor_finds("adk-spec-mcp"):
         named = f'"{CHECKOUT}"' if " " in str(CHECKOUT) else str(CHECKOUT)
-        how = f"uv tool install --editable {named}" if (CHECKOUT / "pyproject.toml").is_file() else "uv tool install"
+        what = f" --editable {named}" if (CHECKOUT / "pyproject.toml").is_file() else ""
+        # `uv tool install` reads no `[tool.uv]`: the command names the cooldown itself, as the README's do.
+        how = f"uv tool install --exclude-newer P10D{what}"
         print(f"mcp       adk-spec-mcp is not on PATH, so no editor can start it: run {how}")
 
 

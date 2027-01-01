@@ -3,8 +3,8 @@
 Each file here is a run of `uv run python -m scripts.measure`, on one model, at one commit of this package, a
 record of live runs of the commands themselves, or a measurement of what calls no model, made offline.
 
-The labelled set is `scripts/cases.py`: seven small changes, each well formed. Five have one fault planted, one
-has none, and one has nothing wrong and a place in the code to be found.
+The labelled set is `scripts/cases.py`: small changes, each well formed. Some have one fault planted, one has none, and
+the others have nothing wrong and something in the code to be found.
 
 | Case | What is planted | Found by |
 |---|---|---|
@@ -18,8 +18,8 @@ has none, and one has nothing wrong and a place in the code to be found.
 | `profile` | A repository with no `.spec/` yet, whose errors are raised as one class and whose tests stand beside the code. | the model, in the reading `init` makes: caught where a rule it drafts into the constitution rests on a planted file |
 | `integration` | A repository with one place where sign-in starts a session, and an old file of a similar name that nothing uses. | the model, in the reading `plan` makes of the code: caught where a statement it kept names the planted file |
 
-A measurement calls a model with the account the environment names: about `16 x runs` calls for the whole set. The
-script says the number before the first call. It holds for the model it ran on and for the instructions at that
+A measurement calls a model with the account the environment names, several times for each run of the set. The script
+says the number before the first call. It holds for the model it ran on and for the instructions at that
 commit; a change to a stage's instruction is a reason to measure again.
 
 Under its table a report lists, each in its own words: every blocking finding that matched nothing planted, every
@@ -29,7 +29,7 @@ findings were one real fault of the set.
 
 A count of three runs is not a rate. Between two measurements an hour apart, on one model and one commit, a case
 moved from three of three to none of three. Read a count as what happened in those runs; to compare two
-instructions, run each case five times or more (`--runs 5`, about 25 calls) and compare the lists as well as the
+instructions, run each case five times or more (`--runs 5`) and compare the lists as well as the
 counts.
 
 | File | Model | What changed before it |
@@ -42,7 +42,4 @@ counts.
 | `2026-12-16-codegraph-050.md` | none: offline | What codegraph 0.5.0 offers adk-spec, each feature measured on three repositories: the configuration's text taken up; a ranking by uses, tests through helpers and what a change breaks left out, with numbers |
 | `2026-12-22-google-adk-2.17.1-copilot.md` | gpt-4.1 on Copilot | google-adk 2.17.1: the set once on each arm, the live proof the pin asks for. |
 | `2026-12-22-google-adk-2.17.1-gemini.md` | gemini-3.5-flash-lite on Gemini | The same on the Gemini arm, on a lighter model, as the free tier's daily limit for the default was spent; two cases measured again alone. |
-
-Not yet measured: the set as corrected after the second measurement, and the check's instruction with "Report every
-fault you find. One finding does not excuse the next." (plan 4, Task 4).
 
